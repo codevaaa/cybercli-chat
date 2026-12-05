@@ -2,6 +2,8 @@ import { Router } from 'express'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import UsageAnalytics from '../models/UsageAnalytics.js'
+import UserSettings from '../models/UserSettings.js'
+import { codicReleaseCatalog } from '../services/downloads/codicRelease.js'
 import { requireAuth } from '../middleware/auth.js'
 import { llmGateway } from '../services/llm/gateway.js'
 import { browserProviders } from '../services/llm/browserProviders.js'
@@ -144,6 +146,39 @@ const transcriptOf = input => input.map(item => {
   return ''
 }).filter(Boolean).join('\n\n')
 
+const TOKENS_PER_CREDIT = 1000
+// Credits are the user-facing unit of the plan's monthly token allowance.
+const creditsOf = (limit, used) => {
+  const safeUsed = Number.isFinite(used) ? used : 0
+  const total = limit === null ? null : Math.floor(limit / TOKENS_PER_CREDIT)
+  const spent = Math.ceil(safeUsed / TOKENS_PER_CREDIT)
+  return { label: 'Credits', total, used: spent, remaining: total === null ? null : Math.max(0, total - spent) }
+}
+const periodOf = analytics => ({
+  start: analytics?.current_period_start || null,
+  end: analytics?.current_period_end || analytics?.quota?.resets_at || null,
+  resetsAt: analytics?.quota?.resets_at || analytics?.current_period_end || null,
+})
+const privacySchema = z.object({
+  shareUsage: z.boolean().optional(),
+  improveModels: z.boolean().optional(),
+  saveHistory: z.boolean().optional(),
+}).strict().refine(value => Object.keys(value).length > 0, { message: 'Provide at least one privacy preference.' })
+const privacyOf = settings => ({
+  shareUsage: Boolean(settings?.share_usage),
+  improveModels: Boolean(settings?.improve_ai),
+  saveHistory: settings?.save_history !== false,
+})
+const usageQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(90).optional().default(30) })
+const textSchema = z.object({
+  kind: z.enum(['title', 'commit_message']),
+  content: z.string().trim().min(1).max(24_000),
+  model: z.string().trim().min(1).max(160).optional().default('auto'),
+}).strict()
+const TEXT_INSTRUCTIONS = {
+  title: 'Write a short conversation title of at most 6 words for the content. Return only the title, with no quotes or punctuation at the end.',
+  commit_message: 'Write a conventional commit message for the diff or change description. First line at most 72 characters, optional short body. Return only the message.',
+}
 const emit = (res, event) => {
   if (res.writableEnded || res.destroyed) return false
   return res.write(`data: ${JSON.stringify(event)}\n\n`)
@@ -156,6 +191,13 @@ router.use((req, res, next) => {
 
 router.get('/health', (req, res) => res.json({ ok: true, version: SERVICE_VERSION }))
 
+router.get('/downloads', async (req, res) => {
+  try {
+    return res.json(await codicReleaseCatalog())
+  } catch {
+    return fail(res, 502, 'PROVIDER_UNAVAILABLE', 'The download list is temporarily unavailable.')
+  }
+})
 router.use(requireAuth)
 
 router.get('/models', (req, res) => {
@@ -179,6 +221,7 @@ router.get('/account', async (req, res, next) => {
       },
       limits: {
         requestsPerHour: plan.requestsPerHour,
+        credits: creditsOf(finiteLimit ? limit : null, used),
         monthlyTokens: {
           limit: finiteLimit ? limit : null,
           used: Number.isFinite(used) ? used : 0,
@@ -186,12 +229,95 @@ router.get('/account', async (req, res, next) => {
           resetsAt: analytics?.quota?.resets_at || null,
         },
       },
+      period: periodOf(analytics),
     })
   } catch (error) {
     return next(error)
   }
 })
 
+router.get('/usage', async (req, res, next) => {
+  const parsed = usageQuerySchema.safeParse(req.query)
+  if (!parsed.success) return fail(res, 400, 'INVALID_REQUEST', parsed.error.issues[0]?.message || 'Invalid request.')
+  try {
+    const analytics = await UsageAnalytics.getOrCreate(req.user.id)
+    const since = Date.now() - parsed.data.days * 86_400_000
+    const daily = (analytics?.daily_usage || [])
+      .filter(day => new Date(day.date).getTime() >= since)
+      .map(day => ({
+        date: new Date(day.date).toISOString().slice(0, 10),
+        requests: day.requests_count || 0,
+        inputTokens: day.tokens_input || 0,
+        outputTokens: day.tokens_output || 0,
+      }))
+    const byModel = (analytics?.model_usage || []).map(item => ({
+      model: String(item.model || '').slice(0, 160),
+      provider: String(item.provider || '').slice(0, 80),
+      requests: item.total_requests || 0,
+      tokens: item.total_tokens || 0,
+    }))
+    const totals = daily.reduce((sum, day) => ({
+      requests: sum.requests + day.requests,
+      inputTokens: sum.inputTokens + day.inputTokens,
+      outputTokens: sum.outputTokens + day.outputTokens,
+    }), { requests: 0, inputTokens: 0, outputTokens: 0 })
+    return res.json({ days: parsed.data.days, totals, daily, byModel, period: periodOf(analytics) })
+  } catch (error) {
+    return next(error)
+  }
+})
+router.get('/privacy', async (req, res, next) => {
+  try {
+    return res.json({ privacy: privacyOf(await UserSettings.findOne({ user_id: req.user.id })) })
+  } catch (error) {
+    return next(error)
+  }
+})
+router.put('/privacy', async (req, res, next) => {
+  const parsed = privacySchema.safeParse(req.body)
+  if (!parsed.success) return fail(res, 400, 'INVALID_REQUEST', parsed.error.issues[0]?.message || 'Invalid request.')
+  const fields = { shareUsage: 'share_usage', improveModels: 'improve_ai', saveHistory: 'save_history' }
+  const update = Object.fromEntries(Object.entries(parsed.data).map(([key, value]) => [fields[key], value]))
+  try {
+    const settings = await UserSettings.findOneAndUpdate({ user_id: req.user.id }, { $set: update }, { new: true, upsert: true })
+    return res.json({ privacy: privacyOf(settings) })
+  } catch (error) {
+    return next(error)
+  }
+})
+router.post('/text', turnLimiter, async (req, res, next) => {
+  const parsed = textSchema.safeParse(req.body)
+  if (!parsed.success) return fail(res, 400, 'INVALID_REQUEST', parsed.error.issues[0]?.message || 'Invalid request.')
+  const body = parsed.data
+  const messages = [
+    { role: 'system', content: TEXT_INSTRUCTIONS[body.kind], _skip_inject: true },
+    { role: 'user', content: body.content },
+  ]
+  let context
+  try {
+    context = await authorizeModelCall(req, res, body.model, estimateTokens(messages))
+  } catch (error) {
+    return next(error)
+  }
+  if (!context) return undefined
+  try {
+    const result = await llmGateway.completeNonStream({
+      messages,
+      model: resolveCoderModel(body.model),
+      temperature: 0.3,
+      plan: context.plan.id,
+      max_tokens: body.kind === 'title' ? 40 : 400,
+      signal: AbortSignal.timeout(60_000),
+    })
+    if (!result || result.error || typeof result.content !== 'string' || !result.content.trim()) {
+      return fail(res, 502, 'PROVIDER_UNAVAILABLE', 'The model service is temporarily unavailable. Please try again.')
+    }
+    const text = result.content.trim().replace(/^["']+|["']+$/g, '')
+    return res.json({ kind: body.kind, text: body.kind === 'title' ? text.split('\n')[0].slice(0, 80) : text.slice(0, 2000) })
+  } catch {
+    return fail(res, 502, 'PROVIDER_UNAVAILABLE', 'The model service is temporarily unavailable. Please try again.')
+  }
+})
 router.get('/providers', (req, res) => {
   const providers = browserProviders().map(item => {
     const configured = item.configured && hasKeys(item.provider)

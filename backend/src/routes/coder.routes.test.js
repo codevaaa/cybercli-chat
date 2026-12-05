@@ -27,9 +27,20 @@ mock.module('../middleware/auth.js', {
     },
   },
 })
+let settingsDoc = null
+let settingsUpdate = null
+mock.module('../models/UserSettings.js', {
+  defaultExport: {
+    findOne: async () => settingsDoc,
+    findOneAndUpdate: async (query, update) => { settingsUpdate = update; return { ...settingsDoc, ...update.$set } },
+  },
+})
+mock.module('../services/downloads/codicRelease.js', {
+  namedExports: { codicReleaseCatalog: async () => ({ downloads: [{ platform: 'windows', available: true }] }) },
+})
 mock.module('../models/UsageAnalytics.js', {
   defaultExport: {
-    getOrCreate: async () => ({ quota, trackUsage: async (...args) => { usageCalls.push(args) } }),
+    getOrCreate: async () => ({ quota, current_period_start: new Date('2026-01-01T00:00:00Z'), daily_usage: [{ date: new Date(), requests_count: 3, tokens_input: 10, tokens_output: 5 }], model_usage: [{ model: 'llama', provider: 'groq', total_requests: 3, total_tokens: 15 }], trackUsage: async (...args) => { usageCalls.push(args) } }),
   },
 })
 const rateRows = new Map()
@@ -316,4 +327,41 @@ test('web-search maps results and caps maxResults', async () => {
   ])
   await auth(request(app).post('/coder/web-search').send({ query: '' })).expect(400)
   await auth(request(app).post('/coder/web-search').send({ query: 'x', maxResults: 11 })).expect(400)
+})
+test('account reports credits and the billing period', async () => {
+  reset()
+  quota = { monthly_token_limit: 500_000, tokens_used_this_month: 12_500, resets_at: new Date('2026-02-01T00:00:00Z') }
+  const res = await auth(request(app).get('/coder/account')).expect(200)
+  assert.deepEqual(res.body.limits.credits, { label: 'Credits', total: 500, used: 13, remaining: 487 })
+  assert.equal(res.body.period.resetsAt, '2026-02-01T00:00:00.000Z')
+})
+test('usage returns a daily and per-model breakdown', async () => {
+  const res = await auth(request(app).get('/coder/usage?days=7')).expect(200)
+  assert.equal(res.body.totals.requests, 3)
+  assert.equal(res.body.byModel[0].model, 'llama')
+  await auth(request(app).get('/coder/usage?days=500')).expect(400)
+  await request(app).get('/coder/usage').expect(401)
+})
+test('privacy preferences read and update', async () => {
+  settingsDoc = { share_usage: true, improve_ai: false }
+  const read = await auth(request(app).get('/coder/privacy')).expect(200)
+  assert.deepEqual(read.body.privacy, { shareUsage: true, improveModels: false, saveHistory: true })
+  const written = await auth(request(app).put('/coder/privacy').send({ improveModels: true })).expect(200)
+  assert.deepEqual(settingsUpdate.$set, { improve_ai: true })
+  assert.equal(written.body.privacy.improveModels, true)
+  await auth(request(app).put('/coder/privacy').send({})).expect(400)
+  await auth(request(app).put('/coder/privacy').send({ other: true })).expect(400)
+})
+test('downloads list is public', async () => {
+  const res = await request(app).get('/coder/downloads').expect(200)
+  assert.equal(res.body.downloads[0].platform, 'windows')
+})
+test('text generation returns a clean title and commit message', async () => {
+  reset()
+  compactResult = { content: '"Fix login redirect"', model: 'm', provider: 'p' }
+  const res = await auth(request(app).post('/coder/text').send({ kind: 'title', content: 'Fix the login redirect bug' })).expect(200)
+  assert.equal(res.body.text, 'Fix login redirect')
+  assert.equal(gatewayCalls.at(-1).max_tokens, 40)
+  await auth(request(app).post('/coder/text').send({ kind: 'poem', content: 'x' })).expect(400)
+  await request(app).post('/coder/text').send({ kind: 'title', content: 'x' }).expect(401)
 })
