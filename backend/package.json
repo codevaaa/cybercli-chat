@@ -9,6 +9,7 @@
     "dev": "node --watch src/server.js",
     "dossier:worker": "node src/services/dossier/worker.js",
     "test": "node --experimental-test-module-mocks --test src/**/*.test.js",
+    "provider-matrix": "node scripts/provider-matrix.js",
     "test:chat": "node --experimental-strip-types --loader ./src/chat/loader.mjs --test src/chat/chatRelay.test.ts"
   },
   "dependencies": {

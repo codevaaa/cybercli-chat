@@ -10,9 +10,14 @@ import { llmGateway } from '../services/llm/gateway.js'
 import { streamLifetime } from '../services/llm/streamLifetime.js'
 import { getPlan } from '../config/plans.js'
 import { CodicRateLimitStore } from '../services/CodicRateLimitStore.js'
-import { APINEX_MODELS, APINEX_SUBSCRIPTION_MODELS, apinexId } from '../services/llm/apinex.js'
-import { publicBrowserModels, providerModelTier } from '../services/llm/browserProviders.js'
-import { hasKeys } from '../services/llm/keyPool.js'
+import {
+  getCoderCatalog as getModelCatalog,
+  resolveCoderModel as resolveModel,
+  createTurnLimiter,
+  checkQuota,
+  estimateTokens as messageTokensEstimate,
+  ToolCallAccumulator,
+} from '../services/coder/turnCore.js'
 
 const router = Router()
 const MAX_MESSAGE_CHARS = 240_000
@@ -22,19 +27,7 @@ const MAX_TOOL_SCHEMA_CHARS = 96_000
 // The API-wide limiter is intentionally generous for ordinary metadata and
 // UI traffic. Model turns can incur provider cost, so enforce the plan's
 // documented hourly budget at the authenticated user boundary as well.
-const codicTurnLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: req => getPlan(req.user?.plan).requestsPerHour,
-  keyGenerator: req => String(req.user.id),
-  store: new CodicRateLimitStore({ prefix: 'codic-turns' }),
-  passOnStoreError: false,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    error: 'Codic hourly request limit reached. Please try again later.',
-    code: 'CODIC_RATE_LIMITED',
-  },
-})
+const codicTurnLimiter = createTurnLimiter('codic-turns')
 const codicHandoffIssueLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -96,55 +89,6 @@ const functionToolSchema = z.object({
     parameters: z.record(z.unknown()),
   }),
 })
-
-const modelCatalog = [
-  { id: 'auto', name: 'Auto', description: 'Routes the request through Codeva’s model gateway.', tier: 'fast' },
-  { id: 'codeva/ravan', name: 'Ravan', description: 'Codeva coding model route.', tier: 'reasoning' },
-  { id: 'codeva/abhimanyu', name: 'Abhimanyu', description: 'Codeva general assistant route.', tier: 'balanced' },
-  { id: 'codeva/madhav', name: 'Madhav', description: 'Codeva reasoning model route.', tier: 'reasoning' },
-  { id: 'codeva/yudhishthir', name: 'Yudhishthir', description: 'Codeva review and policy route.', tier: 'reasoning' },
-  { id: 'codeva/bheem', name: 'Bheem', description: 'Codeva coding model route.', tier: 'balanced' },
-  { id: 'codeva/arjun', name: 'Arjun', description: 'Codeva fast response route.', tier: 'fast' },
-  { id: 'codeva/nakul', name: 'Nakul', description: 'Codeva frontend assistance route.', tier: 'fast' },
-  { id: 'codeva/sahadeva', name: 'Sahadeva', description: 'Codeva analysis route.', tier: 'reasoning' },
-  { id: 'codeva/chanakya', name: 'Chanakya', description: 'Codeva strategy route.', tier: 'reasoning' },
-  { id: 'codeva/shiv', name: 'Shiv', description: 'Codeva security review route.', tier: 'reasoning' },
-]
-
-const getModelCatalog = () => [
-  ...modelCatalog,
-  ...publicBrowserModels().map(model => {
-    const configured = model.id === 'apinex/default'
-      ? process.env.APINEX_MODEL || 'free/gpt-6-luna'
-      : model.name.slice(model.name.indexOf(' · ') + 3)
-    return {
-      id: model.id,
-      name: model.name,
-      description: model.description,
-      tier: providerModelTier(configured),
-    }
-  }),
-  ...(hasKeys('apinex') ? APINEX_MODELS.map(id => ({
-    id: apinexId(id),
-    name: `APINex · ${id.slice(5)}`,
-    description: 'APINex server-side model route',
-    tier: APINEX_SUBSCRIPTION_MODELS.has(id) ? 'reasoning' : 'balanced',
-  })) : []),
-]
-
-const modelAliases = {
-  ravan: 'opencode/default',
-  abhimanyu: 'seek100/default',
-  madhav: 'freemodel/default',
-  yudhishthir: 'aihubmix/default',
-  bheem: 'unorouter/default',
-  arjun: 'llm7/default',
-  nakul: 'radox/default',
-  sahadeva: 'gemini/default',
-  chanakya: 'apinex/default',
-  shiv: 'openrouter/default',
-  auto: 'auto',
-}
 
 const turnSchema = z.object({
   // Existing Codic 0.1.x clients send this hint. This endpoint always streams
@@ -228,25 +172,12 @@ const decryptHandoffSession = (payload, key) => {
 
 const sha256Hex = value => createHash('sha256').update(value).digest('hex')
 
-const messageTextLength = message => {
-  const content = typeof message.content === 'string' ? message.content.length : 0
-  const calls = message.tool_calls ? JSON.stringify(message.tool_calls).length : 0
-  return content + calls
-}
-
-const resolveModel = model => {
-  const normalized = model.toLowerCase().replace(/^codeva\//, '')
-  return modelAliases[normalized] || model
-}
-
 const isCatalogModel = model => getModelCatalog().some(item => item.id === model)
 
 const emitEvent = (res, event) => {
   if (res.writableEnded || res.destroyed) return false
   return res.write(`data: ${JSON.stringify(event)}\n\n`)
 }
-
-const messageTokensEstimate = messages => Math.max(1, Math.ceil(messages.reduce((total, message) => total + messageTextLength(message), 0) / 4))
 
 // Public only to the extent that the opaque, one-use ticket is. The desktop
 // proves possession of its verifier before these encrypted session tokens are
@@ -393,17 +324,16 @@ router.post('/turns', codicTurnLimiter, async (req, res, next) => {
     return next(error)
   }
 
-  const quotaLimit = Number(analytics?.quota?.monthly_token_limit)
-  const quotaUsed = Number(analytics?.quota?.tokens_used_this_month || 0)
   const messages = body.system
     ? [{ role: 'system', content: body.system, _skip_inject: true }, ...body.messages]
     : body.messages.map(message => message.role === 'system' ? { ...message, _skip_inject: true } : message)
   const inputTokensEstimate = messageTokensEstimate(messages)
-  const remainingTokens = Number.isFinite(quotaLimit) ? Math.max(0, quotaLimit - quotaUsed) : Infinity
-  if (Number.isFinite(quotaLimit) && (quotaUsed >= quotaLimit || inputTokensEstimate >= remainingTokens)) {
+  const quota = checkQuota(analytics, inputTokensEstimate)
+  const remainingTokens = quota.remaining
+  if (!quota.ok) {
     return res.status(429).json({
       error: 'Monthly token quota reached.',
-      quota: { limit: quotaLimit, used: quotaUsed, remaining: remainingTokens, resetsAt: analytics.quota.resets_at || null },
+      quota: { limit: quota.limit, used: quota.used, remaining: quota.remaining, resetsAt: analytics.quota.resets_at || null },
     })
   }
 
@@ -417,7 +347,6 @@ router.post('/turns', codicTurnLimiter, async (req, res, next) => {
   const lifetime = streamLifetime(res)
   const startedAt = Date.now()
   let outputChars = 0
-  let toolChars = 0
   let routedProvider = 'gateway'
   let routedModel = requestedModel
   let completed = false
@@ -425,33 +354,17 @@ router.post('/turns', codicTurnLimiter, async (req, res, next) => {
   let sawGatewayDone = false
   let finishReason = 'completed'
   let providerUsage = null
-  const toolCalls = new Map()
+  const toolCalls = new ToolCallAccumulator()
 
   const sendError = (code, message) => emitEvent(res, { type: 'error', error: { code, message } })
   const flushToolCalls = () => {
-    for (const toolCall of toolCalls.values()) {
-      if (toolCall.processed) continue
-      toolCall.processed = true
-      const allowedByRequest = body.tools?.some(tool => tool.function.name === toolCall.name)
-      if (!toolCall.id || !toolCall.name || !allowedByRequest) {
+    for (const item of toolCalls.flush(body.tools?.map(tool => tool.function.name)).results) {
+      if (item.error) {
         failed = true
-        sendError('INVALID_TOOL_CALL', 'The model returned a tool call that is not available for this request.')
-        continue
+        sendError(item.error.code, item.error.message)
+      } else {
+        emitEvent(res, { type: 'tool_call', toolCall: { id: item.call.id, name: item.call.name, input: item.call.input } })
       }
-      let input
-      try {
-        input = toolCall.arguments ? JSON.parse(toolCall.arguments) : {}
-      } catch {
-        failed = true
-        sendError('INVALID_TOOL_ARGUMENTS', 'The model returned incomplete tool arguments. Please retry this turn.')
-        continue
-      }
-      if (!input || typeof input !== 'object' || Array.isArray(input)) {
-        failed = true
-        sendError('INVALID_TOOL_ARGUMENTS', 'The model returned invalid tool arguments. Please retry this turn.')
-        continue
-      }
-      emitEvent(res, { type: 'tool_call', toolCall: { id: toolCall.id, name: toolCall.name, input } })
     }
   }
 
@@ -478,17 +391,7 @@ router.post('/turns', codicTurnLimiter, async (req, res, next) => {
         lifetime.token()
         emitEvent(res, { type: 'text', text: chunk.content })
       } else if (chunk.type === 'tool_calls_delta') {
-        for (const delta of chunk.tool_calls || []) {
-          const existingById = delta.id && [...toolCalls.entries()].find(([, call]) => call.id === delta.id)
-          const fallbackKey = delta.id || (toolCalls.size === 1 ? toolCalls.keys().next().value : `tool-${toolCalls.size}`)
-          const key = Number.isInteger(delta.index) ? delta.index : (existingById?.[0] ?? fallbackKey)
-          const current = toolCalls.get(key) || { id: '', name: '', arguments: '', processed: false }
-          if (delta.id) current.id = delta.id
-          if (delta.function?.name) current.name += delta.function.name
-          if (delta.function?.arguments) current.arguments += delta.function.arguments
-          toolCalls.set(key, current)
-          toolChars += JSON.stringify(delta).length
-        }
+        for (const delta of chunk.tool_calls || []) toolCalls.add(delta)
       } else if (chunk.type === 'finish') {
         finishReason = chunk.finish_reason || 'stop'
         flushToolCalls()
@@ -527,9 +430,9 @@ router.post('/turns', codicTurnLimiter, async (req, res, next) => {
     // The current gateway stream does not expose provider token counts. These
     // character-based figures are explicitly labelled estimates; they are
     // used for the existing token quota and are not presented as provider usage.
-    const outputTokensEstimate = Math.max(0, Math.ceil((outputChars + toolChars) / 4))
+    const outputTokensEstimate = Math.max(0, Math.ceil((outputChars + toolCalls.chars) / 4))
     const usage = providerUsage || { inputTokens: inputTokensEstimate, outputTokens: outputTokensEstimate }
-    if (outputChars || toolChars || completed || providerUsage) {
+    if (outputChars || toolCalls.chars || completed || providerUsage) {
       const elapsed = Date.now() - startedAt
       try {
         await analytics.trackUsage(routedModel, routedProvider, usage.inputTokens, usage.outputTokens, 0, elapsed)
