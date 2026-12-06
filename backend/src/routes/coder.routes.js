@@ -9,6 +9,7 @@ import { llmGateway } from '../services/llm/gateway.js'
 import { browserProviders } from '../services/llm/browserProviders.js'
 import { getPoolStats, hasKeys } from '../services/llm/keyPool.js'
 import { getPlan } from '../config/plans.js'
+import { creditsOf } from '../services/billing/credits.js'
 import { performWebSearch } from '../utils/webSearch.js'
 import { buildModelCatalog } from '../services/coder/catalog.js'
 import { createTurnLimiter, checkQuota, estimateTokens, getCoderCatalog, resolveCoderModel } from '../services/coder/turnCore.js'
@@ -146,14 +147,8 @@ const transcriptOf = input => input.map(item => {
   return ''
 }).filter(Boolean).join('\n\n')
 
-const TOKENS_PER_CREDIT = 1000
-// Credits are the user-facing unit of the plan's monthly token allowance.
-const creditsOf = (limit, used) => {
-  const safeUsed = Number.isFinite(used) ? used : 0
-  const total = limit === null ? null : Math.floor(limit / TOKENS_PER_CREDIT)
-  const spent = Math.ceil(safeUsed / TOKENS_PER_CREDIT)
-  return { label: 'Credits', total, used: spent, remaining: total === null ? null : Math.max(0, total - spent) }
-}
+// Credits are the user-facing unit of the plan's monthly token allowance; the
+// balance math lives in the swappable billing seam (services/billing/credits).
 const periodOf = analytics => ({
   start: analytics?.current_period_start || null,
   end: analytics?.current_period_end || analytics?.quota?.resets_at || null,

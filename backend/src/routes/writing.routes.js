@@ -5,6 +5,7 @@ import { grammarInput, grammarMessages, parseGrammar, MAX_WRITING_LENGTH } from 
 import { requireAuth } from '../middleware/auth.js'
 import { llmGateway } from '../services/llm/gateway.js'
 import { getPlan } from '../config/plans.js'
+import { creditLedger, estimateWritingCredits } from '../services/billing/credits.js'
 // Sentence-level proofreading for the Codic desktop app and the browser
 // extension. Submitted text is never logged.
 const router = Router()
@@ -40,6 +41,18 @@ function parseRange(range, length) {
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end > length || start >= end) return null
   return { start, end }
 }
+
+// Seconds until the quota window resets; a safe default when no reset is known.
+function retryAfterSeconds(resetsAt) {
+  const resetMs = resetsAt ? new Date(resetsAt).getTime() : NaN
+  if (Number.isFinite(resetMs) && resetMs > Date.now()) return Math.max(1, Math.ceil((resetMs - Date.now()) / 1000))
+  return 3600
+}
+
+// Free plan proofreads spelling + grammar only; paid plans add tone and the
+// clarity/punctuation (rewrite-style) suggestions.
+const PAID_ISSUE_TYPES = new Set(['spelling', 'grammar', 'punctuation', 'clarity'])
+const FREE_ISSUE_TYPES = new Set(['spelling', 'grammar'])
 router.post('/check', requireAuth, checkLimiter, async (req, res) => {
   const requestId = randomUUID()
   res.setHeader('X-Request-Id', requestId)
@@ -51,26 +64,45 @@ router.post('/check', requireAuth, checkLimiter, async (req, res) => {
   if (target.trim().length < 2 || target.length > MAX_WRITING_LENGTH) {
     return res.status(400).json({ error: 'The selected range has no checkable text.', requestId })
   }
+  const plan = getPlan(req.user?.plan)
+  const paid = plan.id !== 'free'
+  const allowedTypes = paid ? PAID_ISSUE_TYPES : FREE_ISSUE_TYPES
+  const cost = estimateWritingCredits(target)
+  // Meter proofreading against the user's credit allowance before spending a
+  // provider call; an exhausted allowance is a 429 with a Retry-After hint.
+  try {
+    const balance = await creditLedger.balance(req.user.id)
+    if (balance.remaining !== null && balance.remaining < cost) {
+      res.setHeader('Retry-After', String(retryAfterSeconds(balance.resetsAt)))
+      return res.status(429).json({ error: 'You have used all of your writing credits for this billing period.', requestId })
+    }
+  } catch {
+    return res.status(502).json({ error: 'AI proofreading is temporarily unavailable. Please try again.', requestId })
+  }
   try {
     const result = await llmGateway.completeNonStream({
       messages: grammarMessages({ ...input, text: target }),
       model: 'auto',
       task: 'writing',
       temperature: 0.1,
-      plan: getPlan(req.user?.plan).id,
+      plan: plan.id,
       signal: AbortSignal.timeout(90_000),
     })
     if (!result || result.error) throw new Error('unavailable')
     const parsed = parseGrammar(result.content, target)
     const dictionary = new Set((input.dictionary || []).map(word => word.normalize('NFKC').toLocaleLowerCase()))
     const issues = parsed.issues
+      .filter(issue => allowedTypes.has(issue.type))
       .filter(issue => issue.type !== 'spelling' || !dictionary.has(issue.original.normalize('NFKC').toLocaleLowerCase()))
       .map(issue => ({ ...issue, start: issue.start + range.start, end: issue.end + range.start }))
       .filter(issue => input.text.slice(issue.start, issue.end) === issue.original)
     const sentences = splitSentences(input.text)
       .filter(span => span.end > range.start && span.start < range.end)
       .map(span => ({ ...span, issues: issues.filter(issue => issue.start >= span.start && issue.start < span.end + 1) }))
-    return res.json({ requestId, tone: parsed.tone, language: parsed.language, checkedLength: target.length, issues, sentences })
+    // Charge only a check that produced a result; persistence failures must not
+    // fail the response the user already received.
+    try { await creditLedger.charge(req.user.id, cost) } catch { /* ledger write failures are non-fatal */ }
+    return res.json({ requestId, tone: paid ? parsed.tone : 'neutral', language: parsed.language, checkedLength: target.length, issues, sentences })
   } catch {
     return res.status(502).json({ error: 'AI proofreading is temporarily unavailable. Please try again.', requestId })
   }
