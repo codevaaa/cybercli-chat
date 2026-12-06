@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { arrangeModels, followUpChoice, otherChoice, toggleFavorite } from './modelMenu'
+import { arrangeModels, costExplanation, creditsPerRequest, effortLevels, followUpChoice, otherChoice, selectorHeading, toggleFavorite } from './modelMenu'
 const m = (slug: string, displayName = slug) => ({ slug, displayName })
 describe('modelMenu', () => {
   it('toggles favorites', () => {
@@ -16,5 +16,16 @@ describe('modelMenu', () => {
     expect(followUpChoice('queue')).toBe('queue')
     expect(followUpChoice('interrupt')).toBe('steer')
     expect(otherChoice('queue')).toBe('steer')
+  })
+  it('derives the selector effort levels, cost line and heading', () => {
+    const model = { slug: 'swift', displayName: 'Swift', supportedReasoningEfforts: ['high', 'low', 'medium'] }
+    expect(effortLevels(model).map((l) => l.id)).toEqual(['low', 'medium', 'high'])
+    expect(effortLevels(null)).toEqual([])
+    expect(creditsPerRequest('high')).toBe(6)
+    expect(creditsPerRequest(null)).toBe(creditsPerRequest('medium'))
+    expect(costExplanation('high')).toContain('6 Credits per request at High effort')
+    expect(costExplanation('none')).toContain('1 Credit per request')
+    expect(selectorHeading(model, 'high')).toBe('Swift \u00b7 High effort')
+    expect(selectorHeading(null, null)).toBe('Model')
   })
 })

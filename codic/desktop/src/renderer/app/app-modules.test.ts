@@ -119,6 +119,11 @@ describe('command palette', () => {
     expect(entries.some((e) => /^cmd:thread\d$/.test(e.id))).toBe(false)
     expect(entries.find((e) => e.id === 'cmd:settings')?.hint).toBe('Ctrl+,')
   })
+  it('offers project and file search entries', () => {
+    const entries = buildPaletteEntries({}, 'win32')
+    expect(entries.find((e) => e.id === 'cmd:filePicker')?.label).toBe('Go to file')
+    expect(entries.find((e) => e.id === 'cmd:projectSearch')?.label).toBe('Search in project')
+  })
 })
 
 describe('app-server helpers', () => {

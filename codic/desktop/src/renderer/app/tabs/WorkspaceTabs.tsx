@@ -54,7 +54,7 @@ export function WorkspaceTabs({ state, actions, onBack, onForward }: { state: Ta
           <li role="menuitem" onClick={() => { actions.close(menu.id); setMenu(null) }}>Close tab</li>
           <li role="menuitem" onClick={() => { actions.closeOthers(menu.id); setMenu(null) }}>Close other tabs</li>
           <li role="menuitem" onClick={() => { actions.closeRight(menu.id); setMenu(null) }}>Close tabs to the right</li>
-          <li role="menuitem" onClick={() => { actions.activate(menu.id); actions.split(); setMenu(null) }}>Split right</li>
+          <li role="menuitem" aria-disabled={!state.closed.length} className={state.closed.length ? '' : 'disabled'} onClick={() => { if (state.closed.length) { actions.reopen(); setMenu(null) } }}>Reopen closed</li>
         </ul>
       )}
     </div>

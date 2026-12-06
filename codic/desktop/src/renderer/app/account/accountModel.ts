@@ -1,4 +1,4 @@
-import type { CodicWebsitePage, CodicAccountSummary, CodicDownloadCatalog, CodicDownloadItem } from '../../../shared/contracts'
+import type { CodicWebsitePage, CodicAccountSummary, CodicDownloadCatalog, CodicDownloadItem, CodicUpdateCheck } from '../../../shared/contracts'
 export const compactNumber = (n: number): string => {
   if (!Number.isFinite(n)) return '0'
   const abs = Math.abs(n)
@@ -33,10 +33,22 @@ export function accountMenuEntries(signedIn: boolean): AccountMenuEntry[] {
     { id: 'buyCredits', label: 'Buy credits' },
     { id: 'pullRequests', label: 'Pull requests' },
     { id: 'downloads', label: 'Downloads' },
+    { id: 'joinCommunity', label: 'Join community' },
     { id: 'settings', label: 'Settings' },
     { id: 'help', label: 'Help' },
     { id: 'logOut', label: 'Log out', danger: true },
   ]
+}
+/** The install/download row shown at the top of the account menu while an app update is pending. Null when there is nothing to do. */
+export interface UpdateAffordance { label: string; action: 'install' | 'download' | 'busy' }
+export function updateAffordance(update: CodicUpdateCheck | null): UpdateAffordance | null {
+  if (!update) return null
+  switch (update.phase) {
+    case 'downloaded': return { label: 'Restart to update Codic', action: 'install' }
+    case 'downloading': return { label: `Downloading update\u2026 ${Math.round(update.percent ?? 0)}%`, action: 'busy' }
+    case 'available': return { label: `Update to ${update.latestVersion ?? 'the latest version'}`, action: 'download' }
+    default: return null
+  }
 }
 export const HELP_ENTRIES: ReadonlyArray<{ id: string; label: string; page?: CodicWebsitePage }> = [
   { id: 'shortcuts', label: 'Keyboard shortcuts' },

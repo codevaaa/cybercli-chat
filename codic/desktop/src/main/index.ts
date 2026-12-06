@@ -854,7 +854,7 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:open-website', async (event, page: unknown) => {
       assertTrustedSender(event)
-      const allowedPages = new Set(['/help', '/status', '/contact', '/codic', '/downloads/codic', '/pricing', '/privacy-policy', '/terms-of-service'])
+      const allowedPages = new Set(['/help', '/status', '/contact', '/codic', '/community', '/downloads/codic', '/pricing', '/privacy-policy', '/terms-of-service'])
       if (typeof page !== 'string' || !allowedPages.has(page)) throw new Error('Choose a Codeva help page.')
       await shell.openExternal(`https://cybermindcli.info${page}`)
     })

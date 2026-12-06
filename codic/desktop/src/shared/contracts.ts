@@ -183,7 +183,7 @@ export interface GithubPullFile { filename: string; status: string; additions: n
 export interface GithubPullDetail extends GithubPullSummary { body: string; additions: number; deletions: number; changedFiles: number; mergeable: boolean | null; files: GithubPullFile[] }
 export interface CodicEditorInfo { id: string; label: string }
 export interface CodicSearchHit { file: string; line: number; text: string }
-export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
+export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/community' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
 export interface CodicBridge {
   companion: {
     getState(): Promise<{ enabled: boolean; activity: CompanionActivity }>

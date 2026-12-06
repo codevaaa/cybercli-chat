@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { callAppServer } from '../appServerClient'
 import { DiffFiles } from '../thread/DiffView'
+import { ConfirmDialog } from '../dialogs/Dialog'
 import { send } from '../session'
 import { useDesktopSettings, settingsClient } from '../settingsClient'
 import { useThreadState } from '../threadStore'
@@ -122,19 +123,23 @@ function FileTree({ root }: { root: string }) {
 }
 
 export function WorkspacePanel({ tab, onTab, onClose, threadId, cwd }: { tab: PanelTab; onTab(t: PanelTab): void; onClose(): void; threadId: string | null; cwd: string | null }) {
+  const [confirmCloseTerminal, setConfirmCloseTerminal] = useState(false)
+  // Closing the panel while a live terminal is open ends the shell, so confirm first.
+  const requestClose = () => { if (tab === 'terminal' && cwd) setConfirmCloseTerminal(true); else onClose() }
   return (
     <aside className="cx-panel" aria-label="Workspace panel">
       <div className="cx-panel-tabs" role="tablist">
         {(['review', 'terminal', 'files'] as PanelTab[]).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={`cx-tab${tab === t ? ' active' : ''}`} onClick={() => onTab(t)}>{t === 'review' ? 'Changes' : t === 'terminal' ? 'Terminal' : 'Files'}</button>
         ))}
-        <button type="button" className="cx-link cx-panel-close" aria-label="Close panel" onClick={onClose}>&times;</button>
+        <button type="button" className="cx-link cx-panel-close" aria-label="Close panel" onClick={requestClose}>&times;</button>
       </div>
       <div className="cx-panel-body" role="tabpanel">
         {tab === 'review' && <ReviewTab threadId={threadId} cwd={cwd} />}
         {tab === 'terminal' && (cwd ? <Suspense fallback={null}><TerminalPanel workspace={{ path: cwd, name: cwd.split(/[\\/]/).pop() || cwd }} /></Suspense> : <p className="cx-empty">Open a chat with a project folder to use the terminal.</p>)}
         {tab === 'files' && (cwd ? <FileTree root={cwd} /> : <p className="cx-empty">No project folder.</p>)}
       </div>
+      {confirmCloseTerminal && <ConfirmDialog id="closeTerminal" onCancel={() => setConfirmCloseTerminal(false)} onConfirm={() => { setConfirmCloseTerminal(false); onClose() }} />}
     </aside>
   )
 }

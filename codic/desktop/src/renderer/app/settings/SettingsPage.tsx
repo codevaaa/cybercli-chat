@@ -5,6 +5,7 @@ import { BREAKPOINTS } from '../../../shared/layout'
 import { SETTINGS_GROUPS, SETTINGS_PAGES, SETTINGS_SLUGS, searchSettings, type SettingsPage as PageDef } from './pages'
 import { FieldSections } from './FieldControls'
 import { KeyboardShortcutsPage } from './KeyboardShortcutsPage'
+import { ConfirmDialog } from '../dialogs/Dialog'
 import { GithubSettingsSection } from '../screens/GithubConnect'
 import {
   AboutPage, AccountPage, ArchivedChatsPage, ConfigurationPage, DebugPage, EnvironmentsPage, HooksPage, McpPage,
@@ -30,14 +31,17 @@ function useWindowWidth(): number {
 
 export function PageBody({ page }: { page: PageDef }) {
   const values = useDesktopSettings()
+  const [confirmReset, setConfirmReset] = useState(false)
   if (page.kind === 'fields') {
+    const resetKeys = page.sections.flatMap((s) => s.fields.map((f) => f.key))
     return (
       <>
         <FieldSections sections={page.sections} values={values} />
         {page.slug === 'git-settings' && <GithubSettingsSection />}
         {page.resettable && (
-          <div className="cx-actions"><button type="button" className="cx-button" onClick={() => void settingsClient.reset(page.sections.flatMap((s) => s.fields.map((f) => f.key)))}>Reset to default</button></div>
+          <div className="cx-actions"><button type="button" className="cx-button" onClick={() => setConfirmReset(true)}>Restore defaults</button></div>
         )}
+        {confirmReset && <ConfirmDialog id="restoreDefaults" onCancel={() => setConfirmReset(false)} onConfirm={() => { setConfirmReset(false); void settingsClient.reset(resetKeys) }} />}
       </>
     )
   }

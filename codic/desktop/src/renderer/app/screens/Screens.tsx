@@ -6,7 +6,9 @@ import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
 import { Composer, type ComposerSubmit } from '../composer/Composer'
 import { threadTitle, toMs, type Thread } from '../protocol'
 import { send, startThread, threadActions } from '../session'
-import { useDesktopSettings } from '../settingsClient'
+import { settingsClient, useDesktopSettings } from '../settingsClient'
+import { ConfirmDialog } from '../dialogs/Dialog'
+import { arrangeProjects, projectMenuItems, togglePath, type ProjectRow } from './projectModel'
 import { McpPage, SkillsPage } from '../settings/SpecialPages'
 
 export function useProjects() {
@@ -107,29 +109,82 @@ export function HomeScreen() {
 
 export function ProjectsScreen() {
   const { projects, error, reload } = useProjects()
+  const settings = useDesktopSettings()
   const threads = useAppServerQuery<{ data: Thread[] }>('thread/list', { limit: 500 })
   const counts = new Map<string, number>()
   for (const t of threads.data?.data ?? []) counts.set(t.cwd, (counts.get(t.cwd) ?? 0) + 1)
+  const names = (settings['project-names'] as Record<string, string>) ?? {}
+  const pinned = (settings['pinned-project-paths'] as string[]) ?? []
+  const archivedPaths = (settings['archived-project-paths'] as string[]) ?? []
+  const { active, archived } = arrangeProjects(projects, { names, pinned, archived: archivedPaths })
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<ProjectRow | null>(null)
+  const [showArchived, setShowArchived] = useState(false)
+
   const add = async (fresh: boolean) => { const ws = await (fresh ? window.codic.workspace.chooseNewProject() : window.codic.workspace.choose()).catch(() => null); if (ws) reload() }
+  const setName = (path: string, raw: string) => { const next = { ...names }; const trimmed = raw.trim(); if (trimmed) next[path] = trimmed; else delete next[path]; void settingsClient.set({ 'project-names': next }) }
+  const togglePin = (path: string) => void settingsClient.set({ 'pinned-project-paths': togglePath(pinned, path) })
+  const toggleArchive = (path: string) => void settingsClient.set({ 'archived-project-paths': togglePath(archivedPaths, path) })
+  const remove = (path: string) => { const nextNames = { ...names }; delete nextNames[path]; void settingsClient.set({ 'archived-project-paths': [...new Set([...archivedPaths, path])], 'pinned-project-paths': pinned.filter((p) => p !== path), 'project-names': nextNames }) }
+  const act = (row: ProjectRow, id: string) => {
+    setMenuFor(null)
+    if (id === 'rename') setRenaming({ path: row.path, name: row.displayName })
+    else if (id === 'pin') togglePin(row.path)
+    else if (id === 'archive') toggleArchive(row.path)
+    else if (id === 'delete') setConfirmRemove(row)
+  }
+
+  const row = (p: ProjectRow, isArchived: boolean) => (
+    <div key={p.path} className="cx-row" onContextMenu={(e) => { e.preventDefault(); setMenuFor(p.path) }}>
+      {renaming?.path === p.path ? (
+        <form className="cx-row-text" onSubmit={(e) => { e.preventDefault(); const n = renaming.name; setRenaming(null); setName(p.path, n) }}>
+          <input autoFocus className="cx-input" aria-label="Project name" value={renaming.name} onChange={(e) => setRenaming({ path: p.path, name: e.target.value })} onBlur={() => setRenaming(null)} />
+        </form>
+      ) : (
+        <div className="cx-row-text"><span className="cx-row-label">{p.pinned && <span className="cx-badge" aria-label="Pinned">Pinned</span>}{p.pinned ? ' ' : ''}{p.displayName}</span><span className="cx-row-desc">{p.path}</span></div>
+      )}
+      <div className="cx-row-control">
+        <span className="cx-badge">{counts.get(p.path) ?? 0} chats</span>
+        {isArchived
+          ? <button type="button" className="cx-link" onClick={() => toggleArchive(p.path)}>Unarchive</button>
+          : <>
+              <button type="button" className="cx-link" onClick={() => { void window.codic.workspace.selectSaved(p.path).then(() => { window.location.hash = '#/new' }) }}>New chat</button>
+              <button type="button" className="cx-link" disabled={!counts.get(p.path)} onClick={() => {
+                const ids = (threads.data?.data ?? []).filter((t) => t.cwd === p.path).map((t) => t.id)
+                if (window.confirm(`Archive ${ids.length} chat(s) in ${p.displayName}?`)) void Promise.all(ids.map((id) => threadActions.archive(id))).then(threads.reload)
+              }}>Archive all</button>
+            </>}
+        <div className="cx-menu-anchor">
+          <button type="button" className="cx-link cx-project-more" aria-label={`More actions for ${p.displayName}`} aria-haspopup="menu" aria-expanded={menuFor === p.path} onClick={() => setMenuFor(menuFor === p.path ? null : p.path)}>&hellip;</button>
+          {menuFor === p.path && (
+            <ul className="cx-popover cx-project-menu" role="menu" onMouseLeave={() => setMenuFor(null)}>
+              {projectMenuItems(p.pinned, isArchived).map((item) => (
+                <li key={item.id} role="menuitem" tabIndex={0} className={item.danger ? 'danger' : ''}
+                  onClick={() => act(p, item.id)} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); act(p, item.id) } }}>{item.label}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+
   return (
     <ScreenFrame title="Projects" actions={<><button type="button" className="cx-button" onClick={() => void add(false)}>Open folder</button><button type="button" className="cx-button" onClick={() => void add(true)}>New project</button></>}>
       {error && <p className="cx-notice">{error}</p>}
       <div className="cx-card">
-        {!projects.length && <p className="cx-empty">No projects yet. Open a folder to start.</p>}
-        {projects.map((p) => (
-          <div key={p.path} className="cx-row">
-            <div className="cx-row-text"><span className="cx-row-label">{p.name}</span><span className="cx-row-desc">{p.path}</span></div>
-            <div className="cx-row-control">
-              <span className="cx-badge">{counts.get(p.path) ?? 0} chats</span>
-              <button type="button" className="cx-link" onClick={() => { void window.codic.workspace.selectSaved(p.path).then(() => { window.location.hash = '#/new' }) }}>New chat</button>
-              <button type="button" className="cx-link" disabled={!counts.get(p.path)} onClick={() => {
-                const ids = (threads.data?.data ?? []).filter((t) => t.cwd === p.path).map((t) => t.id)
-                if (window.confirm(`Archive ${ids.length} chat(s) in ${p.name}?`)) void Promise.all(ids.map((id) => threadActions.archive(id))).then(threads.reload)
-              }}>Archive all</button>
-            </div>
-          </div>
-        ))}
+        {!active.length && !archived.length && <p className="cx-empty">No projects yet. Open a folder to start.</p>}
+        {!active.length && archived.length > 0 && <p className="cx-empty">Every project is archived.</p>}
+        {active.map((p) => row(p, false))}
       </div>
+      {archived.length > 0 && (
+        <section className="cx-section">
+          <button type="button" className="cx-link" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</button>
+          {showArchived && <div className="cx-card">{archived.map((p) => row(p, true))}</div>}
+        </section>
+      )}
+      {confirmRemove && <ConfirmDialog id="removeProject" onCancel={() => setConfirmRemove(null)} onConfirm={() => { remove(confirmRemove.path); setConfirmRemove(null) }} />}
     </ScreenFrame>
   )
 }

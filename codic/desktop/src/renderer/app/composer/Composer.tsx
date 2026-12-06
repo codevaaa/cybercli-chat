@@ -5,9 +5,10 @@ import type { ModelInfo, UserInput } from '../protocol'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { ConfirmDialog } from '../dialogs/Dialog'
 import { FilePicker } from '../dialogs/PickerDialogs'
-import { arrangeModels, followUpChoice, otherChoice, toggleFavorite, type FollowUpChoice } from './modelMenu'
+import { followUpChoice, otherChoice, toggleFavorite, type FollowUpChoice } from './modelMenu'
+import { ModelSelector } from './ModelSelector'
 import { COMMAND_EVENT } from '../commandEvents'
-import { cycleEffort, EFFORT_LABELS, estimateTokens, PERMISSION_PRESETS, shouldSubmit, type EnterBehavior } from './composerLogic'
+import { cycleEffort, estimateTokens, PERMISSION_PRESETS, shouldSubmit, type EnterBehavior } from './composerLogic'
 
 export interface ComposerSubmit {
   input: UserInput[]
@@ -42,8 +43,7 @@ export function Composer(props: ComposerProps) {
   const [effort, setEffort] = useState<string | null>(null)
   const [preset, setPreset] = useState<(typeof PERMISSION_PRESETS)[number]>(PERMISSION_PRESETS[0])
   const [planMode, setPlanMode] = useState(false)
-  const [menu, setMenu] = useState<'model' | 'effort' | 'permissions' | 'attach' | null>(null)
-  const [modelFilter, setModelFilter] = useState('')
+  const [menu, setMenu] = useState<'model' | 'permissions' | 'attach' | null>(null)
   const [pickFile, setPickFile] = useState(false)
   const [mentions, setMentions] = useState<Array<{ name: string; path: string }>>([])
   const [slashIndex, setSlashIndex] = useState(0)
@@ -76,7 +76,6 @@ export function Composer(props: ComposerProps) {
   })
 
   const favorites = (settings['favorite-models'] as string[]) ?? []
-  const arranged = useMemo(() => arrangeModels(list, favorites, modelFilter), [list, favorites, modelFilter])
   const primaryChoice = followUpChoice(settings.followUpQueueMode)
   const submit = async (choice?: FollowUpChoice) => {
     const text = draft.trim()
@@ -87,7 +86,7 @@ export function Composer(props: ComposerProps) {
       if (!action) { setError(`/${slash.command.name} needs an argument.`); return }
       if (action.type === 'toggle-plan-mode') setPlanMode((v) => !v)
       else if (action.type === 'open-model-picker') setMenu('model')
-      else if (action.type === 'open-reasoning-picker') setMenu('effort')
+      else if (action.type === 'open-reasoning-picker') setMenu('model')
       else props.onSlash(action)
       setDraft('')
       setError('')
@@ -147,38 +146,16 @@ export function Composer(props: ComposerProps) {
             )}
           </div>
           <div className="cx-menu-anchor">
-            <button type="button" className="cx-chip" aria-haspopup="listbox" aria-expanded={menu === 'model'} onClick={() => setMenu(menu === 'model' ? null : 'model')}>
+            <button type="button" className="cx-chip" aria-haspopup="dialog" aria-expanded={menu === 'model'} onClick={() => setMenu(menu === 'model' ? null : 'model')}>
               {models.error ? 'Models unavailable' : current?.displayName ?? 'Model'}
             </button>
             {menu === 'model' && (
-              <div className="cx-popover cx-model-menu">
-                <input className="cx-input" aria-label="Filter models" placeholder="Choose model" value={modelFilter} onChange={(e) => setModelFilter(e.target.value)} />
-                <ul role="listbox" aria-label="Model">
-                  {models.error && <li className="cx-muted">{models.error}</li>}
-                  {[...arranged.favorites, ...arranged.others].map((m) => (
-                    <li key={m.slug} role="option" aria-selected={m.slug === current?.slug} aria-disabled={m.locked}
-                      className={`${m.slug === current?.slug ? 'active' : ''}${m.locked ? ' locked' : ''}`}
-                      onClick={() => { if (m.locked) return; setModel(m.slug); setMenu(null); setModelFilter('') }}>
-                      <button type="button" className={`cx-star${favorites.includes(m.slug) ? ' on' : ''}`} aria-label={favorites.includes(m.slug) ? `Remove ${m.displayName} from favorites` : `Add ${m.displayName} to favorites`} aria-pressed={favorites.includes(m.slug)}
-                        onClick={(e) => { e.stopPropagation(); void settingsClient.set({ 'favorite-models': toggleFavorite(favorites, m.slug) }) }}>{favorites.includes(m.slug) ? '\u2605' : '\u2606'}</button>
-                      <span>{m.displayName}</span><span className="cx-muted">{m.locked ? `Requires ${m.tier ?? 'upgrade'}` : m.description ?? ''}</span>
-                    </li>
-                  ))}
-                  {!models.error && !arranged.favorites.length && !arranged.others.length && <li className="cx-muted">No models match.</li>}
-                </ul>
-              </div>
+              <ModelSelector models={list} current={current} effort={activeEffort} favorites={favorites} error={models.error}
+                onSelectModel={(slug) => { setModel(slug); setMenu(null) }}
+                onSelectEffort={(e) => setEffort(e)}
+                onToggleFavorite={(slug) => void settingsClient.set({ 'favorite-models': toggleFavorite(favorites, slug) })} />
             )}
           </div>
-          {efforts.length > 0 && (
-            <div className="cx-menu-anchor">
-              <button type="button" className="cx-chip" aria-haspopup="listbox" aria-expanded={menu === 'effort'} onClick={() => setMenu(menu === 'effort' ? null : 'effort')}>{EFFORT_LABELS[activeEffort ?? ''] ?? 'Effort'}</button>
-              {menu === 'effort' && (
-                <ul className="cx-popover" role="listbox" aria-label="Reasoning effort">
-                  {efforts.map((e) => <li key={e} role="option" aria-selected={e === activeEffort} className={e === activeEffort ? 'active' : ''} onClick={() => { setEffort(e); setMenu(null) }}>{EFFORT_LABELS[e] ?? e}</li>)}
-                </ul>
-              )}
-            </div>
-          )}
           <div className="cx-menu-anchor">
             <button type="button" className="cx-chip" aria-haspopup="listbox" aria-expanded={menu === 'permissions'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>{preset.label}</button>
             {menu === 'permissions' && (
