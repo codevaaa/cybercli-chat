@@ -54,15 +54,15 @@ export function HomeScreen() {
   return (
     <div className="cx-home">
       <div className="cx-home-center">
-        <h1 className="cx-home-title">What should we build?</h1>
+        <h1 className="cx-home-title">What should we work on?</h1>
         <div className="cx-home-project">
           <select className="cx-select" aria-label="Project" value={cwd} onChange={(e) => setCwd(e.target.value)}>
-            {!projects.length && <option value="">No project selected</option>}
+            {!projects.length && <option value="">No project</option>}
             {projects.map((p) => <option key={p.path} value={p.path}>{p.name}</option>)}
           </select>
-          <button type="button" className="cx-button" onClick={() => void chooseFolder()}>Open folder...</button>
+          <button type="button" className="cx-button" onClick={() => void chooseFolder()}>Add project</button>
         </div>
-        <Composer running={false} onSubmit={onSubmit} onSlash={onSlash} disabled={!cwd} disabledReason="Choose a project folder to start" />
+        <Composer cwd={cwd || null} running={false} onSubmit={onSubmit} onSlash={onSlash} disabled={!cwd} disabledReason="Choose a project folder to start" />
         {notice && <p className="cx-notice" role="status">{notice}</p>}
         {settings['ambient-suggestions-enabled'] === true && cwd && (
           <ul className="cx-suggestions" aria-label="Suggestions">

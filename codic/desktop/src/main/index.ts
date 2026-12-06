@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, contentTracing, dialog, ipcMain, safeStorage, screen, shell, type WebContents } from 'electron'
 import electronUpdater from 'electron-updater'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { execFile, spawn as spawnProcess } from 'node:child_process'
 import * as pty from '@homebridge/node-pty-prebuilt-multiarch'
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -14,6 +15,8 @@ import { listThreadSummaries, loadThreadHistory } from './history.js'
 import { toCodicApiPlatform } from './device-platform.js'
 import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher } from './updateFeed.js'
 import { readWorkspaceDiff, runWorkspaceCommand } from './workspace-tools.js'
+import { listProjectFiles, resolveInsideProject, searchProject } from './projectFiles.js'
+import { EDITORS, FILE_MANAGER_ID, isShellSafePath, probeEditors, resolveLauncher } from './editors.js'
 import { formatContextFiles, MAX_CONTEXT_FILES, MAX_CONTEXT_TOTAL_BYTES, readSelectedContextFiles, readSelectedContextFolder } from './contextFiles.js'
 import { SecretScanner } from '../../../../cybercoder/packages/codic-runtime/src/shared-bridge.js'
 import { clampCompanionBounds, getInitialCompanionBounds, type CompanionBounds } from './companionWindow.js'
@@ -846,7 +849,7 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:open-website', async (event, page: unknown) => {
       assertTrustedSender(event)
-      const allowedPages = new Set(['/help', '/status', '/contact', '/codic', '/downloads/codic'])
+      const allowedPages = new Set(['/help', '/status', '/contact', '/codic', '/downloads/codic', '/pricing', '/privacy-policy', '/terms-of-service'])
       if (typeof page !== 'string' || !allowedPages.has(page)) throw new Error('Choose a Codeva help page.')
       await shell.openExternal(`https://cybermindcli.info${page}`)
     })
@@ -1383,6 +1386,62 @@ if (!protocolLock) {
       assertSignedInSender(event)
       const project = requireSavedProject(workspacePath)
       return readWorkspaceDiff(project.path)
+    })
+    ipcMain.handle('codic:project-list-files', (event, workspacePath: unknown) => {
+      assertSignedInSender(event)
+      return listProjectFiles(requireSavedProject(workspacePath).path)
+    })
+    ipcMain.handle('codic:project-search', (event, workspacePath: unknown, query: unknown) => {
+      assertSignedInSender(event)
+      if (typeof query !== 'string' || query.length > 200) throw new Error('Enter a shorter search.')
+      return searchProject(requireSavedProject(workspacePath).path, query)
+    })
+    ipcMain.handle('codic:project-probe-editors', (event) => {
+      assertSignedInSender(event)
+      return probeEditors({ PATH: process.env.PATH, PATHEXT: process.env.PATHEXT }, process.platform)
+    })
+    ipcMain.handle('codic:project-open-in-editor', async (event, request: unknown) => {
+      assertSignedInSender(event)
+      if (!request || typeof request !== 'object') throw new Error('Choose an editor.')
+      const value = request as Record<string, unknown>
+      const project = requireSavedProject(value.workspacePath)
+      let target = project.path
+      if (typeof value.file === 'string' && value.file) {
+        const file = resolveInsideProject(project.path, value.file)
+        if (!file) throw new Error('That file is outside the project.')
+        target = file
+      }
+      if (value.editorId === FILE_MANAGER_ID) {
+        if (target === project.path) { const error = await shell.openPath(target); if (error) throw new Error(error) }
+        else shell.showItemInFolder(target)
+        return
+      }
+      const spec = EDITORS.find((editor) => editor.id === value.editorId)
+      const launcher = spec ? resolveLauncher(spec.commands, { PATH: process.env.PATH, PATHEXT: process.env.PATHEXT }, process.platform) : null
+      if (!spec || !launcher) throw new Error('That editor is not installed.')
+      const viaShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(launcher)
+      if (viaShell && !(isShellSafePath(target) && isShellSafePath(launcher))) throw new Error('This path cannot be opened from a command launcher. Use File Explorer instead.')
+      const child = spawnProcess(viaShell ? `"${launcher}"` : launcher, [viaShell ? `"${target}"` : target], { detached: true, stdio: 'ignore', shell: viaShell, windowsHide: true })
+      child.on('error', () => undefined)
+      child.unref()
+    })
+    ipcMain.handle('codic:project-init-git', async (event, workspacePath: unknown) => {
+      assertSignedInSender(event)
+      const project = requireSavedProject(workspacePath)
+      const diff = await readWorkspaceDiff(project.path)
+      if (diff.isGitRepository) return { initialized: false }
+      await new Promise<void>((resolve, reject) => {
+        execFile('git', ['init'], { cwd: project.path, windowsHide: true, timeout: 20_000 }, (error) => (error ? reject(new Error('Git could not initialize this folder. Check that Git is installed.')) : resolve()))
+      })
+      return { initialized: true }
+    })
+    ipcMain.handle('codic:account-summary', async (event) => {
+      assertSignedInSender(event)
+      return requestJson('coder/account', 'GET')
+    })
+    ipcMain.handle('codic:downloads-list', async (event) => {
+      assertSignedInSender(event)
+      return requestJson('coder/downloads', 'GET')
     })
     ipcMain.handle('codic:terminal-run', async (event, request: unknown) => {
       assertSignedInSender(event)

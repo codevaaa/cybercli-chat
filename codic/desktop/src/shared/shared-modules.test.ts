@@ -12,6 +12,10 @@ describe('command registry', () => {
     for (const id of MENU_OWNED_COMMANDS) expect(getCommand(id)).toBeDefined()
   })
 
+  it('registers the shell commands added for the new screens', () => {
+    for (const id of ['filePicker', 'projectSearch', 'closeTab', 'splitTabRight', 'openInEditor', 'initializeGit', 'openUsage', 'openDownloads', 'openPullRequests', 'buyCredits', 'composer.toggleQueueMode', 'composer.openPermissions']) expect(getCommand(id), id).toBeDefined()
+    expect(buildKeymap().map.get('CmdOrCtrl+P')).toBe('filePicker')
+  })
   it('has no default keybinding conflicts', () => {
     expect(buildKeymap().conflicts).toEqual([])
   })

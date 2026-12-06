@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppServerConnectionState, AppServerMessage, CodicBridge, CodicCheckpointSummary, CodicDiagnostics, CodicModelCatalog, CodicRuntimeEvent, CodicTerminalEvent, CodicUpdateCheck, CompanionActivity, ReviewComment, ScheduledTask, TerminalCommandResult, ThreadHistory, ThreadSummary, WorkspaceDiff, WorkspaceInfo, ContextAttachmentSelection } from '../shared/contracts.js'
+import type { AppServerConnectionState, AppServerMessage, CodicBridge, CodicCheckpointSummary, CodicDiagnostics, CodicModelCatalog, CodicRuntimeEvent, CodicTerminalEvent, CodicUpdateCheck, CompanionActivity, ReviewComment, ScheduledTask, TerminalCommandResult, ThreadHistory, ThreadSummary, WorkspaceDiff, WorkspaceInfo, ContextAttachmentSelection, CodicAccountSummary, CodicDownloadCatalog, CodicEditorInfo, CodicSearchHit } from '../shared/contracts.js'
 
 const authCallbacks = new Set<(url: string) => void>()
 const signedOutCallbacks = new Set<() => void>()
@@ -187,6 +187,17 @@ const bridge: CodicBridge = {
       return () => ipcRenderer.removeListener('codic:command', handler)
     },
     run: async (commandId) => { await ipcRenderer.invoke('codic:command-send', commandId) },
+  },
+  project: {
+    listFiles: (workspacePath) => ipcRenderer.invoke('codic:project-list-files', workspacePath) as Promise<string[]>,
+    search: (workspacePath, query) => ipcRenderer.invoke('codic:project-search', workspacePath, query) as Promise<CodicSearchHit[]>,
+    probeEditors: () => ipcRenderer.invoke('codic:project-probe-editors') as Promise<CodicEditorInfo[]>,
+    openInEditor: async (request) => { await ipcRenderer.invoke('codic:project-open-in-editor', request) },
+    initGit: (workspacePath) => ipcRenderer.invoke('codic:project-init-git', workspacePath) as Promise<{ initialized: boolean }>,
+  },
+  account: {
+    getSummary: () => ipcRenderer.invoke('codic:account-summary') as Promise<CodicAccountSummary>,
+    listDownloads: () => ipcRenderer.invoke('codic:downloads-list') as Promise<CodicDownloadCatalog>,
   },
   shell: {
     open: (target) => ipcRenderer.invoke('codic:shell-open', target) as Promise<string | null>,

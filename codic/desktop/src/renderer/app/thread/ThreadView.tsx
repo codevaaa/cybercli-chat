@@ -94,7 +94,7 @@ export function ThreadView({ threadId, onSlashNavigate, onOpenPanel }: { threadI
   }, [allItems, threadId, thread])
 
   const onSubmit = async (p: ComposerSubmit) => {
-    const r = await send(threadId, p.input, { model: p.model, effort: p.effort, approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, planMode: p.planMode }, (settings.followUpQueueMode as FollowUpMode) ?? 'steer')
+    const r = await send(threadId, p.input, { model: p.model, effort: p.effort, approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, planMode: p.planMode }, p.mode ?? (settings.followUpQueueMode as FollowUpMode) ?? 'steer')
     if (r === 'queued') setNotice('Queued. It will be sent when the current turn finishes.')
   }
 
@@ -164,7 +164,7 @@ export function ThreadView({ threadId, onSlashNavigate, onOpenPanel }: { threadI
         {state.errors.length > 0 && <p className="cx-error" role="alert">{state.errors[state.errors.length - 1]}</p>}
       </div>
       {notice && <p className="cx-notice" role="status" onClick={() => setNotice('')}>{notice}</p>}
-      <Composer running={!!activeTurn} onSubmit={onSubmit} onSlash={onSlash} onStop={() => void interrupt(threadId).catch((e) => setNotice(String(e.message)))}
+      <Composer cwd={thread?.cwd ?? null} running={!!activeTurn} onSubmit={onSubmit} onSlash={onSlash} onStop={() => void interrupt(threadId).catch((e) => setNotice(String(e.message)))}
         contextUsage={usage ? { used: usage.totalTokens, window: usage.contextWindow } : null} />
     </div>
   )

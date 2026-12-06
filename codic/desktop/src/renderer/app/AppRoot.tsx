@@ -6,6 +6,7 @@ import { SettingsPage } from './settings/SettingsPage'
 import { CommandPalette, type PaletteEntry } from './CommandPalette'
 import { emitCommand } from './commandEvents'
 import { Shell } from './Shell'
+import { needsWelcome } from './welcome/welcomeLogic'
 import { acceleratorFromEvent, buildKeymap, isMenuSafeAccelerator, MENU_OWNED_COMMANDS, sanitizeOverrides } from '../../shared/commands'
 
 const LegacyApp = lazy(() => import('../App'))
@@ -62,6 +63,10 @@ export default function AppRoot() {
     return () => { dark?.removeEventListener?.('change', apply); motion?.removeEventListener?.('change', apply) }
   }, [values])
 
+  // First launch (or a new terms version): show the welcome flow once the saved settings have loaded.
+  useEffect(() => {
+    if (settingsClient.loaded && needsWelcome(values) && ['', '#', '#/'].includes(window.location.hash)) window.location.hash = '#/first-run'
+  }, [values])
   const shellActive = base.name !== 'home'
   const platform = window.codic?.app.getPlatform() ?? 'win32'
   const keymap = useMemo(() => buildKeymap(sanitizeOverrides(values.keybindingOverrides)).map, [values.keybindingOverrides])

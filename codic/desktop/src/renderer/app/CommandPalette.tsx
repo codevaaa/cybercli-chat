@@ -6,7 +6,7 @@ export interface PaletteEntry { id: string; label: string; hint: string; run: { 
 
 const ROUTES: Array<[string, string]> = [
   ['#/new', 'Go to: New chat (agent service)'], ['#/projects', 'Go to: Projects'], ['#/archive', 'Go to: Archive'],
-  ['#/automations', 'Go to: Automations'], ['#/skills', 'Go to: Skills'], ['#/plugins', 'Go to: MCP and plugins'],
+  ['#/automations', 'Go to: Automations'], ['#/pull-requests', 'Go to: Pull requests'], ['#/skills', 'Go to: Skills'], ['#/plugins', 'Go to: MCP and plugins'],
   ['#/first-run', 'Go to: Setup'], ['#/', 'Go to: Classic workbench'],
 ]
 

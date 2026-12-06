@@ -157,6 +157,19 @@ export interface ThreadHistory {
   truncated: boolean
 }
 
+export interface CodicAccountSummary {
+  user: { id: string; email?: string; plan: string; viaApiKey: boolean }
+  limits: {
+    requestsPerHour: number | null
+    credits?: { label: string; total: number | null; used: number; remaining: number | null }
+    monthlyTokens?: { limit: number | null; used: number; remaining: number | null; resetsAt: string | null }
+  }
+}
+export interface CodicDownloadItem { platform: string; arch?: string; available: boolean; version?: string; filename?: string; size?: number | null; signed?: boolean; url?: string }
+export type CodicDownloadCatalog = Record<string, CodicDownloadItem>
+export interface CodicEditorInfo { id: string; label: string }
+export interface CodicSearchHit { file: string; line: number; text: string }
+export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
 export interface CodicBridge {
   companion: {
     getState(): Promise<{ enabled: boolean; activity: CompanionActivity }>
@@ -173,7 +186,7 @@ export interface CodicBridge {
     getVersion(): Promise<string>
     getPlatform(): string
     quit(): Promise<void>
-    openWebsite(path: '/help' | '/status' | '/contact' | '/downloads/codic'): Promise<void>
+    openWebsite(path: CodicWebsitePage): Promise<void>
     checkForUpdates(): Promise<CodicUpdateCheck>
     downloadUpdate(): Promise<void>
     installUpdate(): Promise<void>
@@ -294,6 +307,17 @@ export interface CodicBridge {
     /** Fires when the application menu, tray or a global accelerator runs a registry command. */
     onCommand(callback: (commandId: string) => void): () => void
     run(commandId: string): Promise<void>
+  }
+  project: {
+    listFiles(workspacePath: string): Promise<string[]>
+    search(workspacePath: string, query: string): Promise<CodicSearchHit[]>
+    probeEditors(): Promise<CodicEditorInfo[]>
+    openInEditor(request: { workspacePath: string; editorId: string; file?: string }): Promise<void>
+    initGit(workspacePath: string): Promise<{ initialized: boolean }>
+  }
+  account: {
+    getSummary(): Promise<CodicAccountSummary>
+    listDownloads(): Promise<CodicDownloadCatalog>
   }
   shell: {
     open(target: 'config-toml' | 'agents-md' | 'cybercoder-home' | 'logs' | 'user-data'): Promise<string | null>

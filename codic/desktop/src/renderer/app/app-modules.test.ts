@@ -8,7 +8,7 @@ import { getPath } from './appServerClient'
 
 describe('router', () => {
   it('round-trips the in-scope routes', () => {
-    for (const hash of ['#/', '#/local/abc', '#/projects', '#/archive', '#/skills', '#/plugins', '#/automations', '#/settings/appearance', '#/first-run', '#/login', '#/select-workspace']) {
+    for (const hash of ['#/', '#/local/abc', '#/projects', '#/archive', '#/skills', '#/plugins', '#/automations', '#/pull-requests', '#/settings/appearance', '#/first-run', '#/login', '#/select-workspace']) {
       expect(routeToHash(parseRoute(hash)), hash).toBe(hash)
     }
   })

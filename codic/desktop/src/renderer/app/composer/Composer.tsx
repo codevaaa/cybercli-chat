@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { matchSlashCommands, parseSlashCommand, type SlashAction } from '../../../shared/slashCommands'
 import { useAppServerQuery } from '../appServerClient'
 import type { ModelInfo, UserInput } from '../protocol'
-import { useDesktopSettings } from '../settingsClient'
+import { settingsClient, useDesktopSettings } from '../settingsClient'
+import { ConfirmDialog } from '../dialogs/Dialog'
+import { FilePicker } from '../dialogs/PickerDialogs'
+import { arrangeModels, followUpChoice, otherChoice, toggleFavorite, type FollowUpChoice } from './modelMenu'
 import { COMMAND_EVENT } from '../commandEvents'
 import { cycleEffort, EFFORT_LABELS, estimateTokens, PERMISSION_PRESETS, shouldSubmit, type EnterBehavior } from './composerLogic'
 
@@ -13,6 +16,8 @@ export interface ComposerSubmit {
   approvalPolicy: string
   sandbox: string
   planMode: boolean
+  /** Set when sent while a turn runs: explicit Queue or Steer button. */
+  mode?: FollowUpChoice
 }
 
 export interface ComposerProps {
@@ -20,6 +25,8 @@ export interface ComposerProps {
   disabled?: boolean
   disabledReason?: string
   placeholder?: string
+  /** Project folder, used by the attach menu's file picker. */
+  cwd?: string | null
   contextUsage?: { used: number; window: number | null } | null
   onSubmit(payload: ComposerSubmit): Promise<void> | void
   onSlash(action: SlashAction): void
@@ -35,7 +42,10 @@ export function Composer(props: ComposerProps) {
   const [effort, setEffort] = useState<string | null>(null)
   const [preset, setPreset] = useState<(typeof PERMISSION_PRESETS)[number]>(PERMISSION_PRESETS[0])
   const [planMode, setPlanMode] = useState(false)
-  const [menu, setMenu] = useState<'model' | 'effort' | 'permissions' | null>(null)
+  const [menu, setMenu] = useState<'model' | 'effort' | 'permissions' | 'attach' | null>(null)
+  const [modelFilter, setModelFilter] = useState('')
+  const [pickFile, setPickFile] = useState(false)
+  const [mentions, setMentions] = useState<Array<{ name: string; path: string }>>([])
   const [slashIndex, setSlashIndex] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -53,6 +63,8 @@ export function Composer(props: ComposerProps) {
       const id = (e as CustomEvent<{ id: string }>).detail?.id
       if (id === 'focusComposer') ref.current?.focus()
       else if (id === 'composer.openModelPicker') setMenu('model')
+      else if (id === 'composer.openPermissions') setMenu('permissions')
+      else if (id === 'composer.toggleQueueMode') void settingsClient.set({ followUpQueueMode: primaryChoice === 'queue' ? 'steer' : 'queue' })
       else if (id === 'composer.togglePlanMode') setPlanMode((v) => !v)
       else if (id === 'composer.clear') setDraft('')
       else if (id === 'composer.cycleReasoningEffort' && activeEffort) setEffort(cycleEffort(activeEffort, efforts, 0))
@@ -63,7 +75,10 @@ export function Composer(props: ComposerProps) {
     return () => window.removeEventListener(COMMAND_EVENT, onCmd)
   })
 
-  const submit = async () => {
+  const favorites = (settings['favorite-models'] as string[]) ?? []
+  const arranged = useMemo(() => arrangeModels(list, favorites, modelFilter), [list, favorites, modelFilter])
+  const primaryChoice = followUpChoice(settings.followUpQueueMode)
+  const submit = async (choice?: FollowUpChoice) => {
     const text = draft.trim()
     if (!text || busy || props.disabled) return
     const slash = parseSlashCommand(text)
@@ -81,8 +96,9 @@ export function Composer(props: ComposerProps) {
     setBusy(true)
     setError('')
     try {
-      await props.onSubmit({ input: [{ type: 'text', text }], model: current?.slug ?? null, effort: activeEffort, approvalPolicy: preset.approvalPolicy, sandbox: preset.sandbox, planMode })
+      await props.onSubmit({ input: [{ type: 'text', text }, ...mentions.filter((m) => text.includes(`@${m.name}`)).map((m) => ({ type: 'mention' as const, name: m.name, path: m.path }))], mode: props.running ? choice ?? primaryChoice : undefined, model: current?.slug ?? null, effort: activeEffort, approvalPolicy: preset.approvalPolicy, sandbox: preset.sandbox, planMode })
       setDraft('')
+      setMentions([])
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The message could not be sent.')
     } finally { setBusy(false) }
@@ -122,20 +138,35 @@ export function Composer(props: ComposerProps) {
       <div className="cx-composer-bar">
         <div className="cx-composer-left">
           <div className="cx-menu-anchor">
+            <button type="button" className="cx-chip" aria-label="Attach" aria-haspopup="menu" aria-expanded={menu === 'attach'} onClick={() => setMenu(menu === 'attach' ? null : 'attach')}>+</button>
+            {menu === 'attach' && (
+              <ul className="cx-popover" role="menu" aria-label="Attach">
+                <li role="menuitem" aria-disabled={!props.cwd} onClick={() => { setMenu(null); if (props.cwd) setPickFile(true) }}>Add file from project...</li>
+                <li role="menuitem" onClick={() => { setMenu(null); window.location.hash = '#/skills' }}>Skills</li>
+              </ul>
+            )}
+          </div>
+          <div className="cx-menu-anchor">
             <button type="button" className="cx-chip" aria-haspopup="listbox" aria-expanded={menu === 'model'} onClick={() => setMenu(menu === 'model' ? null : 'model')}>
               {models.error ? 'Models unavailable' : current?.displayName ?? 'Model'}
             </button>
             {menu === 'model' && (
-              <ul className="cx-popover" role="listbox" aria-label="Model">
-                {models.error && <li className="cx-muted">{models.error}</li>}
-                {list.map((m) => (
-                  <li key={m.slug} role="option" aria-selected={m.slug === current?.slug} aria-disabled={m.locked}
-                    className={`${m.slug === current?.slug ? 'active' : ''}${m.locked ? ' locked' : ''}`}
-                    onClick={() => { if (m.locked) return; setModel(m.slug); setMenu(null) }}>
-                    <span>{m.displayName}</span><span className="cx-muted">{m.locked ? `Requires ${m.tier ?? 'upgrade'}` : m.description ?? ''}</span>
-                  </li>
-                ))}
-              </ul>
+              <div className="cx-popover cx-model-menu">
+                <input className="cx-input" aria-label="Filter models" placeholder="Choose model" value={modelFilter} onChange={(e) => setModelFilter(e.target.value)} />
+                <ul role="listbox" aria-label="Model">
+                  {models.error && <li className="cx-muted">{models.error}</li>}
+                  {[...arranged.favorites, ...arranged.others].map((m) => (
+                    <li key={m.slug} role="option" aria-selected={m.slug === current?.slug} aria-disabled={m.locked}
+                      className={`${m.slug === current?.slug ? 'active' : ''}${m.locked ? ' locked' : ''}`}
+                      onClick={() => { if (m.locked) return; setModel(m.slug); setMenu(null); setModelFilter('') }}>
+                      <button type="button" className={`cx-star${favorites.includes(m.slug) ? ' on' : ''}`} aria-label={favorites.includes(m.slug) ? `Remove ${m.displayName} from favorites` : `Add ${m.displayName} to favorites`} aria-pressed={favorites.includes(m.slug)}
+                        onClick={(e) => { e.stopPropagation(); void settingsClient.set({ 'favorite-models': toggleFavorite(favorites, m.slug) }) }}>{favorites.includes(m.slug) ? '\u2605' : '\u2606'}</button>
+                      <span>{m.displayName}</span><span className="cx-muted">{m.locked ? `Requires ${m.tier ?? 'upgrade'}` : m.description ?? ''}</span>
+                    </li>
+                  ))}
+                  {!models.error && !arranged.favorites.length && !arranged.others.length && <li className="cx-muted">No models match.</li>}
+                </ul>
+              </div>
             )}
           </div>
           {efforts.length > 0 && (
@@ -168,19 +199,20 @@ export function Composer(props: ComposerProps) {
             <span className="cx-muted" title="Context window usage">{usagePct !== null ? `${usagePct}% context` : `~${estimateTokens(draft)} tokens`}</span>
           )}
           {props.running && props.onStop && <button type="button" className="cx-button" onClick={props.onStop}>Stop</button>}
-          <button type="button" className="cx-button primary" disabled={!draft.trim() || busy || props.disabled} onClick={() => void submit()}>{props.running ? 'Send' : 'Start'}</button>
+          {props.running && <button type="button" className="cx-button" title={otherChoice(primaryChoice) === 'queue' ? 'Send after the current turn' : 'Send into the current turn'} disabled={!draft.trim() || busy || props.disabled} onClick={() => void submit(otherChoice(primaryChoice))}>{otherChoice(primaryChoice) === 'queue' ? 'Queue' : 'Steer'}</button>}
+          <button type="button" className="cx-button primary" disabled={!draft.trim() || busy || props.disabled} onClick={() => void submit()}>{props.running ? (primaryChoice === 'queue' ? 'Queue' : 'Steer') : 'Start'}</button>
         </div>
       </div>
       {error && <p role="alert" className="cx-error">{error}</p>}
-      {confirmFull && (
-        <div className="cx-confirm" role="alertdialog" aria-label="Allow full access">
-          <p>Full access lets Codic run any command and edit any file without asking. Continue?</p>
-          <div className="cx-actions">
-            <button type="button" className="cx-button danger" onClick={() => { setPreset(PERMISSION_PRESETS[2]); setConfirmFull(false) }}>Allow full access</button>
-            <button type="button" className="cx-button" onClick={() => setConfirmFull(false)}>Cancel</button>
-          </div>
-        </div>
-      )}
-    </div>
+      {confirmFull && <ConfirmDialog id="fullAccess" onCancel={() => setConfirmFull(false)} onConfirm={() => { setPreset(PERMISSION_PRESETS[2]); setConfirmFull(false) }} />}
+      {pickFile && props.cwd && (
+        <FilePicker cwd={props.cwd} onClose={() => setPickFile(false)} onPick={(file) => {
+          const name = file.slice(file.lastIndexOf('/') + 1)
+          setMentions((m) => [...m, { name, path: `${props.cwd}/${file}` }])
+          setDraft((d) => `${d}${d && !d.endsWith(' ') ? ' ' : ''}@${name} `)
+          setPickFile(false)
+          ref.current?.focus()
+        }} />
+      )}    </div>
   )
 }

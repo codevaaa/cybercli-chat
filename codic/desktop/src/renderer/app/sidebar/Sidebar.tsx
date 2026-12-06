@@ -4,6 +4,9 @@ import { COMMAND_EVENT } from '../commandEvents'
 import { threadTitle, type Thread } from '../protocol'
 import { threadActions } from '../session'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
+import { AccountChip } from '../account/AccountChip'
+import type { DialogRequest } from '../dialogs/dialogTypes'
+import { threadStore } from '../threadStore'
 import { buildSidebarGroups, flattenGroups, relativeTime } from './sidebarModel'
 
 export function useThreadList(refreshKey: number): { threads: Thread[]; error: string | null; reload(): void } {
@@ -24,25 +27,27 @@ export function useThreadList(refreshKey: number): { threads: Thread[]; error: s
   return { threads, error, reload: () => setTick((t) => t + 1) }
 }
 
-function ThreadMenu({ thread, pinned, unread, onDone, onRename }: { thread: Thread; pinned: boolean; unread: boolean; onDone(msg?: string): void; onRename(): void }) {
+function ThreadMenu({ thread, pinned, unread, onDone, onRename, onDialog }: { thread: Thread; pinned: boolean; unread: boolean; onDone(msg?: string): void; onRename(): void; onDialog(d: DialogRequest): void }) {
   const settings = useDesktopSettings()
   const list = (k: string) => ((settings[k] as string[]) ?? [])
   const toggleIn = (k: string, on: boolean) => void settingsClient.set({ [k]: on ? [...new Set([...list(k), thread.id])] : list(k).filter((x) => x !== thread.id) })
   const run = (p: Promise<unknown>) => p.then(() => onDone()).catch((e) => onDone(e instanceof Error ? e.message : String(e)))
   return (
     <ul className="cx-popover cx-thread-menu" role="menu">
-      <li role="menuitem" onClick={() => { toggleIn('pinned-thread-ids', !pinned); onDone() }}>{pinned ? 'Unpin' : 'Pin'}</li>
+      <li role="menuitem" onClick={() => { if (pinned) { onDialog({ type: 'unpinThread', threadId: thread.id }); onDone(); return } toggleIn('pinned-thread-ids', true); onDone() }}>{pinned ? 'Unpin' : 'Pin'}</li>
       <li role="menuitem" onClick={onRename}>Rename</li>
       <li role="menuitem" onClick={() => { toggleIn('unread-thread-ids', !unread); onDone() }}>{unread ? 'Mark as read' : 'Mark as unread'}</li>
       <li role="menuitem" onClick={() => run(threadActions.fork(thread.id).then((t) => { window.location.hash = `#/local/${encodeURIComponent(t.id)}` }))}>Fork</li>
       <li role="menuitem" onClick={() => { void window.codic.history.copyText(thread.cwd); onDone('Working directory copied.') }}>Copy working directory</li>
-      <li role="menuitem" onClick={() => run(threadActions.archive(thread.id))}>Archive</li>
-      <li role="menuitem" className="danger" onClick={() => { if (window.confirm('Delete this chat permanently?')) run(threadActions.remove(thread.id)); else onDone() }}>Delete</li>
+      <li role="menuitem" onClick={() => { if (threadStore.get().activeTurn[thread.id]) { onDialog({ type: 'stopAndArchive', threadId: thread.id }); onDone(); return } run(threadActions.archive(thread.id)) }}>Archive</li>
+      <li role="menuitem" onClick={() => { onDialog({ type: 'summarize', threadId: thread.id }); onDone() }}>Summarize into a new chat</li>
+      <li role="menuitem" onClick={() => { onDialog({ type: 'linkPr', threadId: thread.id }); onDone() }}>Link pull request</li>
+      <li role="menuitem" className="danger" onClick={() => { onDialog({ type: 'deleteThread', threadId: thread.id }); onDone() }}>Delete</li>
     </ul>
   )
 }
 
-export function Sidebar({ activeThreadId, onNavigate, drawer, onClose }: { activeThreadId: string | null; onNavigate(hash: string): void; drawer: boolean; onClose(): void }) {
+export function Sidebar({ activeThreadId, onNavigate, drawer, onClose, onDialog }: { activeThreadId: string | null; onNavigate(hash: string): void; drawer: boolean; onClose(): void; onDialog(d: DialogRequest): void }) {
   const settings = useDesktopSettings()
   const { threads, error, reload } = useThreadList(0)
   const [search, setSearch] = useState('')
@@ -111,7 +116,7 @@ export function Sidebar({ activeThreadId, onNavigate, drawer, onClose }: { activ
                       <button type="button" className="cx-link cx-thread-more" aria-label={`More actions for ${threadTitle(t)}`} aria-haspopup="menu" aria-expanded={menuFor === t.id} onClick={() => setMenuFor(menuFor === t.id ? null : t.id)}>&hellip;</button>
                       {menuFor === t.id && <ThreadMenu thread={t} pinned={pinned.includes(t.id)} unread={unread.has(t.id)}
                         onRename={() => { setMenuFor(null); setRenaming({ id: t.id, name: threadTitle(t) }) }}
-                        onDone={(msg) => { setMenuFor(null); if (msg) setNotice(msg); reload() }} />}
+                        onDialog={onDialog} onDone={(msg) => { setMenuFor(null); if (msg) setNotice(msg); reload() }} />}
                     </>
                   )}
                 </li>
@@ -121,8 +126,9 @@ export function Sidebar({ activeThreadId, onNavigate, drawer, onClose }: { activ
         ))}
       </div>
       {notice && <p className="cx-notice" role="status" onClick={() => setNotice('')}>{notice}</p>}
+      <AccountChip onNavigate={(h) => { onNavigate(h); if (drawer) onClose() }} onDownloads={() => onDialog({ type: 'downloads' })} />
       <div className="cx-sidebar-bottom">
-        {[['#/automations', 'Automations'], ['#/skills', 'Skills'], ['#/plugins', 'MCP & plugins'], ['#/projects', 'Projects'], ['#/archive', 'Archive'], ['#/settings/general-settings', 'Settings'], ['#/', 'Classic workbench']].map(([h, l]) => (
+        {[['#/automations', 'Automations'], ['#/skills', 'Skills'], ['#/plugins', 'MCP & plugins'], ['#/projects', 'Projects'], ['#/archive', 'Archive'], ['#/pull-requests', 'Pull requests'], ['#/settings/general-settings', 'Settings'], ['#/', 'Classic workbench']].map(([h, l]) => (
           <a key={h} href={h} className="cx-nav-item" onClick={() => { if (drawer) onClose() }}>{l}</a>
         ))}
       </div>

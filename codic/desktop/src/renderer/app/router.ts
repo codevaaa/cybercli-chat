@@ -10,6 +10,7 @@ export type Route =
   | { name: 'skills' }
   | { name: 'plugins' }
   | { name: 'automations' }
+  | { name: 'pull-requests' }
   | { name: 'settings'; slug: string; rest: string[] }
   | { name: 'first-run' }
   | { name: 'login' }
@@ -29,6 +30,7 @@ export function parseRoute(hash: string): Route {
     case 'archive': return { name: 'archive' }
     case 'skills': return { name: 'skills' }
     case 'plugins': return { name: 'plugins' }
+    case 'pull-requests': return { name: 'pull-requests' }
     case 'automations': case 'scheduled': return { name: 'automations' }
     case 'settings': return { name: 'settings', slug: second || SETTINGS_DEFAULT_SLUG, rest }
     case 'first-run': case 'welcome': return { name: 'first-run' }
