@@ -73,3 +73,8 @@ From the backend folder:
 npm test
 node --experimental-test-module-mocks --experimental-test-coverage --test-coverage-include=src/services/writing/grammar.js --test src/routes/completions.extension.test.js
 ```
+
+## Build
+
+Run `npm run build` before loading the unpacked extension. It bundles `src/content/field-engine.js` into `dist/field-engine.js` (git-ignored). `npm test` builds first.
+

@@ -46,6 +46,17 @@
         "src/styles/content.css"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "dist/field-engine.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true
     }
   ],
   "options_page": "src/options/options.html",
@@ -81,5 +92,11 @@
       ]
     }
   ],
-  "minimum_chrome_version": "116"
+  "minimum_chrome_version": "116",
+  "externally_connectable": {
+    "matches": [
+      "https://cybermindcli.info/*",
+      "https://www.cybermindcli.info/*"
+    ]
+  }
 }

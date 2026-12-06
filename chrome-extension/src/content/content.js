@@ -270,9 +270,12 @@
     }
   }
 
+  // The field engine (dist/field-engine.js) owns grammar checking and its badge.
+  const fieldEngineOwnsGrammar = () => document.documentElement.hasAttribute('data-codeva-fields')
+
   function onFieldFocus(e) {
     const el = e.target
-    if (!isEditable(el) || !settings.floatingIcon) return
+    if (fieldEngineOwnsGrammar() || !isEditable(el) || !settings.floatingIcon) return
     if (activeField !== el) { grammarSequence++; ignoredIssues.clear(); writingUndo = null; rewritePreview = null; lastCheckedText = ''; checkedSnapshot = ''; currentIssues = []; closeCard() }
     activeField = el
     setFabState('idle')
@@ -281,7 +284,7 @@
 
   function onFieldInput(e) {
     const el = e.target
-    if (el !== activeField || !settings.grammar) return
+    if (fieldEngineOwnsGrammar() || el !== activeField || !settings.grammar) return
     grammarSequence++; ignoredIssues.clear(); rewritePreview = null; popupRewriteError = ''; currentIssues = []; checkedSnapshot = ''; checkStatus = 'local';
     if (writingUndo && getText(el) !== writingUndo.after) writingUndo = null; removeInlineUnderlines(); closeCard()
     positionFab()

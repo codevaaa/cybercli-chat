@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runFieldEngineChecks } from './field-engine-smoke.mjs'
 
 const extension = fileURLToPath(new URL('../', import.meta.url))
 const profile = await mkdtemp(path.join(tmpdir(), 'codeva-extension-'))
@@ -121,37 +122,7 @@ try {
   await worker.evaluate(() => chrome.storage.local.set({ pendingPrompt: 'Queued first', pendingAt: Date.now() }))
   await panel.waitForFunction(() => document.querySelectorAll('.sp-msg.assistant').length === 3 && document.querySelector('#sp-send').getAttribute('aria-label') === 'Send message')
   assert.equal(await panel.locator('.sp-msg.user').last().innerText(), 'You\nQueued second')
-  await source.bringToFront(); await source.locator('#draft').fill('Hi teh team.')
-  await source.locator('.cv-fab-issues').waitFor(); await source.locator('.cv-fab').click()
-  await source.locator('.cv-apply').first().click(); assert.equal(await source.locator('#draft').inputValue(), 'Hi the team.')
-  await source.locator('#draft').fill('slow teh result.'); await source.waitForTimeout(950)
-  await source.locator('#second').fill('Everything looks correct.'); await source.waitForTimeout(1800)
-  await source.locator('.cv-fab').click(); assert.ok(!(await source.locator('.cv-card').innerText()).includes('teh'))
-  await source.locator('.cv-card-close').click()
-  await source.locator('#rich').focus(); await source.locator('#rich').press('End'); await source.locator('#rich').press('Space')
-  await source.locator('.cv-fab-issues').waitFor(); await source.locator('.cv-fab').click(); await source.locator('.cv-apply').first().click()
-  assert.equal(await source.locator('#rich b').innerText(), 'the')
-  assert.equal(await source.locator('#rich .cv-underline-overlay').count(), 0)
-  await worker.evaluate(() => { globalThis.proofreadingUnavailable = true })
-  await source.locator('#draft').fill('This are teh draft.'); await source.locator('.cv-fab').click()
-  await source.locator('.cv-card[data-state="unavailable"]').waitFor()
-  assert.ok((await source.locator('.cv-review-summary').innerText()).includes('has not passed a full check'))
-  assert.equal(await source.locator('.cv-check-big').count(), 0)
-  assert.equal(await source.locator('.cv-issue').count(), 2)
-  await source.locator('.cv-ignore').first().click(); assert.equal(await source.locator('.cv-issue').count(), 1)
-  await source.locator('.cv-filter[data-filter="clarity"]').click(); assert.equal(await source.locator('.cv-issue').count(), 0)
-  await source.locator('.cv-filter[data-filter="all"]').click()
-  await source.locator('.cv-request-rewrite').click(); await source.locator('.cv-popup-preview').waitFor()
-  assert.equal(await source.locator('#draft').inputValue(), 'This are teh draft.')
-  await source.locator('.cv-apply-rewrite').click(); assert.equal(await source.locator('#draft').inputValue(), 'This is the draft.')
-  await source.locator('.cv-undo').click(); assert.equal(await source.locator('#draft').inputValue(), 'This are teh draft.')
-  await source.locator('.cv-card[data-state="unavailable"]').waitFor()
-  await source.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
-  await source.screenshot({ path: path.join(screenshots, 'popup-review-dark.png'), animations: 'disabled' })
-  const bounds = await source.locator('.cv-card').boundingBox()
-  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 400 && bounds.y >= 0 && bounds.y + bounds.height <= 850)
-  await source.keyboard.press('Escape'); assert.equal(await source.locator('.cv-card').count(), 0)
-  await worker.evaluate(() => { globalThis.proofreadingUnavailable = false })
+  const fieldChecks = await runFieldEngineChecks({ context, worker, screenshots })
   const png = (await source.screenshot()).toString('base64'), captureId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
   await worker.evaluate(async ({ png, captureId }) => {
     await chrome.storage.session.set({ [`capture:${captureId}`]: { viewportWidth: 400, totalHeight: 850, segments: [{ y: 0, dataUrl: `data:image/png;base64,${png}` }], title: 'Capture fixture', url: 'https://codeva-fixture.test/article' } })
@@ -172,14 +143,8 @@ try {
   await options.screenshot({ path: path.join(screenshots, 'settings-dark.png'), fullPage: true })
   await options.locator('#sign-out').click(); await panel.locator('#sp-auth:not([hidden])').waitFor()
   assert.equal(await worker.evaluate(() => chrome.storage.local.get('authToken').then(r => r.authToken)), undefined)
-  await worker.evaluate(() => chrome.storage.local.set({ settings: { theme: 'dark', grammar: true, floatingIcon: true } }))
-  await source.waitForFunction(() => document.documentElement.dataset.codevaPaused === 'false')
-  await source.bringToFront(); await source.locator('#second').fill('We discusses a proposal.'); await source.locator('.cv-fab').click()
-  await source.locator('.cv-card[data-state="local"]').waitFor()
-  assert.ok((await source.locator('.cv-review-summary').innerText()).includes('Full proofreading has not run'))
-  assert.equal(await source.locator('.cv-check-big').count(), 0)
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({ passed: true, checks: ['real MV3 extension load', 'website session handoff', 'refresh credential capture', 'server catalog', 'page context', 'chat persistence', 'writing corrections', 'reviewed rewrite and undo', 'personal dictionary', 'website pause', 'system themes', '300–1200px responsive layouts', 'honest local and outage states', 'popup ignore and filters', 'popup rewrite and undo', 'popup viewport bounds and Escape', 'history', 'queued actions', 'in-page grammar', 'stale responses', 'rich text preservation', 'capture preview and PNG', 'CSP-safe settings', 'sign out'], screenshots }))
+  console.log(JSON.stringify({ passed: true, checks: ['real MV3 extension load', 'website session handoff', 'refresh credential capture', 'server catalog', 'page context', 'chat persistence', 'writing corrections', 'reviewed rewrite and undo', 'personal dictionary', 'website pause', 'system themes', '300–1200px responsive layouts', 'honest local and outage states', 'popup ignore and filters', 'popup rewrite and undo', 'popup viewport bounds and Escape', 'history', 'queued actions', ...fieldChecks, 'capture preview and PNG', 'CSP-safe settings', 'sign out'], screenshots }))
 } finally {
   await context.close()
   const absoluteProfile = path.resolve(profile), absoluteTemp = path.resolve(tmpdir()) + path.sep
