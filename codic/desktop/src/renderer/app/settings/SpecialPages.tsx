@@ -3,7 +3,7 @@ import { callAppServer, getPath, useAppServerQuery, useAppServerState, writeConf
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { FieldRow } from './FieldControls'
 import { WORKTREE_FIELDS, visibleFields } from './pages'
-import type { WorkspaceInfo } from '../../../shared/contracts'
+import type { CodicAccountSummary, CodicUsageReport, GitWorktreeInfo, WorkspaceInfo } from '../../../shared/contracts'
 
 type Rec = Record<string, any>
 const asArray = (v: unknown): Rec[] => (Array.isArray(v) ? (v as Rec[]) : [])
@@ -291,22 +291,38 @@ const ProjectSelect = ({ ctl }: { ctl: ReturnType<typeof useProjects> }) => (
 export function WorktreesPage() {
   const values = useDesktopSettings()
   const ctl = useProjects()
-  const [list, setList] = useState<string[]>([])
+  const [list, setList] = useState<GitWorktreeInfo[]>([])
   const [err, setErr] = useState('')
+  const [branch, setBranch] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0)
   useEffect(() => {
     if (!ctl.selected) { setList([]); return }
-    callAppServer<Rec>('command/exec', { command: ['git', 'worktree', 'list', '--porcelain'], cwd: ctl.selected })
-      .then((r) => { setErr(''); setList(String(r.stdout ?? '').split(/\r?\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9))) })
+    window.codic.git.listWorktrees(ctl.selected)
+      .then((r) => { setErr(''); setList(r) })
       .catch((e) => { setList([]); setErr(e instanceof Error ? e.message : 'Could not list worktrees.') })
-  }, [ctl.selected])
+  }, [ctl.selected, tick])
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true)
+    try { await fn(); setErr(''); setTick((t) => t + 1) } catch (e) { setErr(e instanceof Error ? e.message : 'The worktree action failed.') } finally { setBusy(false) }
+  }
   const fields = visibleFields(WORKTREE_FIELDS, values, 'any')
   return (
     <>
       <Section title="Cleanup">{fields.map((f) => <FieldRow key={f.key} field={f} value={values[f.key]} />)}</Section>
       <Section title="Worktrees"><ProjectSelect ctl={ctl} />
+        <Row label="New worktree" desc="Creates a folder and a new branch from the current one.">
+          <input className="cx-input" aria-label="Branch name" placeholder="feature/name" value={branch} onChange={(e) => setBranch(e.target.value)} />
+          <button type="button" className="cx-button" disabled={busy || !ctl.selected || !branch.trim()} onClick={() => void act(async () => { await window.codic.git.createWorktree({ workspacePath: ctl.selected, branch: branch.trim() }); setBranch('') })}>Create</button>
+        </Row>
         {err && <Unavailable error={err} />}
         {!err && list.length === 0 && <p className="cx-empty">No worktrees.</p>}
-        {list.map((p) => <Row key={p} label={p.split(/[\\/]/).pop() || p} desc={p}><span /></Row>)}
+        {list.map((w) => (
+          <Row key={w.path} label={w.path.split(/[\\/]/).pop() || w.path} desc={`${w.branch ?? 'detached'} \u00b7 ${w.path}`}>
+            {w.isMain ? <span className="cx-badge">Main</span>
+              : <button type="button" className="cx-link danger" disabled={busy} onClick={() => { if (window.confirm('Remove this worktree folder? Uncommitted changes in it will block removal.')) void act(() => window.codic.git.removeWorktree({ workspacePath: ctl.selected, worktreePath: w.path })) }}>Remove</button>}
+          </Row>
+        ))}
       </Section>
     </>
   )
@@ -402,20 +418,61 @@ export function AccountPage() {
   )
 }
 
+const fmtNumber = (n: number) => new Intl.NumberFormat().format(Math.round(n))
+
 export function UsagePage() {
-  const q = useAppServerQuery<{ rateLimits?: Rec }>('account/rateLimits/read', {})
-  if (q.loading) return <p className="cx-muted">Loading usage...</p>
-  if (q.error) return <Unavailable error={q.error} />
-  const windows = Object.entries(q.data?.rateLimits ?? {}).filter(([, v]) => v && typeof v === 'object') as Array<[string, Rec]>
+  const [days, setDays] = useState(30)
+  const [report, setReport] = useState<CodicUsageReport | null>(null)
+  const [account, setAccount] = useState<CodicAccountSummary | null>(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let active = true
+    setLoading(true); setError('')
+    Promise.all([window.codic.account.getUsage(days), window.codic.account.getSummary()])
+      .then(([u, a]) => { if (active) { setReport(u); setAccount(a) } })
+      .catch((e) => { if (active) setError(e instanceof Error ? e.message : 'Usage could not be loaded.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [days])
+  if (loading) return <p className="cx-muted">Loading usage...</p>
+  if (error || !report) return <Unavailable error={error || 'Usage is not available. Sign in and try again.'} />
+  const credits = account?.limits.credits
+  const monthly = account?.limits.monthlyTokens
+  const peak = Math.max(1, ...report.daily.map((d) => d.inputTokens + d.outputTokens))
   return (
-    <Section title="Usage limits">
-      {windows.length === 0 && <p className="cx-empty">No usage data.</p>}
-      {windows.map(([name, w]) => (
-        <Row key={name} label={name === 'primary' ? 'Hourly' : name === 'secondary' ? 'Monthly' : name} desc={w.resetsAt ? `Resets ${new Date(Number(w.resetsAt) * (Number(w.resetsAt) < 1e12 ? 1000 : 1)).toLocaleString()}` : undefined}>
-          <span>{typeof w.usedPercent === 'number' ? `${Math.round(w.usedPercent)}% used` : '\u2014'}</span>
+    <>
+      <Section title="Credits">
+        <Row label="Plan"><span>{account?.user.plan ?? '\u2014'}</span></Row>
+        {credits && <Row label={credits.label} desc={credits.total === null ? 'No cap on this plan.' : `${fmtNumber(credits.used)} of ${fmtNumber(credits.total)} used`}><span>{credits.remaining === null ? 'Unlimited' : `${fmtNumber(credits.remaining)} left`}</span></Row>}
+        {monthly?.resetsAt && <Row label="Resets"><span>{new Date(monthly.resetsAt).toLocaleDateString()}</span></Row>}
+        <Row label="Need more?"><button type="button" className="cx-button" onClick={() => void window.codic.app.openWebsite('/pricing')}>See plans</button></Row>
+      </Section>
+      <Section title="Activity">
+        <Row label="Period">
+          <select className="cx-select" aria-label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
+          </select>
         </Row>
-      ))}
-    </Section>
+        <Row label="Requests"><span>{fmtNumber(report.totals.requests)}</span></Row>
+        <Row label="Input tokens"><span>{fmtNumber(report.totals.inputTokens)}</span></Row>
+        <Row label="Output tokens"><span>{fmtNumber(report.totals.outputTokens)}</span></Row>
+        {report.daily.length === 0 && <p className="cx-empty">No activity in this period.</p>}
+        {report.daily.map((d) => {
+          const total = d.inputTokens + d.outputTokens
+          return (
+            <Row key={d.date} label={d.date} desc={`${fmtNumber(d.requests)} request${d.requests === 1 ? '' : 's'}`}>
+              <span role="img" aria-label={`${fmtNumber(total)} tokens`} style={{ display: 'inline-block', height: 8, width: `${Math.max(2, Math.round((total / peak) * 160))}px`, background: 'var(--cx-accent, #D97757)', borderRadius: 4 }} />
+              <span className="cx-muted">{fmtNumber(total)}</span>
+            </Row>
+          )
+        })}
+      </Section>
+      <Section title="By model">
+        {report.byModel.length === 0 && <p className="cx-empty">No model usage yet.</p>}
+        {report.byModel.map((m) => <Row key={`${m.provider}/${m.model}`} label={m.model || 'Unknown'} desc={m.provider || undefined}><span>{fmtNumber(m.tokens)} tokens &middot; {fmtNumber(m.requests)} requests</span></Row>)}
+      </Section>
+    </>
   )
 }
 

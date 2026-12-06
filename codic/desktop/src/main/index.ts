@@ -22,6 +22,10 @@ import { SecretScanner } from '../../../../cybercoder/packages/codic-runtime/src
 import { clampCompanionBounds, getInitialCompanionBounds, type CompanionBounds } from './companionWindow.js'
 import { activityFromRuntimeEvent } from './companionActivity.js'
 import { requireSavedProject as resolveSavedProject } from './project-access.js'
+import { createWorktree, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPush, gitStatus, listWorktrees, parseGitHubRemote, removeWorktree } from './gitOps.js'
+import { GithubClient, GithubTokenStore, isPlausibleToken } from './githubClient.js'
+import { LocalEngine } from './localEngine.js'
+import { summarizeProviderStatus } from '../shared/providerStatus.js'
 import { cancelTasksForOwner } from './task-ownership.js'
 import type { CodicDiagnostics, CodicModelCatalog, CodicRuntimeEvent, CodicRuntimeEventEnvelope, CodicUpdateCheck, CompanionActivity, EditAction } from '../shared/contracts.js'
 
@@ -834,6 +838,7 @@ if (!protocolLock) {
             // A local history write failure must not interrupt the user's agent run.
           }
         }
+        desktopIntegration?.engine?.handleRuntimeEvent(event, taskId)
         emitRuntimeEvent(event, taskId)
         if (event.type === 'run_finished') ephemeralTaskIds.delete(taskId)
       },
@@ -1443,6 +1448,87 @@ if (!protocolLock) {
       assertSignedInSender(event)
       return requestJson('coder/downloads', 'GET')
     })
+    ipcMain.handle('codic:account-usage', async (event, days: unknown) => {
+      assertSignedInSender(event)
+      const range = Number.isInteger(days) && (days as number) >= 1 && (days as number) <= 90 ? (days as number) : 30
+      return requestJson(`coder/usage?days=${range}`, 'GET')
+    })
+    ipcMain.handle('codic:provider-status', async (event) => {
+      assertTrustedSender(event)
+      try {
+        const response = await fetch(`${apiBase}/status`, { signal: AbortSignal.timeout(8_000) })
+        if (!response.ok) return summarizeProviderStatus(null)
+        return summarizeProviderStatus(await response.json())
+      } catch {
+        return summarizeProviderStatus(null)
+      }
+    })
+
+    // ---- git and worktrees: every call is scoped to a saved project ------------------------------------------
+    const gitProject = (event: Electron.IpcMainInvokeEvent, workspacePath: unknown) => {
+      assertSignedInSender(event)
+      return requireSavedProject(workspacePath).path
+    }
+    const gitRequest = (request: unknown): Record<string, unknown> => {
+      if (!request || typeof request !== 'object') throw new Error('Invalid git request.')
+      return request as Record<string, unknown>
+    }
+    ipcMain.handle('codic:git-status', (event, workspacePath: unknown) => gitStatus(gitProject(event, workspacePath)))
+    ipcMain.handle('codic:git-branches', (event, workspacePath: unknown) => gitBranches(gitProject(event, workspacePath)))
+    ipcMain.handle('codic:git-create-branch', (event, request: unknown) => { const r = gitRequest(request); return gitCreateBranch(gitProject(event, r.workspacePath), String(r.name)) })
+    ipcMain.handle('codic:git-checkout', (event, request: unknown) => { const r = gitRequest(request); return gitCheckout(gitProject(event, r.workspacePath), String(r.name)) })
+    ipcMain.handle('codic:git-commit', (event, request: unknown) => { const r = gitRequest(request); return gitCommit(gitProject(event, r.workspacePath), String(r.message ?? '')) })
+    ipcMain.handle('codic:git-push', (event, request: unknown) => {
+      const r = gitRequest(request)
+      return gitPush(gitProject(event, r.workspacePath), { forceWithLease: r.forceWithLease === true })
+    })
+    ipcMain.handle('codic:git-worktrees', (event, workspacePath: unknown) => listWorktrees(gitProject(event, workspacePath)))
+    ipcMain.handle('codic:git-worktree-create', (event, request: unknown) => {
+      const r = gitRequest(request)
+      const root = desktopIntegration?.settings.get<string>('git-worktree-root') ?? ''
+      return createWorktree(gitProject(event, r.workspacePath), { branch: String(r.branch), baseRef: typeof r.baseRef === 'string' ? r.baseRef : undefined, root })
+    })
+    ipcMain.handle('codic:git-worktree-remove', (event, request: unknown) => { const r = gitRequest(request); return removeWorktree(gitProject(event, r.workspacePath), String(r.worktreePath)) })
+
+    // ---- GitHub pull requests: the token stays in main, encrypted with the OS keychain ------------------------
+    const githubTokens = new GithubTokenStore(path.join(app.getPath('userData'), 'github-token.bin'), {
+      available: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (text) => safeStorage.encryptString(text),
+      decrypt: (data) => safeStorage.decryptString(data),
+    })
+    const github = new GithubClient(() => githubTokens.get())
+    ipcMain.handle('codic:github-connection', async (event) => {
+      assertTrustedSender(event)
+      try { return await github.connection() } catch { return { connected: githubTokens.get() !== null, login: null } }
+    })
+    ipcMain.handle('codic:github-connect', async (event, token: unknown) => {
+      assertTrustedSender(event)
+      if (!isPlausibleToken(token)) throw new Error('That does not look like a GitHub token.')
+      const previous = githubTokens.get()
+      githubTokens.set(token.trim())
+      try { return await github.connection() } catch (error) {
+        if (previous) githubTokens.set(previous); else githubTokens.clear()
+        throw error
+      }
+    })
+    ipcMain.handle('codic:github-disconnect', (event) => { assertTrustedSender(event); githubTokens.clear() })
+    const githubRepoFor = async (event: Electron.IpcMainInvokeEvent, workspacePath: unknown) => {
+      const status = await gitStatus(gitProject(event, workspacePath))
+      return parseGitHubRemote(status.remoteUrl)
+    }
+    ipcMain.handle('codic:github-pulls', async (event, request: unknown) => {
+      const r = gitRequest(request)
+      const repo = await githubRepoFor(event, r.workspacePath)
+      if (!repo) return { repo: null, pulls: [] }
+      const state = r.state === 'closed' || r.state === 'all' ? r.state : 'open'
+      return { repo, pulls: await github.listPulls(repo.owner, repo.repo, state) }
+    })
+    ipcMain.handle('codic:github-pull', async (event, request: unknown) => {
+      const r = gitRequest(request)
+      const repo = await githubRepoFor(event, r.workspacePath)
+      if (!repo) throw new Error('This project has no GitHub remote.')
+      return github.getPull(repo.owner, repo.repo, Number(r.number))
+    })
     ipcMain.handle('codic:terminal-run', async (event, request: unknown) => {
       assertSignedInSender(event)
       if (!request || typeof request !== 'object') throw new Error('Enter a valid terminal command.')
@@ -1738,6 +1824,32 @@ if (!protocolLock) {
       readAccessToken: () => readAccessToken(),
       apiBase,
       checkForUpdates: () => { void checkForCodicUpdates() },
+      createEngine: (emit) => new LocalEngine({
+        emit,
+        stateFile: path.join(app.getPath('userData'), 'codic-engine.json'),
+        runtime: {
+          startTask: (request) => {
+            if (!runtimeBridge) throw new Error('The local runtime is not ready yet.')
+            return runtimeBridge.startTask(request)
+          },
+          cancelTask: (taskId) => runtimeBridge?.cancelTask(taskId),
+          resolveApproval: (request) => runtimeBridge?.resolveApproval(request) ?? false,
+          listCheckpoints: (taskId, workspacePath) => runtimeBridge?.listCheckpoints(taskId, workspacePath) ?? [],
+          restoreCheckpoint: (taskId, workspacePath, seq) => {
+            if (!runtimeBridge) throw new Error('The local runtime is not ready yet.')
+            return runtimeBridge.restoreCheckpoint(taskId, workspacePath, seq)
+          },
+        },
+        loadModels: () => requestJson<CodicModelCatalog>('codic/models', 'GET'),
+        loadAccount: () => requestJson<Record<string, any>>('coder/account', 'GET'),
+        isAllowedPath: (target) => {
+          const resolved = path.resolve(target)
+          return (localStore?.listProjects() ?? []).some((project) => {
+            const relative = path.relative(path.resolve(project.path), resolved)
+            return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+          })
+        },
+      }),
     })
     await createWindow()
     if (companionEnabled) await createCompanionWindow()

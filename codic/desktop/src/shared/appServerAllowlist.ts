@@ -14,6 +14,8 @@ export const APP_SERVER_ALLOWED_METHODS: ReadonlySet<string> = new Set([
   'fs/readFile', 'fs/readDirectory',
   'fuzzyFileSearch/sessionStart', 'fuzzyFileSearch/sessionUpdate', 'fuzzyFileSearch/sessionStop',
   'command/exec', 'review/start', 'gitDiffToRemote',
+  // Codic extensions answered by the in-process engine.
+  'codic/checkpoint/list', 'codic/checkpoint/restore',
 ])
 
 export const isAllowedAppServerMethod = (method: unknown): method is string =>

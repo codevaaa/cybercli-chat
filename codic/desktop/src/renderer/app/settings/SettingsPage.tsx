@@ -5,6 +5,7 @@ import { BREAKPOINTS } from '../../../shared/layout'
 import { SETTINGS_GROUPS, SETTINGS_PAGES, SETTINGS_SLUGS, searchSettings, type SettingsPage as PageDef } from './pages'
 import { FieldSections } from './FieldControls'
 import { KeyboardShortcutsPage } from './KeyboardShortcutsPage'
+import { GithubSettingsSection } from '../screens/GithubConnect'
 import {
   AboutPage, AccountPage, ArchivedChatsPage, ConfigurationPage, DebugPage, EnvironmentsPage, HooksPage, McpPage,
   PersonalizationPage, ProvidersPage, SkillsPage, StoragePage, UsagePage, WorktreesPage,
@@ -33,6 +34,7 @@ export function PageBody({ page }: { page: PageDef }) {
     return (
       <>
         <FieldSections sections={page.sections} values={values} />
+        {page.slug === 'git-settings' && <GithubSettingsSection />}
         {page.resettable && (
           <div className="cx-actions"><button type="button" className="cx-button" onClick={() => void settingsClient.reset(page.sections.flatMap((s) => s.fields.map((f) => f.key)))}>Reset to default</button></div>
         )}

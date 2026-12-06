@@ -1,0 +1,28 @@
+import { useEffect, useState } from 'react'
+import type { ProviderStatusSummary } from '../../../shared/providerStatus'
+
+/** Shows an explicit notice when the model gateway reports a problem. Hidden when providers look fine or status is unknown. */
+export function useProviderStatus(): ProviderStatusSummary | null {
+  const [status, setStatus] = useState<ProviderStatusSummary | null>(null)
+  useEffect(() => {
+    const bridge = window.codic?.account
+    if (!bridge?.getProviderStatus) return
+    let active = true
+    const load = () => { bridge.getProviderStatus().then((s) => { if (active) setStatus(s) }).catch(() => undefined) }
+    load()
+    const timer = setInterval(load, 120_000)
+    return () => { active = false; clearInterval(timer) }
+  }, [])
+  return status
+}
+
+export function ProviderStatusBanner() {
+  const status = useProviderStatus()
+  if (!status || (status.level !== 'degraded' && status.level !== 'down')) return null
+  return (
+    <div className="cx-notice" role="status" data-level={status.level}>
+      {status.message}{' '}
+      <button type="button" className="cx-link" onClick={() => void window.codic.app.openWebsite('/status')}>Status page</button>
+    </div>
+  )
+}

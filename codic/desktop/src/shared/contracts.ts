@@ -167,6 +167,20 @@ export interface CodicAccountSummary {
 }
 export interface CodicDownloadItem { platform: string; arch?: string; available: boolean; version?: string; filename?: string; size?: number | null; signed?: boolean; url?: string }
 export type CodicDownloadCatalog = Record<string, CodicDownloadItem>
+export interface CodicUsageReport {
+  days: number
+  totals: { requests: number; inputTokens: number; outputTokens: number }
+  daily: Array<{ date: string; requests: number; inputTokens: number; outputTokens: number }>
+  byModel: Array<{ model: string; provider: string; requests: number; tokens: number }>
+  period?: unknown
+}
+export type { ProviderStatusSummary } from './providerStatus.js'
+export interface GitStatusInfo { isRepository: boolean; branch: string | null; upstream: string | null; ahead: number; behind: number; changed: number; remoteUrl: string | null }
+export interface GitWorktreeInfo { path: string; branch: string | null; head: string | null; isMain: boolean }
+export interface GithubConnectionInfo { connected: boolean; login: string | null }
+export interface GithubPullSummary { number: number; title: string; state: 'open' | 'closed' | 'merged'; draft: boolean; author: string; updatedAt: string; url: string; headRef: string; baseRef: string }
+export interface GithubPullFile { filename: string; status: string; additions: number; deletions: number; patch: string | null }
+export interface GithubPullDetail extends GithubPullSummary { body: string; additions: number; deletions: number; changedFiles: number; mergeable: boolean | null; files: GithubPullFile[] }
 export interface CodicEditorInfo { id: string; label: string }
 export interface CodicSearchHit { file: string; line: number; text: string }
 export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
@@ -318,6 +332,26 @@ export interface CodicBridge {
   account: {
     getSummary(): Promise<CodicAccountSummary>
     listDownloads(): Promise<CodicDownloadCatalog>
+    getUsage(days: number): Promise<CodicUsageReport>
+    getProviderStatus(): Promise<import('./providerStatus.js').ProviderStatusSummary>
+  }
+  git: {
+    status(workspacePath: string): Promise<GitStatusInfo>
+    branches(workspacePath: string): Promise<string[]>
+    createBranch(request: { workspacePath: string; name: string }): Promise<void>
+    checkout(request: { workspacePath: string; name: string }): Promise<void>
+    commit(request: { workspacePath: string; message: string }): Promise<{ committed: boolean; output: string }>
+    push(request: { workspacePath: string; forceWithLease?: boolean }): Promise<string>
+    listWorktrees(workspacePath: string): Promise<GitWorktreeInfo[]>
+    createWorktree(request: { workspacePath: string; branch: string; baseRef?: string }): Promise<GitWorktreeInfo>
+    removeWorktree(request: { workspacePath: string; worktreePath: string }): Promise<void>
+  }
+  github: {
+    getConnection(): Promise<GithubConnectionInfo>
+    connect(token: string): Promise<GithubConnectionInfo>
+    disconnect(): Promise<void>
+    listPulls(request: { workspacePath: string; state?: 'open' | 'closed' | 'all' }): Promise<{ repo: { owner: string; repo: string } | null; pulls: GithubPullSummary[] }>
+    getPull(request: { workspacePath: string; number: number }): Promise<GithubPullDetail>
   }
   shell: {
     open(target: 'config-toml' | 'agents-md' | 'cybercoder-home' | 'logs' | 'user-data'): Promise<string | null>

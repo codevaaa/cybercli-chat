@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { SlashAction } from '../../../shared/slashCommands'
 import type { ScheduledTask, WorkspaceInfo } from '../../../shared/contracts'
 import { callAppServer, useAppServerQuery } from '../appServerClient'
+import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
 import { Composer, type ComposerSubmit } from '../composer/Composer'
 import { threadTitle, toMs, type Thread } from '../protocol'
 import { send, startThread, threadActions } from '../session'
@@ -62,6 +63,7 @@ export function HomeScreen() {
           </select>
           <button type="button" className="cx-button" onClick={() => void chooseFolder()}>Add project</button>
         </div>
+        <ProviderStatusBanner />
         <Composer cwd={cwd || null} running={false} onSubmit={onSubmit} onSlash={onSlash} disabled={!cwd} disabledReason="Choose a project folder to start" />
         {notice && <p className="cx-notice" role="status">{notice}</p>}
         {settings['ambient-suggestions-enabled'] === true && cwd && (

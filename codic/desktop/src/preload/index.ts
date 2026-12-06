@@ -198,6 +198,26 @@ const bridge: CodicBridge = {
   account: {
     getSummary: () => ipcRenderer.invoke('codic:account-summary') as Promise<CodicAccountSummary>,
     listDownloads: () => ipcRenderer.invoke('codic:downloads-list') as Promise<CodicDownloadCatalog>,
+    getUsage: (days) => ipcRenderer.invoke('codic:account-usage', days),
+    getProviderStatus: () => ipcRenderer.invoke('codic:provider-status'),
+  },
+  git: {
+    status: (workspacePath) => ipcRenderer.invoke('codic:git-status', workspacePath),
+    branches: (workspacePath) => ipcRenderer.invoke('codic:git-branches', workspacePath),
+    createBranch: async (request) => { await ipcRenderer.invoke('codic:git-create-branch', request) },
+    checkout: async (request) => { await ipcRenderer.invoke('codic:git-checkout', request) },
+    commit: (request) => ipcRenderer.invoke('codic:git-commit', request),
+    push: (request) => ipcRenderer.invoke('codic:git-push', request),
+    listWorktrees: (workspacePath) => ipcRenderer.invoke('codic:git-worktrees', workspacePath),
+    createWorktree: (request) => ipcRenderer.invoke('codic:git-worktree-create', request),
+    removeWorktree: async (request) => { await ipcRenderer.invoke('codic:git-worktree-remove', request) },
+  },
+  github: {
+    getConnection: () => ipcRenderer.invoke('codic:github-connection'),
+    connect: (token) => ipcRenderer.invoke('codic:github-connect', token),
+    disconnect: async () => { await ipcRenderer.invoke('codic:github-disconnect') },
+    listPulls: (request) => ipcRenderer.invoke('codic:github-pulls', request),
+    getPull: (request) => ipcRenderer.invoke('codic:github-pull', request),
   },
   shell: {
     open: (target) => ipcRenderer.invoke('codic:shell-open', target) as Promise<string | null>,

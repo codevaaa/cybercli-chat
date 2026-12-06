@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { AppServerHost } from './appServerHost.js'
+import type { LocalEngine } from './localEngine.js'
+import { isAllowedAppServerMethod } from '../shared/appServerAllowlist.js'
+import type { AppServerMessage } from '../shared/contracts.js'
 import { applyApplicationMenu, destroyTray, dispatchCommand, syncTray, type AppMenuDeps } from './appMenu.js'
 import { DesktopSettingsStore } from './desktopSettingsStore.js'
 import { sanitizeOverrides } from '../shared/commands.js'
@@ -14,11 +17,15 @@ export interface DesktopIntegrationContext {
   readAccessToken(): string | null
   apiBase: string
   checkForUpdates(): void
+  /** Builds the in-process engine used when the bundled app-server entry is missing. */
+  createEngine(emit: (message: AppServerMessage) => void): LocalEngine
 }
 
 export interface DesktopIntegration {
   settings: DesktopSettingsStore
   appServer: AppServerHost
+  /** Present when turns run in-process instead of through the bundled app-server. */
+  engine: LocalEngine | null
   /** True when the user asked to keep running in the tray and the app is not quitting. */
   shouldHideInsteadOfClose(): boolean
   /** True when the close-confirmation setting asks for a prompt. */
@@ -77,8 +84,16 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
 
   // ---- app-server -------------------------------------------------------------------------------------------
   const serverEntry = path.join(app.getAppPath(), 'dist', 'main', 'app-server.js')
-  let connection: 'unavailable' | 'connecting' | 'connected' | 'disconnected' | 'failed' = existsSync(serverEntry) ? 'disconnected' : 'unavailable'
+  const bundled = existsSync(serverEntry)
+  // Without the bundled app-server, turns run in-process so the new shell still works.
+  let connection: 'unavailable' | 'connecting' | 'connected' | 'disconnected' | 'failed' = bundled ? 'disconnected' : 'connected'
   const home = cybercoderHome()
+  const forward = (message: AppServerMessage) => {
+    broadcast('codic:appserver-message', message)
+    if (message.kind === 'request') maybeNotify('permission')
+    if (message.kind === 'notification' && message.method === 'turn/completed') maybeNotify('turn')
+  }
+  const engine = bundled ? null : ctx.createEngine(forward)
   const appServer = new AppServerHost({
     command: process.execPath,
     args: [serverEntry],
@@ -86,11 +101,7 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
     cwd: home,
     clientInfo: { name: 'codic-desktop', version: app.getVersion() },
     getAccessToken: async () => ctx.readAccessToken(),
-    onMessage: (message) => {
-      broadcast('codic:appserver-message', message)
-      if (message.kind === 'request') maybeNotify('permission')
-      if (message.kind === 'notification' && message.method === 'turn/completed') maybeNotify('turn')
-    },
+    onMessage: forward,
     onConnectionChange: (state) => { connection = state; broadcast('codic:appserver-connection', { state }) },
   })
 
@@ -110,7 +121,7 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
 
   // Start lazily: the first request starts the server. A missing bundle is reported, never faked.
   const requireServer = () => {
-    if (connection === 'unavailable') throw new Error('The agent service is not bundled in this build.')
+    if (connection === 'unavailable') throw new Error('The agent service is not available in this build.')
   }
 
   // ---- IPC --------------------------------------------------------------------------------------------------
@@ -131,11 +142,15 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
 
   handle('codic:appserver-request', async (_e, method: unknown, params: unknown) => {
     requireServer()
+    if (engine) {
+      if (!isAllowedAppServerMethod(method)) throw new Error(`Method not allowed: ${String(method)}`)
+      return engine.request(method, params)
+    }
     return appServer.request(method, params)
   })
-  handle('codic:appserver-respond', (_e, id: unknown, method: unknown, result: unknown) => appServer.respond(id, method, result))
+  handle('codic:appserver-respond', (_e, id: unknown, method: unknown, result: unknown) => (engine ? engine.respond(id, method, result) : appServer.respond(id, method, result)))
   handle('codic:appserver-status', () => ({ state: connection, home }))
-  handle('codic:appserver-restart', async () => { requireServer(); await appServer.restart() })
+  handle('codic:appserver-restart', async () => { requireServer(); if (engine) engine.stopAll(); else await appServer.restart() })
 
   handle('codic:shell-open', async (_e, target: unknown) => {
     // Only well-known locations, never an arbitrary renderer-supplied path.
@@ -168,16 +183,18 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
 
   handle('codic:command-send', (_e, id: unknown) => { if (typeof id === 'string') dispatchCommand(focusedOrMain(), id) })
 
-  if (connection !== 'unavailable') void appServer.start().catch(() => { connection = 'failed' })
+  if (bundled) void appServer.start().catch(() => { connection = 'failed' })
 
   return {
     settings,
     appServer,
+    engine,
     shouldHideInsteadOfClose: () => !quitting && settings.get<boolean>('tray-enabled') && settings.get<boolean>('close-to-tray'),
     confirmCloseMode: () => settings.get<'never' | 'keyboardOnly' | 'always'>('confirm-before-close'),
     dispose: () => {
       settings.flush()
       destroyTray()
+      engine?.stopAll()
       void appServer.stop()
       if (sleepBlockerId !== null && powerSaveBlocker.isStarted(sleepBlockerId)) powerSaveBlocker.stop(sleepBlockerId)
     },

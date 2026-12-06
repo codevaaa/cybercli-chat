@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SlashAction } from '../../../shared/slashCommands'
 import { COMMAND_EVENT } from '../commandEvents'
+import { callAppServer } from '../appServerClient'
 import { Composer, type ComposerSubmit } from '../composer/Composer'
 import type { FollowUpMode } from '../composer/composerLogic'
 import { lastCodeBlock } from '../markdown'
@@ -8,6 +9,7 @@ import { threadTitle, type ThreadItem } from '../protocol'
 import { interrupt, readThread, respondToRequest, resumeThread, send, threadActions, wireQueueDrain } from '../session'
 import { useDesktopSettings } from '../settingsClient'
 import { threadItems, useThreadState } from '../threadStore'
+import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
 import { ApprovalCard, ItemView, itemsToMarkdown, PlanChecklist, UserInputCard } from './ThreadItems'
 
 /** Text an item contributes to find-in-chat. */
@@ -33,6 +35,7 @@ export function ThreadView({ threadId, onSlashNavigate, onOpenPanel }: { threadI
   const [findOpen, setFindOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [checkpoints, setCheckpoints] = useState<Array<{ seq: number; label: string; turnId: string }>>([])
   const scrollRef = useRef<HTMLDivElement>(null)
   const thread = state.threads[threadId]
   const turns = threadItems(state, threadId)
@@ -51,6 +54,8 @@ export function ThreadView({ threadId, onSlashNavigate, onOpenPanel }: { threadI
   }, [threadId])
 
   useEffect(() => { void window.codic?.shell?.setKeepAwake(!!activeTurn).catch(() => undefined) }, [activeTurn])
+  // Checkpoints exist only on the in-process engine; a server without them simply returns an error that is ignored.
+  useEffect(() => { if (!activeTurn) void callAppServer<{ data: Array<{ seq: number; label: string; turnId: string }> }>('codic/checkpoint/list', { threadId }).then((r) => setCheckpoints(r.data ?? [])).catch(() => setCheckpoints([])) }, [threadId, activeTurn])
 
   // Keep the newest output in view while a turn streams.
   const itemCount = turns.reduce((n, t) => n + t.items.length, 0)
@@ -153,6 +158,22 @@ export function ThreadView({ threadId, onSlashNavigate, onOpenPanel }: { threadI
               </div>
             ))}
             {state.plans[turn.id]?.length ? <PlanChecklist steps={state.plans[turn.id]} /> : null}
+            {!activeTurn && checkpoints.filter((c) => c.turnId === turn.id).map((c) => (
+              <div key={c.seq} className="cx-banner">
+                Checkpoint: {c.label}{' '}
+                <button type="button" className="cx-link" onClick={() => {
+                  if (!window.confirm('Restore your files to this checkpoint? Changes made after it are undone.')) return
+                  callAppServer<{ restored: number; deleted: number }>('codic/checkpoint/restore', { threadId, turnId: turn.id, seq: c.seq })
+                    .then((r) => setNotice(`Restored ${r.restored} file${r.restored === 1 ? '' : 's'}${r.deleted ? `, removed ${r.deleted}` : ''}.`))
+                    .catch((e) => setNotice(e instanceof Error ? e.message : String(e)))
+                }}>Restore</button>
+              </div>
+            ))}
+            {!activeTurn && status === 'completed' && turn.id === turns[turns.length - 1]?.turn.id && items[items.length - 1]?.type === 'plan' && (
+              <div className="cx-banner">
+                <button type="button" className="cx-button primary" onClick={() => void send(threadId, [{ type: 'text', text: 'Implement the plan above.' }], {}, 'queue').catch((e) => setNotice(e instanceof Error ? e.message : String(e)))}>Implement this plan</button>
+              </div>
+            )}
             {status === 'interrupted' && <div className="cx-banner">Turn interrupted.</div>}
             {status === 'failed' && <div className="cx-banner cx-error" role="alert">Turn failed{error ? `: ${error}` : '.'}</div>}
           </section>
@@ -164,6 +185,7 @@ export function ThreadView({ threadId, onSlashNavigate, onOpenPanel }: { threadI
         {state.errors.length > 0 && <p className="cx-error" role="alert">{state.errors[state.errors.length - 1]}</p>}
       </div>
       {notice && <p className="cx-notice" role="status" onClick={() => setNotice('')}>{notice}</p>}
+      <ProviderStatusBanner />
       <Composer cwd={thread?.cwd ?? null} running={!!activeTurn} onSubmit={onSubmit} onSlash={onSlash} onStop={() => void interrupt(threadId).catch((e) => setNotice(String(e.message)))}
         contextUsage={usage ? { used: usage.totalTokens, window: usage.contextWindow } : null} />
     </div>
