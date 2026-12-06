@@ -4,6 +4,8 @@ export type Route =
   | { name: 'home' }
   /** New-thread screen on the app-server path. `#/` stays the original workbench until the turn engine ships. */
   | { name: 'new' }
+  /** New-tab in-app browser screen (inventory D): omnibox, Tools grid and a Suggested row. */
+  | { name: 'new-tab' }
   | { name: 'thread'; threadId: string }
   | { name: 'projects' }
   | { name: 'archive' }
@@ -25,6 +27,7 @@ export function parseRoute(hash: string): Route {
   switch (first) {
     case undefined: return { name: 'home' }
     case 'new': return { name: 'new' }
+    case 'new-tab': return { name: 'new-tab' }
     case 'local': return second ? { name: 'thread', threadId: second } : { name: 'home' }
     case 'projects': return { name: 'projects' }
     case 'archive': return { name: 'archive' }

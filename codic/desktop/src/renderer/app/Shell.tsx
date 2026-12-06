@@ -5,6 +5,7 @@ import { WorkspacePanel, type PanelTab } from './panels/WorkspacePanel'
 import type { Route } from './router'
 import { ArchiveScreen, AutomationsScreen, HomeScreen, PluginsScreen, ProjectsScreen, SkillsScreen, useProjects } from './screens/Screens'
 import { PullRequestsScreen } from './screens/PullRequestsScreen'
+import { NewTabScreen } from './screens/NewTabScreen'
 import { WelcomeFlow } from './welcome/WelcomeFlow'
 import { ErrorBoundary } from './ErrorBoundary'
 import { ToastHost } from './toasts/ToastHost'
@@ -74,6 +75,7 @@ export function Shell({ route }: { route: Route }) {
   const titleFor = (r: Route): string => {
     if (r.name === 'thread') { const t = state.threads[r.threadId]; return t ? threadTitle(t) : 'Chat' }
     if (r.name === 'home' || r.name === 'new') return 'New chat'
+    if (r.name === 'new-tab') return 'New tab'
     return r.name === 'pull-requests' ? 'Pull requests' : `${r.name.charAt(0).toUpperCase()}${r.name.slice(1)}`.replace('-', ' ')
   }
   const goTo = (s: TabsState) => { const t = s.tabs.find((x) => x.id === s.activeId); const target = t?.hash ?? '#/new'; if (target !== hashNow()) window.location.hash = target }
@@ -153,6 +155,7 @@ export function Shell({ route }: { route: Route }) {
       case 'plugins': return <PluginsScreen />
       case 'automations': return <AutomationsScreen />
       case 'pull-requests': return <PullRequestsScreen />
+      case 'new-tab': return <NewTabScreen onNavigate={(h) => { window.location.hash = h }} onOpenPanel={openPanel} />
       case 'first-run': return <WelcomeFlow />
       default: return <HomeScreen />
     }

@@ -24,7 +24,7 @@ export function navigateActive(s: TabsState, hash: string, title: string): TabsS
   if (existing && !s.split) return { ...s, activeId: existing.id }
   return { ...s, tabs: s.tabs.map((t) => (t.id === s.activeId ? { ...t, hash, title } : t)) }
 }
-export function openTab(s: TabsState, hash = '#/new', title = 'New chat'): TabsState {
+export function openTab(s: TabsState, hash = '#/new-tab', title = 'New tab'): TabsState {
   const t = tabFor(hash, title)
   return { ...s, tabs: [...s.tabs, t], activeId: t.id }
 }
