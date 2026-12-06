@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { AppServerMessage, CodicCheckpointSummary, CodicRuntimeEvent, ModelOption } from '../shared/contracts.js'
 
@@ -566,7 +566,12 @@ export class LocalEngine {
 
   private requireAllowedPath(target: unknown): string {
     if (typeof target !== 'string' || !target || target.includes('\0') || !this.opts.isAllowedPath(path.resolve(target))) throw new Error('That folder is outside your projects.')
-    return path.resolve(target)
+    const resolved = path.resolve(target)
+    // Follow symlinks so a link inside a project cannot reach outside it.
+    let real = resolved
+    try { real = realpathSync(resolved) } catch { /* not created yet */ }
+    if (real !== resolved && !this.opts.isAllowedPath(real)) throw new Error('That folder is outside your projects.')
+    return resolved
   }
 
   private readDirectory(p: Rec): Rec {

@@ -103,3 +103,7 @@ models/brahma/reports/*.json
 models/brahma/reports/*.jsonl
 models/brahma/reports/*.log
 models/brahma/builder/workspaces/
+
+# local reverse-engineering dumps (third-party material, not for the repo)
+docs/codex-re/_raw/
+.agents/tasks/codex-clone/

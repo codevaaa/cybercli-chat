@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 // File listing and text search inside a saved project, for the file picker and project search dialogs.
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'release', 'out', 'build', '.next', '.cache', 'coverage', '.venv', '__pycache__', 'target'])
@@ -54,5 +54,11 @@ export function resolveInsideProject(root: string, relative: string): string | n
   if (typeof relative !== 'string' || !relative || relative.includes('\0')) return null
   const abs = path.resolve(root, relative)
   const rel = path.relative(root, abs)
-  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? abs : null
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null
+  // A symlink inside the project must not lead outside it.
+  try {
+    const real = path.relative(realpathSync(root), realpathSync(abs))
+    if (real.startsWith('..') || path.isAbsolute(real)) return null
+  } catch { /* target does not exist yet: the lexical check is enough */ }
+  return abs
 }

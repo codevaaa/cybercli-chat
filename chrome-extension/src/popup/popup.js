@@ -33,7 +33,7 @@ function showAuth() {
   $('auth-view').hidden = false
   $('main-view').hidden = true
   $('signin-btn').onclick = async () => {
-    const result = await chrome.runtime.sendMessage({ type: 'START_SIGN_IN' }).catch(() => null)
+    const result = await chrome.runtime.sendMessage({ type: 'OPEN_AUTH' }).catch(() => null)
     if (!result?.ok) chrome.tabs.create({ url: AUTH_URL })
   }
 }

@@ -17,13 +17,18 @@ export function resolveField(target) {
   return root
 }
 
+// Name/id/autocomplete hints that mark a field as holding secrets or payment data.
+const SENSITIVE_FIELD = /password|one-time-code|cc-|credit|card.?number|cvc|cvv|secret|token/i
+export function isSensitiveField({ autocomplete = '', name = '', id = '' } = {}) {
+  return SENSITIVE_AUTOCOMPLETE.test(autocomplete) || SENSITIVE_FIELD.test(` ${name} ${id}`)
+}
 export function isCheckable(el) {
   if (!el || !el.isConnected) return false
   if (el instanceof HTMLInputElement) {
     if (!TEXT_INPUT_TYPES.has(el.type)) return false
   } else if (!(el instanceof HTMLTextAreaElement) && !el.isContentEditable) return false
   if (el.disabled || el.readOnly || el.getAttribute('aria-readonly') === 'true' || el.getAttribute('aria-hidden') === 'true') return false
-  if (SENSITIVE_AUTOCOMPLETE.test(el.getAttribute('autocomplete') || '')) return false
+  if (isSensitiveField({ autocomplete: el.getAttribute('autocomplete') || '', name: el.getAttribute('name') || '', id: el.id || '' })) return false
   const rect = el.getBoundingClientRect()
   return rect.width >= 40 && rect.height >= 16
 }

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { splitSentences, hashText } from './sentences.js'
+import { isSensitiveField } from './field-dom.js'
 import { localCheck } from './local-engine.js'
 import { createChecker, classifyFailure, describeFailure, mergeIssues } from './checker.js'
 
@@ -80,4 +81,12 @@ test('mergeIssues prefers AI results over overlapping local ones', () => {
   const ai = [{ start: 0, end: 3, source: 'ai', original: 'teh', suggestion: 'the' }]
   const local = [{ start: 0, end: 3, source: 'local' }, { start: 10, end: 12, source: 'local' }]
   assert.deepEqual(mergeIssues(ai, local).map(i => i.source), ['ai', 'local'])
+})
+
+test('sensitive fields are rejected by autocomplete, name or id', () => {
+  assert.equal(isSensitiveField({ name: 'card_number' }), true)
+  assert.equal(isSensitiveField({ id: 'api-token' }), true)
+  assert.equal(isSensitiveField({ autocomplete: 'cc-csc' }), true)
+  assert.equal(isSensitiveField({ name: 'cvv' }), true)
+  assert.equal(isSensitiveField({ name: 'message', id: 'body' }), false)
 })

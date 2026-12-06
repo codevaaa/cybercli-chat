@@ -45,7 +45,7 @@ function start() {
       return auth.value
     },
     invalidateAuth() { auth.at = 0 },
-    signIn() { chrome.runtime.sendMessage({ type: 'START_SIGN_IN' }).catch(() => {}) },
+    signIn() { chrome.runtime.sendMessage({ type: 'OPEN_AUTH' }).catch(() => {}) },
     async addToDictionary(word) {
       const { settings: current = {} } = await chrome.storage.local.get('settings')
       await chrome.storage.local.set({ settings: { ...current, dictionary: [...new Set([...(current.dictionary || []), word])].slice(0, 200) } })
