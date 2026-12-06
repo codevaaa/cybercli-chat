@@ -3,6 +3,7 @@ import type { CodicWebsitePage } from '../../../shared/contracts'
 import { accountChip, accountMenuEntries, HELP_ENTRIES } from './accountModel'
 import { useAccount } from './useAccount'
 import { emitCommand } from '../commandEvents'
+import { BrandMark } from '../BrandMark'
 export function useSignedIn(): boolean {
   const [signedIn, setSignedIn] = useState(false)
   useEffect(() => {
@@ -61,7 +62,7 @@ export function AccountChip({ onNavigate, onDownloads }: { onNavigate(hash: stri
         </ul>
       )}
       <button type="button" className="cx-account-chip" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className="cx-avatar" aria-hidden="true">{chip.initials}</span>
+        <span className={`cx-avatar${chip.signedIn ? '' : ' brand'}`} aria-hidden="true">{chip.signedIn ? chip.initials : <BrandMark size="small" decorative />}</span>
         <span className="cx-account-text"><span className="cx-account-name">{chip.name}</span><span className="cx-muted">{chip.signedIn ? chip.credits : 'Sign in'}</span></span>
       </button>
     </div>

@@ -5,6 +5,7 @@ import { threadTitle, type Thread } from '../protocol'
 import { threadActions } from '../session'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { AccountChip } from '../account/AccountChip'
+import { BrandMark } from '../BrandMark'
 import type { DialogRequest } from '../dialogs/dialogTypes'
 import { threadStore } from '../threadStore'
 import { buildSidebarGroups, flattenGroups, relativeTime } from './sidebarModel'
@@ -89,6 +90,10 @@ export function Sidebar({ activeThreadId, onNavigate, drawer, onClose, onDialog 
 
   return (
     <nav className={`cx-sidebar${drawer ? ' drawer' : ''}`} aria-label="Chats">
+      <div className="cx-sidebar-brand">
+        <BrandMark size="small" decorative />
+        <span className="cx-sidebar-brand-name">Codic</span>
+      </div>
       <div className="cx-sidebar-top">
         <button type="button" className="cx-button primary cx-new" onClick={() => { onNavigate('#/new'); if (drawer) onClose() }}>New chat</button>
         {drawer && <button type="button" className="cx-link" aria-label="Close sidebar" onClick={onClose}>&times;</button>}

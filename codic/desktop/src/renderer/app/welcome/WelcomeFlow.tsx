@@ -3,6 +3,7 @@ import { callAppServer } from '../appServerClient'
 import { useProjects } from '../screens/Screens'
 import { settingsClient } from '../settingsClient'
 import { gatewayState, LEGAL_VERSION, nextStep, prevStep, toggleSelected, WELCOME_STEPS, type GatewayState, type WelcomeStep } from './welcomeLogic'
+import { BrandMark } from '../BrandMark'
 const TITLES: Record<WelcomeStep, string> = { legal: 'Before you get started', agents: 'Connect your agent', projects: 'Choose your projects', ready: 'Ready to code' }
 export function WelcomeFlow() {
   const [step, setStep] = useState<WelcomeStep>('legal')
@@ -33,6 +34,7 @@ export function WelcomeFlow() {
   return (
     <div className="cx-welcome">
       <div className="cx-welcome-card">
+        <div className="cx-welcome-brand"><BrandMark size="large" decorative /><span className="cx-welcome-brand-name">Codic</span></div>
         <ol className="cx-welcome-steps" aria-label="Setup progress">{WELCOME_STEPS.map((s, i) => <li key={s} aria-current={i === index ? 'step' : undefined} className={i <= index ? 'done' : ''}>{i + 1}</li>)}</ol>
         <h1 className="cx-page-title">{TITLES[step]}</h1>
         {step === 'legal' && (

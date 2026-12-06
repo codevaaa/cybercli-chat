@@ -1,41 +1,69 @@
+"""Render the Codic app icons from the original brand mark.
+
+The geometry here mirrors assets/brand/codic-logo.svg (a 256-unit design grid):
+a graphite tile, an open terracotta ring, and a violet node in the ring's mouth.
+Everything is drawn supersampled and downscaled so the small sizes stay crisp,
+then written as the multi-size .ico, the macOS .icns, and a master .png.
+"""
+
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "assets" / "brand"
-SIZE = 1024
-SCALE = 4
-S = SIZE * SCALE
+
+SIZE = 1024          # master raster size
+SUPERSAMPLE = 4
+S = SIZE * SUPERSAMPLE
+UNIT = S / 256.0     # one unit of the 256-wide design grid
+ICO_SIZES = [(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+
+TERRACOTTA = "#d97757"   # Codic primary accent
+VIOLET = "#6c5ce7"       # Codic send accent
+TILE_EDGE = "#2c3126"
+TILE_BEVEL = "#20241c"
+TILE_TOP = (28, 30, 22)
+TILE_BOTTOM = (14, 15, 10)
+
+
+def px(*values):
+    """Scale design-grid coordinates to the supersampled canvas."""
+    return tuple(round(value * UNIT) for value in values)
+
+
+def scalar(value):
+    return round(value * UNIT)
+
+
+# Rounded graphite tile with a soft vertical gradient.
+column = Image.new("RGBA", (1, S))
+for y in range(S):
+    t = y / (S - 1)
+    column.putpixel((0, y), tuple(round(TILE_TOP[i] + (TILE_BOTTOM[i] - TILE_TOP[i]) * t) for i in range(3)) + (255,))
+gradient = column.resize((S, S))
+
+mask = Image.new("L", (S, S), 0)
+ImageDraw.Draw(mask).rounded_rectangle(px(16, 16, 240, 240), radius=scalar(56), fill=255)
+
 canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+canvas.paste(gradient, (0, 0), mask)
 draw = ImageDraw.Draw(canvas)
-scale = lambda values: tuple(round(value * SCALE) for value in values)
+draw.rounded_rectangle(px(16, 16, 240, 240), radius=scalar(56), outline=TILE_EDGE, width=scalar(3))
+draw.rounded_rectangle(px(24, 24, 232, 232), radius=scalar(48), outline=TILE_BEVEL, width=scalar(2))
 
-# Warm graphite tile, softly bevelled at the edge.
-draw.rounded_rectangle(scale((34, 34, SIZE - 34, SIZE - 34)), radius=220 * SCALE, fill="#111510", outline="#343b33", width=9 * SCALE)
-draw.rounded_rectangle(scale((52, 52, SIZE - 52, SIZE - 52)), radius=200 * SCALE, outline="#202720", width=4 * SCALE)
+# Terracotta ring, open to the right, with rounded caps.
+draw.arc(px(58, 58, 198, 198), 48, 312, fill=TERRACOTTA, width=scalar(28))
+cap = scalar(14)
+for cx, cy in ((174.84, 75.98), (174.84, 180.02)):
+    x, y = cx * UNIT, cy * UNIT
+    draw.ellipse([x - cap, y - cap, x + cap, y + cap], fill=TERRACOTTA)
 
-# Extruded C: stacked dark layers form the side wall; the brighter front face sits above them.
-arc_box = (215, 207, 808, 800)
-for level in range(17, 0, -1):
-    shade = 39 + level * 2
-    color = f"#{min(shade + 38, 92):02x}{min(shade, 74):02x}{min(shade - 8, 62):02x}"
-    draw.arc(scale((arc_box[0], arc_box[1] + level * 5, arc_box[2], arc_box[3] + level * 5)), 38, 322, fill=color, width=100 * SCALE)
+# Violet node in the ring's mouth (the send accent).
+draw.rounded_rectangle(px(154, 106, 198, 150), radius=scalar(14), fill=VIOLET)
 
-draw.arc(scale(arc_box), 38, 322, fill="#d36f50", width=98 * SCALE)
-draw.arc(scale((arc_box[0], arc_box[1] - 4, arc_box[2], arc_box[3] - 4)), 46, 290, fill="#f4a27f", width=12 * SCALE)
-draw.arc(scale((arc_box[0] + 10, arc_box[1] + 10, arc_box[2] - 10, arc_box[3] - 10)), 48, 288, fill="#f8b999", width=5 * SCALE)
-
-# A raised round signal sits in the C's open end, so the mark reads clearly at taskbar size.
-draw.ellipse(scale((749, 460, 861, 572)), fill="#592f27")
-draw.ellipse(scale((742, 440, 850, 548)), fill="#f0a07d")
-draw.ellipse(scale((758, 456, 834, 532)), fill="#cc694b")
-draw.ellipse(scale((772, 468, 795, 491)), fill="#ffd2b5")
-draw.arc(scale((754, 452, 840, 538)), 205, 315, fill="#a84f3c", width=8 * SCALE)
-
-image = canvas.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+master = canvas.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
 OUTPUT.mkdir(parents=True, exist_ok=True)
-image.save(OUTPUT / "codic-icon.png", optimize=True)
-image.save(OUTPUT / "codic-icon.ico", format="ICO", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-image.save(OUTPUT / "codic-icon.icns", format="ICNS")
+master.save(OUTPUT / "codic-icon.png", optimize=True)
+master.save(OUTPUT / "codic-icon.ico", sizes=ICO_SIZES)
+master.save(OUTPUT / "codic-icon.icns")

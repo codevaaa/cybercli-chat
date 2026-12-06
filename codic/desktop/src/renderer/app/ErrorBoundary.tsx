@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { BrandMark } from './BrandMark'
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) { return { error } }
@@ -7,6 +8,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     if (!this.state.error) return this.props.children
     return (
       <div className="cx-error-screen" role="alert">
+        <BrandMark size="large" decorative />
         <h1 className="cx-page-title">Codic could not load this screen</h1>
         <p className="cx-muted">{this.state.error.message}</p>
         <div className="cx-actions">

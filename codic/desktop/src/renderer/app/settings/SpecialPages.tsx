@@ -3,6 +3,7 @@ import { callAppServer, getPath, useAppServerQuery, useAppServerState, writeConf
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { FieldRow } from './FieldControls'
 import { WORKTREE_FIELDS, visibleFields } from './pages'
+import { BrandMark } from '../BrandMark'
 import type { CodicAccountSummary, CodicUsageReport, GitWorktreeInfo, WorkspaceInfo } from '../../../shared/contracts'
 
 type Rec = Record<string, any>
@@ -509,6 +510,10 @@ export function AboutPage() {
   useEffect(() => { void window.codic?.app.getVersion().then(setVersion).catch(() => undefined) }, [])
   return (
     <Section title="Codic">
+      <div className="cx-about-brand">
+        <BrandMark size="large" decorative />
+        <div className="cx-about-brand-text"><strong>Codic</strong><span className="cx-muted">Coding workbench</span></div>
+      </div>
       <Row label="Version"><span>{version || '\u2014'}</span></Row>
       <Row label="Updates"><button type="button" className="cx-button" onClick={() => void window.codic.app.checkForUpdates()}>Check for updates</button></Row>
     </Section>
