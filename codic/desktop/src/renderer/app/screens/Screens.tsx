@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { SlashAction } from '../../../shared/slashCommands'
-import type { ScheduledTask, WorkspaceInfo } from '../../../shared/contracts'
+import type { GitStatusInfo, ScheduledTask, WorkspaceInfo } from '../../../shared/contracts'
 import { callAppServer, useAppServerQuery } from '../appServerClient'
 import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
 import { Composer, type ComposerSubmit } from '../composer/Composer'
@@ -27,6 +27,31 @@ function ScreenFrame({ title, children, actions }: { title: string; children: Re
 }
 
 const PROMPT_SUGGESTIONS = ['Explain this codebase and how it is organized', 'Find and fix a bug in the most recently changed file', 'Write tests for the main module', 'Review my uncommitted changes']
+
+/** The workspace/branch row under the composer: the branch Codic would work on, read from window.codic.git. */
+function CurrentCheckout({ cwd }: { cwd: string }) {
+  const [status, setStatus] = useState<GitStatusInfo | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  useEffect(() => {
+    let active = true
+    setLoaded(false)
+    const api = window.codic?.git
+    if (!api) { setLoaded(true); return () => { active = false } }
+    void api.status(cwd)
+      .then((s) => { if (active) { setStatus(s); setLoaded(true) } })
+      .catch(() => { if (active) { setStatus(null); setLoaded(true) } })
+    return () => { active = false }
+  }, [cwd])
+  if (!loaded) return null
+  const branch = status?.isRepository ? status.branch ?? 'detached HEAD' : 'Not a Git repository'
+  return (
+    <div className="cx-checkout-row">
+      <span className="cx-muted">Current checkout</span>
+      <span className="cx-checkout-branch">{branch}</span>
+      {status?.isRepository && (status.ahead > 0 || status.behind > 0) && <span className="cx-muted">+{status.ahead} / -{status.behind}</span>}
+    </div>
+  )
+}
 
 export function HomeScreen() {
   const settings = useDesktopSettings()
@@ -56,6 +81,7 @@ export function HomeScreen() {
     <div className="cx-home">
       <div className="cx-home-center">
         <h1 className="cx-home-title">What should we work on?</h1>
+        <p className="cx-home-subtitle cx-muted">{cwd || 'Choose a project folder to start a new chat.'}</p>
         <div className="cx-home-project">
           <select className="cx-select" aria-label="Project" value={cwd} onChange={(e) => setCwd(e.target.value)}>
             {!projects.length && <option value="">No project</option>}
@@ -63,6 +89,7 @@ export function HomeScreen() {
           </select>
           <button type="button" className="cx-button" onClick={() => void chooseFolder()}>Add project</button>
         </div>
+        {cwd && <CurrentCheckout cwd={cwd} />}
         <ProviderStatusBanner />
         <Composer cwd={cwd || null} running={false} onSubmit={onSubmit} onSlash={onSlash} disabled={!cwd} disabledReason="Choose a project folder to start" />
         {notice && <p className="cx-notice" role="status">{notice}</p>}

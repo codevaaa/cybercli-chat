@@ -156,6 +156,12 @@ describe('sidebar model', () => {
     expect(buildSidebarGroups(threads, { pinned: [], groupBy: 'recent', showProjectsInRecents: false }).map((x) => x.key)).toEqual(['recent'])
     expect(flattenGroups(buildSidebarGroups(threads, { pinned: [], groupBy: 'recent', showProjectsInRecents: false, search: 'login' }))).toEqual(['c'])
   })
+  it('collects project-less chats into a No project bucket', () => {
+    const mixed = [thread('a', { updatedAt: 3, cwd: '/p1' }), thread('x', { updatedAt: 2, cwd: '' }), thread('y', { updatedAt: 1, cwd: '' })]
+    const g = buildSidebarGroups(mixed, { pinned: [], groupBy: 'project', showProjectsInRecents: false })
+    expect(g.map((x) => x.title)).toEqual(['p1', 'No project'])
+    expect(g.find((x) => x.title === 'No project')!.threads.map((t) => t.id)).toEqual(['x', 'y'])
+  })
   it('formats relative times', () => {
     const now = 1_700_000_000_000
     expect(relativeTime(now / 1000 - 30, now)).toBe('now')

@@ -55,6 +55,8 @@ export function Sidebar({ activeThreadId, onNavigate, drawer, onClose, onDialog 
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [notice, setNotice] = useState('')
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
+  const toggleCollapsed = (key: string) => setCollapsed((prev) => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next })
   const pinned = (settings['pinned-thread-ids'] as string[]) ?? []
   const unread = new Set((settings['unread-thread-ids'] as string[]) ?? [])
   const groups = useMemo(() => buildSidebarGroups(threads, {
@@ -96,6 +98,9 @@ export function Sidebar({ activeThreadId, onNavigate, drawer, onClose, onDialog 
       </div>
       <div className="cx-sidebar-top">
         <button type="button" className="cx-button primary cx-new" onClick={() => { onNavigate('#/new'); if (drawer) onClose() }}>New chat</button>
+        <button type="button" className="cx-icon-button" aria-label="Open command palette" title="Search commands and settings" onClick={() => void window.codic?.commands?.run('commandPalette')}>
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 1a6 6 0 1 0 3.76 10.69l3.27 3.28a.75.75 0 1 0 1.06-1.06l-3.28-3.27A6 6 0 0 0 7 1Zm0 1.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z" fill="currentColor" /></svg>
+        </button>
         {drawer && <button type="button" className="cx-link" aria-label="Close sidebar" onClick={onClose}>&times;</button>}
       </div>
       <input id="cx-sidebar-search" className="cx-input cx-sidebar-search" type="search" aria-label="Search chats" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -104,7 +109,12 @@ export function Sidebar({ activeThreadId, onNavigate, drawer, onClose, onDialog 
         {!error && threads.length === 0 && <p className="cx-empty">No chats yet.</p>}
         {groups.map((g) => (
           <section key={g.key} className="cx-sidebar-group">
-            <h2 className="cx-nav-title">{g.title}</h2>
+            <button type="button" className="cx-group-toggle" aria-expanded={!collapsed.has(g.key)} onClick={() => toggleCollapsed(g.key)}>
+              <span className="cx-group-caret" aria-hidden="true">{collapsed.has(g.key) ? '\u25B8' : '\u25BE'}</span>
+              <span className="cx-group-title">{g.title}</span>
+              <span className="cx-group-count">{g.threads.length}</span>
+            </button>
+            {!collapsed.has(g.key) && (
             <ul>
               {g.threads.map((t) => (
                 <li key={`${g.key}-${t.id}`} className={`cx-thread-row${t.id === activeThreadId ? ' active' : ''}${unread.has(t.id) ? ' unread' : ''}`}>
@@ -127,6 +137,7 @@ export function Sidebar({ activeThreadId, onNavigate, drawer, onClose, onDialog 
                 </li>
               ))}
             </ul>
+            )}
           </section>
         ))}
       </div>

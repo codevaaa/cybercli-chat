@@ -39,6 +39,24 @@ describe('shell components', () => {
     const reopen = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Reopen closed')!
     expect(reopen.hasAttribute('disabled')).toBe(true)
   })
+  it('scrolls tabs inside a dedicated strip and keeps window controls outside it', async () => {
+    const actions = { activate: vi.fn(), close: vi.fn(), closeOthers: vi.fn(), closeRight: vi.fn(), open: vi.fn(), reopen: vi.fn(), split: vi.fn(), unsplit: vi.fn() }
+    let state = navigateActive(initialTabs(), '#/new', 'One')
+    state = openTab(state, '#/local/a', 'Two')
+    state = openTab(state, '#/local/b', 'Three')
+    await render(<WorkspaceTabs state={state} actions={actions} onBack={() => undefined} onForward={() => undefined} />)
+    const strip = host.querySelector('.cx-tab-strip')!
+    expect(strip).toBeTruthy()
+    const tabs = [...host.querySelectorAll('[role="tab"]')]
+    expect(tabs).toHaveLength(3)
+    expect(tabs.every((t) => strip.contains(t))).toBe(true)
+    // min/max/close render and live outside the horizontally scrolling strip.
+    for (const label of ['Minimize window', 'Maximize window', 'Close window']) {
+      const btn = host.querySelector(`[aria-label="${label}"]`)!
+      expect(btn, label).toBeTruthy()
+      expect(strip.contains(btn)).toBe(false)
+    }
+  })
   it('toast host renders notifications with an action', async () => {
     await render(<ToastHost />)
     await act(async () => { toasts.push({ kind: 'success', title: 'Fix bug finished', actionLabel: 'Open', actionHash: '#/local/a' }) })

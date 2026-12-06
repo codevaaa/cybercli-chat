@@ -1,8 +1,23 @@
 import { useEffect, useState } from 'react'
 import type { TabsState } from './tabsModel'
 export interface TabActions { activate(id: string): void; close(id: string): void; closeOthers(id: string): void; closeRight(id: string): void; open(): void; reopen(): void; split(): void; unsplit(): void }
+
+/** Tracks the OS window maximize state so the control toggles between Maximize and Restore. */
+function useWindowMaximized(): boolean {
+  const [maximized, setMaximized] = useState(false)
+  useEffect(() => {
+    const w = window.codic?.window
+    if (!w) return
+    void w.getState().then((s) => setMaximized(!!s.maximized)).catch(() => undefined)
+    return w.onStateChange((s) => setMaximized(!!s.maximized))
+  }, [])
+  return maximized
+}
+
 export function WorkspaceTabs({ state, actions, onBack, onForward }: { state: TabsState; actions: TabActions; onBack(): void; onForward(): void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const maximized = useWindowMaximized()
+  const win = window.codic?.window
   useEffect(() => {
     if (!menu) return
     const off = () => setMenu(null)
@@ -14,18 +29,26 @@ export function WorkspaceTabs({ state, actions, onBack, onForward }: { state: Ta
     <div className="cx-tabbar" role="tablist" aria-label="Workspace tabs">
       <button type="button" className="cx-link" aria-label="Back" onClick={onBack}>&larr;</button>
       <button type="button" className="cx-link" aria-label="Forward" onClick={onForward}>&rarr;</button>
-      {state.tabs.map((t, i) => (
-        <div key={t.id} role="tab" aria-selected={t.id === state.activeId} className={`cx-tab${t.id === state.activeId ? ' active' : ''}${inSplit(t.id) ? ' split' : ''}`} title={t.title}
-          onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); actions.close(t.id) } }}
-          onContextMenu={(e) => { e.preventDefault(); setMenu({ id: t.id, x: e.clientX, y: e.clientY }) }}>
-          <button type="button" className="cx-tab-label" onClick={() => actions.activate(t.id)}>{i < 9 && <span className="cx-tab-num">{i + 1}</span>}{t.title}</button>
-          <button type="button" className="cx-tab-close" aria-label={`Close ${t.title}`} onClick={() => actions.close(t.id)}>&times;</button>
-        </div>
-      ))}
-      <button type="button" className="cx-link" aria-label="New tab" onClick={actions.open}>+</button>
-      <span className="cx-shell-spacer" />
-      {state.split ? <button type="button" className="cx-link" onClick={actions.unsplit}>Unsplit</button> : <button type="button" className="cx-link" disabled={!state.activeId} onClick={actions.split}>Split</button>}
-      <button type="button" className="cx-link" disabled={!state.closed.length} onClick={actions.reopen}>Reopen closed</button>
+      <div className="cx-tab-strip">
+        {state.tabs.map((t, i) => (
+          <div key={t.id} role="tab" aria-selected={t.id === state.activeId} className={`cx-tab${t.id === state.activeId ? ' active' : ''}${inSplit(t.id) ? ' split' : ''}`} title={t.title}
+            onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); actions.close(t.id) } }}
+            onContextMenu={(e) => { e.preventDefault(); setMenu({ id: t.id, x: e.clientX, y: e.clientY }) }}>
+            <button type="button" className="cx-tab-label" onClick={() => actions.activate(t.id)}>{i < 9 && <span className="cx-tab-num">{i + 1}</span>}{t.title}</button>
+            <button type="button" className="cx-tab-close" aria-label={`Close ${t.title}`} onClick={() => actions.close(t.id)}>&times;</button>
+          </div>
+        ))}
+        <button type="button" className="cx-link cx-tab-new" aria-label="New tab" onClick={actions.open}>+</button>
+      </div>
+      <div className="cx-tab-tools">
+        {state.split ? <button type="button" className="cx-link" onClick={actions.unsplit}>Unsplit</button> : <button type="button" className="cx-link" disabled={!state.activeId} onClick={actions.split}>Split</button>}
+        <button type="button" className="cx-link" disabled={!state.closed.length} onClick={actions.reopen}>Reopen closed</button>
+      </div>
+      <div className="cx-winctl">
+        <button type="button" className="cx-winctl-btn" aria-label="Minimize window" onClick={() => win?.minimize()}>&#x2212;</button>
+        <button type="button" className="cx-winctl-btn" aria-label={maximized ? 'Restore window' : 'Maximize window'} aria-pressed={maximized} onClick={() => win?.toggleMaximize()}>{maximized ? '\u2750' : '\u25A1'}</button>
+        <button type="button" className="cx-winctl-btn close" aria-label="Close window" onClick={() => win?.close()}>&#x2715;</button>
+      </div>
       {menu && (
         <ul className="cx-popover cx-tab-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
           <li role="menuitem" onClick={() => { actions.close(menu.id); setMenu(null) }}>Close tab</li>
