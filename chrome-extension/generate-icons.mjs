@@ -5,7 +5,7 @@ import { BRAND_LOGO } from './src/lib/brand.js'
 
 const destination = fileURLToPath(new URL('./assets/icons/', import.meta.url))
 await mkdir(destination, { recursive: true })
-await writeFile(new URL('./assets/icons/codeva-mark.svg', import.meta.url), BRAND_LOGO + '\n')
+await writeFile(new URL('./assets/icons/codic-mark.svg', import.meta.url), BRAND_LOGO + '\n')
 const browser = await chromium.launch({ headless: true })
 try {
   const page = await browser.newPage({ deviceScaleFactor: 2 })
@@ -15,4 +15,4 @@ try {
     await page.screenshot({ path: `${destination}/icon-${size}.png`, omitBackground: true, scale: 'css' })
   }
 } finally { await browser.close() }
-console.log('Generated Codeva SVG and 16–512px toolbar icons.')
+console.log('Generated Codic SVG and 16–512px toolbar icons.')

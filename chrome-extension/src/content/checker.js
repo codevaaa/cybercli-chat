@@ -8,13 +8,13 @@ export function classifyFailure(response) {
   if (!response || response.error) {
     const message = String(response?.error || '')
     if (/timeout|timed out|aborted/i.test(message)) return { kind: 'timeout', message: 'The check took too long. The service may be starting up.' }
-    return { kind: 'offline', message: 'Codeva could not be reached. Check your connection.' }
+    return { kind: 'offline', message: 'Codic could not be reached. Check your connection.' }
   }
   let requestId = ''
   let detail = ''
   try { const parsed = JSON.parse(response.body); requestId = String(parsed.requestId || ''); detail = String(parsed.error || '') } catch { /* non-JSON body */ }
   const base = { status: response.status, ...(requestId ? { requestId } : {}) }
-  if (response.status === 401) return { ...base, kind: 'signed-out', message: 'Sign in to Codeva to turn on AI proofreading.' }
+  if (response.status === 401) return { ...base, kind: 'signed-out', message: 'Sign in to Codic to turn on AI proofreading.' }
   if (response.status === 429) return { ...base, kind: 'rate-limited', message: detail || 'Too many checks. Try again in a minute.' }
   return { ...base, kind: 'unavailable', message: detail || `AI proofreading is unavailable (HTTP ${response.status}).` }
 }

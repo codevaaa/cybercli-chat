@@ -20,7 +20,7 @@ This file describes source and test evidence, not a production deployment certif
 | Additional server providers | Configuration ready | Radox and authenticated AntSeed gateway support automatic routing/failover; Logfare is explicit/manual only. Owner will add new credentials later; live inference on these integrations is not certified. |
 | Login/signup/sign-out | Implemented | Built React app + unpacked MV3 tests cover Google PKCE callback, provisioning, signup email verification/resend, outage recovery and extension ACK. Real account consent remains a manual acceptance item. |
 | Session refresh | Implemented | Unit tests check serialized token rotation, outages, revoked sessions, logout races and account switching. |
-| Original Codeva mark | Implemented | Native SVG source and matching 16–512px toolbar assets; no third-party logo dependency. |
+| Original Codic mark | Implemented | Native SVG source and matching 16–512px toolbar assets; no third-party logo dependency. |
 | Full-page capture | Implemented with limits | Preview assembly/PNG link checked in Chromium. Capture requires the original tab, max 30 viewports, max 60M pixels and bounded session storage. Live context-menu capture is a manual acceptance item. |
 | Smart Compose | Existing, hardened for stale replies | Setting works; continuation now uses native field updates. Broad website compatibility not certified. |
 | Slash prompts and snippets | Existing | Separate website/command compatibility testing remains. |

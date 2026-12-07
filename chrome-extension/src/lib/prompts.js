@@ -1,5 +1,5 @@
 /**
- * Codeva Extension — Prompt templates for each action.
+ * Codic Extension — Prompt templates for each action.
  * Centralized so popup, sidepanel, content, and background stay consistent.
  */
 

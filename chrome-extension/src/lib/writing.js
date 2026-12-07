@@ -19,7 +19,7 @@ globalThis.CodevaWriting = Object.freeze({
   assessment(status, issues, text) {
     if (text.trim().length < 3) return { state: 'limited', title: 'Add a sentence to check', detail: 'Local rules check common English errors. AI proofreading can review grammar and clarity.' }
     if (text.length > 6000) return { state: 'limited', title: 'This draft is too long for one check', detail: 'Check a selection of up to 6,000 characters. The full draft has not been reviewed.' }
-    if (status === 'checking') return { state: 'checking', title: 'AI proofreading in progress', detail: 'Your draft stays unchanged while Codeva checks it.' }
+    if (status === 'checking') return { state: 'checking', title: 'AI proofreading in progress', detail: 'Your draft stays unchanged while Codic checks it.' }
     if (status === 'complete') return { state: issues.length ? 'suggestions' : 'complete', title: issues.length ? `${issues.length} suggestion${issues.length === 1 ? '' : 's'} to review` : 'No suggestions from this AI check', detail: 'AI reviewed this draft. Review suggestions in context; checks can miss errors.' }
     return { state: status === 'unavailable' ? 'unavailable' : 'local', title: issues.length ? `${issues.length} local suggestion${issues.length === 1 ? '' : 's'}` : 'Full proofreading has not run', detail: status === 'unavailable' ? 'AI proofreading is unavailable. Only limited local English rules ran; your text has not passed a full check.' : 'Only limited local English rules ran. Sign in to request AI proofreading.' }
   },

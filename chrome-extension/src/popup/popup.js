@@ -1,5 +1,5 @@
 /**
- * Codeva Popup — controller
+ * Codic Popup — controller
  */
 import { ICONS, icon } from '../lib/icons.js'
 import { streamCompletion, getToken, getUser, fetchMe, AUTH_URL } from '../lib/config.js'
@@ -44,7 +44,7 @@ async function showMain(me) {
 
   // User info
   const user = await getUser()
-  const email = me?.email || user?.email || 'user@codeva.ai'
+  const email = me?.email || user?.email || 'you@codic.app'
   const plan = (me?.plan || 'free')
   $('user-email').textContent = email
   $('user-avatar').textContent = (email[0] || 'U').toUpperCase()

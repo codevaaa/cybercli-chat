@@ -3,7 +3,7 @@ import { OVERLAY_CSS, COLORS } from './ui-styles.js'
 
 const MIRROR_PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform',
   'textIndent', 'tabSize', 'lineHeight', 'textAlign', 'direction', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']
-const GLYPH = { issues: n => String(n > 99 ? '99+' : n), clean: () => '✓', checking: () => '…', offline: () => '–', 'signed-out': () => '→', unavailable: () => '!', paused: () => '‖' }
+const GLYPH = { issues: n => String(n > 99 ? '99+' : n), clean: () => '✓', checking: () => '…', offline: () => '–', 'signed-out': () => '→', unavailable: () => '!', paused: () => '‖', consent: () => '?' }
 
 /**
  * Draws underlines and the per-field badge for one field. Value fields (textarea,

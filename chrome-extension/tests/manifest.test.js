@@ -10,7 +10,7 @@ test('all manifest entry points and the internal capture page exist', async () =
   assert.ok(manifest.host_permissions.includes('https://www.cybermindcli.info/*'))
   const engine = manifest.content_scripts.find(entry => entry.js.includes('dist/field-engine.js'))
   assert.ok(engine?.all_frames && engine.match_about_blank, 'field engine runs in every frame')
-  assert.ok(manifest.externally_connectable.matches.includes('https://www.cybermindcli.info/*'))
+  assert.ok(!manifest.externally_connectable, 'the removed PKCE handoff leaves no web-page messaging channel')
   assert.ok(!manifest.web_accessible_resources.some(entry => entry.resources.some(path => path.includes('capture'))))
 })
 test('extension surfaces have no inline JavaScript or event handlers blocked by MV3 CSP', async () => {

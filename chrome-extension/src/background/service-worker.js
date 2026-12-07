@@ -1,5 +1,5 @@
 /**
- * Codeva Extension — Background Service Worker (Manifest V3)
+ * Codic Extension — Background Service Worker (Manifest V3)
  *
  * Responsibilities:
  *  - Context menu registration + routing
@@ -10,8 +10,7 @@
 
 import { isTrustedAuthSender, normalizeAuthSync, requestBackend, completionTextFromBody } from '../lib/background-api.js'
 import { API_BASE } from '../lib/config.js'
-import { createSessionManager, CREDENTIAL_KEYS, tokenClaims } from '../lib/session.js'
-import { createPkcePair, handoffUrl, isTrustedOrigin, redeemTicket } from '../lib/handoff.js'
+import { createSessionManager, CREDENTIAL_KEYS } from '../lib/session.js'
 const sessions = createSessionManager({ storage: chrome.storage.local, base: API_BASE })
 let authSyncGeneration = 0
 
@@ -41,7 +40,7 @@ const PROMPTS = {
 // ── Context Menus ────────────────────────────────────────────────────────────
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'cv-root', title: 'Codeva AI', contexts: ['selection', 'page', 'editable'] })
+    chrome.contextMenus.create({ id: 'cv-root', title: 'Codic', contexts: ['selection', 'page', 'editable'] })
 
     const sel = (id, title) => chrome.contextMenus.create({ id, parentId: 'cv-root', title, contexts: ['selection'] })
     sel('grammar', 'Fix grammar & spelling')
@@ -139,9 +138,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     case 'AUTH_STATE':
       getToken().then(token => sendResponse({ signedIn: !!token })).catch(() => sendResponse({ signedIn: false }))
       return true
-    case 'START_SIGN_IN':
-      startSignIn().then(() => sendResponse({ ok: true })).catch(() => sendResponse({ error: 'Could not open sign in' }))
-      return true
     case 'OPEN_AUTH':
       chrome.storage.local.set({ extensionSignedOut: false }).then(() => chrome.tabs.create({ url: AUTH_URL }))
         .then(() => sendResponse({ ok: true })).catch(() => sendResponse({ error: 'Could not open sign in' }))
@@ -206,29 +202,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
   }
   return false
-})
-
-// ── Sign-in handoff (PKCE) ────────────────────────────────────────────────────
-// The verifier never leaves the worker. The website posts back only a one-use
-// ticket, which is useless without the verifier.
-const HANDOFF_TTL_MS = 10 * 60 * 1000
-async function startSignIn() {
-  const { verifier, challenge } = await createPkcePair()
-  await chrome.storage.session.set({ handoff: { verifier, at: Date.now() } })
-  await chrome.storage.local.set({ extensionSignedOut: false })
-  await chrome.tabs.create({ url: handoffUrl(SITE_URL, challenge, chrome.runtime.id) })
-}
-async function completeHandoff(ticket) {
-  const { handoff } = await chrome.storage.session.get('handoff')
-  if (!handoff || Date.now() - handoff.at > HANDOFF_TTL_MS) throw new Error('Sign-in expired. Choose Sign in again.')
-  await chrome.storage.session.remove('handoff')
-  const { token, refreshToken } = await redeemTicket({ apiBase: API_BASE, ticket, verifier: handoff.verifier })
-  await syncAuth({ token, refreshToken, user: null, expiresAt: tokenClaims(token).exp || 0 })
-}
-chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
-  if (msg?.type !== 'CODEVA_HANDOFF_TICKET' || !isTrustedOrigin(sender.origin)) { sendResponse({ error: 'Untrusted sender' }); return false }
-  completeHandoff(msg.ticket).then(() => sendResponse({ ok: true })).catch(error => sendResponse({ error: error.message }))
-  return true
 })
 
 // ── Commands (keyboard shortcuts) ─────────────────────────────────────────────
@@ -308,7 +281,7 @@ chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() 
 chrome.action.onClicked.addListener((tab) => {
   if (tab?.id) {
     chrome.sidePanel.open({ tabId: tab.id }).catch((e) => {
-      console.warn('[Codeva] sidePanel open failed:', e.message)
+      console.warn('[Codic] sidePanel open failed:', e.message)
     })
   }
 })
@@ -369,7 +342,7 @@ async function handleRewriteDiff(tab, originalText, prompt, action) {
       openPanelWithPrompt(tab, prompt)
     }
   } catch (err) {
-    console.error('[Codeva] Rewrite diff failed:', err)
+    console.error('[Codic] Rewrite diff failed:', err)
     openPanelWithPrompt(tab, prompt)
   }
 }

@@ -63,13 +63,13 @@ async function connectAccount() {
   }
   $('sp-auth').hidden = !!token
   showView(view)
-  if (!token) { status('Sign in to connect your Codeva account'); return }
+  if (!token) { status('Sign in to connect your Codic account'); return }
   status('Checking server connection…')
   checkPending().catch(error => status(error.message, 'error'))
   const me = await fetchMe()
   if (generation !== authGeneration) return
   if (!me) { status('Session expired. Please sign in again.', 'error'); return }
-  status(me._networkError ? 'Server unavailable. Your local conversations are still here.' : `Connected to Codeva · ${me.plan || 'free'} plan`, me._networkError ? 'error' : 'connected')
+  status(me._networkError ? 'Server unavailable. Your local conversations are still here.' : `Connected to Codic · ${me.plan || 'free'} plan`, me._networkError ? 'error' : 'connected')
 }
 
 async function loadModels() {
@@ -85,7 +85,7 @@ async function loadModels() {
       $('sp-model').appendChild(option)
     }
     if ([...$('sp-model').options].some(option => option.value === selectedModel)) $('sp-model').value = selectedModel
-    $('sp-model-status').textContent = 'Models from your Codeva server'
+    $('sp-model-status').textContent = 'Models from your Codic server'
   } catch { $('sp-model-status').textContent = 'Catalog unavailable · automatic routing is available' }
 }
 
@@ -111,7 +111,7 @@ function renderChat() {
 }
 function messageElement(message, index) {
   const element = document.createElement('article'); element.className = `sp-msg ${message.role}`
-  const label = document.createElement('span'); label.className = 'sp-msg-label'; label.textContent = message.role === 'user' ? 'You' : 'Codeva'
+  const label = document.createElement('span'); label.className = 'sp-msg-label'; label.textContent = message.role === 'user' ? 'You' : 'Codic'
   const bubble = document.createElement('div'); bubble.className = 'sp-bubble'
   if (message.role === 'assistant') bubble.innerHTML = renderMarkdown(message.content)
   else bubble.textContent = message.content
@@ -359,7 +359,7 @@ async function init() {
   $('sp-input').oninput = () => { $('sp-input').style.height = 'auto'; $('sp-input').style.height = Math.min($('sp-input').scrollHeight, 144) + 'px'; draftChanged() }
   $('sp-model').onchange = () => {
     chrome.storage.local.set({ selectedModel: $('sp-model').value })
-    $('sp-model-status').textContent = $('sp-model').selectedOptions[0]?.dataset.manualOnly === 'true' ? 'Optional provider · logs traffic for research' : 'Models from your Codeva server'
+    $('sp-model-status').textContent = $('sp-model').selectedOptions[0]?.dataset.manualOnly === 'true' ? 'Optional provider · logs traffic for research' : 'Models from your Codic server'
   }
   $('sp-new').onclick = () => { if (busy() || !storageKey) return; const chat = newConversation(); workspace.conversations.unshift(chat); workspace.activeId = chat.id; $('sp-input').value = ''; showView('chat'); renderChat(); persist(); $('sp-input').focus() }
   document.querySelectorAll('[data-view]').forEach(button => button.onclick = () => showView(button.dataset.view))
@@ -405,9 +405,9 @@ async function init() {
   $('sp-undo-delete').onclick = () => { if (!deleted) return; workspace.conversations.unshift(deleted); deleted = null; $('sp-undo-delete').hidden = true; renderHistory(); persist() }
   $('sp-export').onclick = () => {
     const chat = activeChat(); if (!chat?.messages.length) { status('Open a conversation before exporting.'); return }
-    const text = `# ${chat.title}\n\n` + chat.messages.map(m => `## ${m.role === 'user' ? 'You' : 'Codeva'}\n\n${m.content}`).join('\n\n')
+    const text = `# ${chat.title}\n\n` + chat.messages.map(m => `## ${m.role === 'user' ? 'You' : 'Codic'}\n\n${m.content}`).join('\n\n')
     const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' })), link = document.createElement('a')
-    link.href = url; link.download = 'codeva-conversation.md'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+    link.href = url; link.download = 'codic-conversation.md'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return

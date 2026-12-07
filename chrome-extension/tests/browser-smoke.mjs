@@ -130,7 +130,7 @@ try {
   const capture = await context.newPage(); await capture.goto(`chrome-extension://${id}/src/capture/capture.html?id=${captureId}`)
   await capture.locator('#download:not([hidden])').waitFor()
   assert.equal(await capture.locator('#canvas').evaluate(canvas => canvas.height), 850)
-  assert.equal(await capture.locator('#download').getAttribute('download'), 'codeva-page.png')
+  assert.equal(await capture.locator('#download').getAttribute('download'), 'codic-page.png')
   const options = await context.newPage(); await options.goto(`chrome-extension://${id}/src/options/options.html`)
   await options.locator('#disabled-sites').fill('codeva-fixture.test'); await options.locator('#save-sites').click()
   await source.waitForFunction(() => document.documentElement.dataset.codevaPaused === 'true')

@@ -80,11 +80,13 @@ export class FieldSession {
     const seq = ++this.seq
     const { text } = readField(this.field)
     if (text.trim().length < 2) { this.status = 'idle'; this.failure = null; this.refresh(); return }
+    // First-run consent gate: no field text is sent until consent is stored.
+    if (!this.ctx.hasConsent()) { this.status = 'consent'; this.failure = null; this.refresh(); return }
     const signedIn = await this.ctx.isSignedIn()
     if (seq !== this.seq) return
     this.signedIn = signedIn
     if (!signedIn) {
-      this.failure = { kind: 'signed-out', message: 'Sign in to Codeva to turn on AI proofreading.' }
+      this.failure = { kind: 'signed-out', message: 'Sign in to Codic to turn on AI proofreading.' }
       this.status = 'signed-out'
       this.refresh()
       return
@@ -113,8 +115,9 @@ export class FieldSession {
   paint() {
     const count = this.issues.length
     let state, label
-    if (this.status === 'signed-out') { state = 'signed-out'; label = `Offline check only${count ? `, ${count} suggestion${count === 1 ? '' : 's'}` : ''}. Sign in for AI proofreading.` }
-    else if (this.status === 'offline') { state = 'offline'; label = 'Offline check only. Codeva could not be reached.' }
+    if (this.status === 'consent') { state = 'consent'; label = `Text you edit is sent to Codic for checking.${count ? ` ${count} offline suggestion${count === 1 ? '' : 's'} shown.` : ''} Turn on checking to start.` }
+    else if (this.status === 'signed-out') { state = 'signed-out'; label = `Offline check only${count ? `, ${count} suggestion${count === 1 ? '' : 's'}` : ''}. Sign in for AI proofreading.` }
+    else if (this.status === 'offline') { state = 'offline'; label = 'Offline check only. Codic could not be reached.' }
     else if (this.status === 'unavailable') { state = 'unavailable'; label = this.failure ? describeFailure(this.failure) : 'AI proofreading is unavailable.' }
     else if (this.status === 'checking') { state = 'checking'; label = 'Checking…' }
     else if (this.status === 'idle' && !count) { state = 'idle'; label = '' }
@@ -140,6 +143,15 @@ export class FieldSession {
   }
 
   openPanel(rect) {
+    if (this.status === 'consent') {
+      this.ctx.card.showPanel({ rect, title: 'Turn on writing checks',
+        detail: 'Text you edit is sent to Codic for checking. Only the field you are editing is sent; password and payment fields are always skipped.', note: '',
+        actions: [
+          { label: 'Turn on checking', primary: true, run: () => { this.ctx.card.hide(); this.ctx.grantConsent(); this.seq++; this.schedule(0) } },
+          { label: 'Pause on this site', run: () => { this.ctx.card.hide(); this.ctx.pauseSite() } },
+        ] })
+      return
+    }
     const failure = this.failure
     const actions = []
     let title = this.status === 'checking' ? 'Checking this field' : this.issues.length ? `${this.issues.length} suggestion${this.issues.length === 1 ? '' : 's'}` : 'No suggestions'

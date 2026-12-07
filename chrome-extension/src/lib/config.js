@@ -1,5 +1,5 @@
 /**
- * Codeva Extension — Shared config + API client
+ * Codic Extension — Shared config + API client
  * Used by popup, sidepanel, and content scripts.
  */
 
@@ -38,7 +38,7 @@ export async function getUser() {
 }
 
 /**
- * Stream a completion from the Codeva API.
+ * Stream a completion from the Codic API.
  * @param {Object} opts
  * @param {Array} opts.messages
  * @param {string} opts.model
@@ -86,7 +86,7 @@ export async function streamCompletion({ messages, model = 'auto', onToken, onIn
   let reader
   try {
     const token = await getToken()
-    if (!token) { onError?.({ auth: true, message: 'Please sign in to Codeva' }); return }
+    if (!token) { onError?.({ auth: true, message: 'Please sign in to Codic' }); return }
     const res = await authenticatedFetch('/completions', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ messages, model, stream: true }),

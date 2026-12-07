@@ -12,7 +12,7 @@ export const OVERLAY_CSS = `
 .badge[data-state="issues"] { background: ${BRAND}; color: #fff; outline-color: ${BRAND}; }
 .badge[data-state="clean"] { background: #2f9e6f; color: #fff; outline-color: #2f9e6f; }
 .badge[data-state="checking"] { animation: pulse 1s ease-in-out infinite; }
-.badge[data-state="offline"], .badge[data-state="signed-out"], .badge[data-state="paused"] { background: #6b6f76; color: #fff; outline-color: #6b6f76; }
+.badge[data-state="offline"], .badge[data-state="signed-out"], .badge[data-state="paused"], .badge[data-state="consent"] { background: #6b6f76; color: #fff; outline-color: #6b6f76; }
 .badge[data-state="unavailable"] { background: #b3261e; color: #fff; outline-color: #b3261e; }
 @keyframes pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .badge[data-state="checking"] { animation: none; } }

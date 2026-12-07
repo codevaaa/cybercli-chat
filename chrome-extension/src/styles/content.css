@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Codeva Extension — Content Script UI (Grammarly-style)
+   Codic Extension — Content Script UI (Grammarly-style)
    All classes prefixed .cv- and use isolated design tokens.
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -150,7 +150,7 @@
 }
 .cv-logo-dot {
   display: inline-block; flex-shrink: 0; width: 18px; height: 18px; border-radius: 5px;
-  background: url('../../assets/icons/codeva-mark.svg') center / contain no-repeat;
+  background: url('../../assets/icons/codic-mark.svg') center / contain no-repeat;
 }
 .cv-card-head-actions { display: flex; align-items: center; gap: 6px; }
 .cv-fixall {
@@ -505,7 +505,7 @@
   .cv-result-card { width: calc(100vw - 20px); }
 }
 
-/* Theme tokens are scoped to Codeva surfaces; the host page is never recolored. */
+/* Theme tokens are scoped to Codic surfaces; the host page is never recolored. */
 :is(.cv-fab,.cv-card,.cv-toolbar,.cv-diff-card,.cv-result-card,.cv-slash-menu,.cv-pdf-bar) {
   --cv-accent: #a94528; --cv-accent-2: #d97757; --cv-bg: #fffdfa; --cv-bg-2: #f2eee7;
   --cv-border: #ded9d0; --cv-text: #292822; --cv-muted: #68655c;
@@ -541,7 +541,7 @@
 .cv-fab-mark { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; }
 .cv-fab-mark svg { width: 20px; height: 20px; }
 .cv-fab-core { background: #202b25; box-shadow: none; border: 1px solid var(--cv-accent); }
-.cv-fab-mark { color: #f0b094; }
+.cv-fab-mark { color: #35D0BA; }
 
 /* Writing review uses neutral limited/error states; green is reserved for an
    AI check that actually completed. All controls remain inside the viewport. */
@@ -571,7 +571,7 @@
 .cv-card .cv-issue-reason { font-size: 12px; margin-top: 7px; }
 .cv-issue-top { justify-content: space-between; gap: 6px; }
 .cv-source { color: var(--cv-muted); font-size: 10px; }
-.cv-card .cv-logo-dot { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: #f0b094; background: #202b25; border-radius: 5px; }
+.cv-card .cv-logo-dot { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: #35D0BA; background: #0E1B2A; border-radius: 5px; }
 .cv-logo-dot svg { width: 18px; height: 18px; }
 .cv-card .cv-issue-tag { color: var(--cv-accent); background: var(--cv-bg-2); border: 1px solid var(--cv-border); }
 .cv-card .cv-rewrite-error { margin-top: 12px; color: var(--cv-red); font-size: 12px; }

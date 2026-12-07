@@ -1,6 +1,6 @@
 import { BRAND_LOGO } from './brand.js'
 /**
- * Codeva Extension — Inline icon set (stroke-based, 24x24 viewBox)
+ * Codic Extension — Inline icon set (stroke-based, 24x24 viewBox)
  * Replaces emoji with clean line icons for a professional UI.
  * Usage: el.innerHTML = ICONS.sparkles
  */

@@ -1,5 +1,5 @@
 /**
- * Codeva Extension — Content Script (self-contained, no imports)
+ * Codic Extension — Content Script (self-contained, no imports)
  *
  * Grammarly-style experience:
  *  - Persistent floating circular icon anchored to the focused text field
@@ -111,7 +111,7 @@
   // ── Helpers ──────────────────────────────────────────────────────────────
   // Cross-origin requests run in the extension worker using manifest host permissions.
   async function apiRequest(endpoint, body) {
-    if (isSitePaused(location.hostname, settings.disabledSites)) throw new Error('Codeva writing assistance is paused on this website.')
+    if (isSitePaused(location.hostname, settings.disabledSites)) throw new Error('Codic writing assistance is paused on this website.')
     const result = await chrome.runtime.sendMessage({ type: 'API_REQUEST', endpoint, body })
     if (!result || result.error) throw new Error(result?.error || 'Extension API connection failed')
     return new Response(result.body, { status: result.status, headers: { 'Content-Type': result.contentType } })
@@ -234,7 +234,7 @@
   const fab = document.createElement('div')
   fab.className = 'cv-fab'
   fab.style.display = 'none'
-  fab.innerHTML = `<div class="cv-fab-ring"></div><div class="cv-fab-core"><span class="cv-fab-mark"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M42 19a18 18 0 1 0 1 25" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="m32 37 15-15 5 5-15 15-7 2 2-7Z" fill="currentColor"/></svg></span></div><div class="cv-fab-count"></div>`
+  fab.innerHTML = `<div class="cv-fab-ring"></div><div class="cv-fab-core"><span class="cv-fab-mark"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M45 20.5a17 17 0 1 0 0 23" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><rect x="30" y="27" width="6" height="14" rx="1.6" fill="currentColor"/></svg></span></div><div class="cv-fab-count"></div>`
   document.documentElement.appendChild(fab)
 
   let activeField = null
@@ -395,7 +395,7 @@
     if (ignoredIssues.size && !currentIssues.length) { info.state = 'reviewed'; info.title = 'Suggestions dismissed'; info.detail = 'You chose to ignore suggestions. Dismissal does not confirm that the text is correct.' }
     const measured = metrics(text)
     card.dataset.state = info.state
-    card.setAttribute('role', 'region'); card.setAttribute('aria-label', 'Codeva writing review')
+    card.setAttribute('role', 'region'); card.setAttribute('aria-label', 'Codic writing review')
     const visible = currentIssues.map((issue, index) => ({ issue, index })).filter(({ issue }) => issueFilter === 'all' || (issueFilter === 'clarity') === (issue.type === 'clarity'))
     const filters = ['all', 'correctness', 'clarity'].map(filter => `<button type="button" class="cv-filter" data-filter="${filter}" aria-pressed="${issueFilter === filter}">${filter[0].toUpperCase() + filter.slice(1)}</button>`).join('')
     const items = visible.map(({ issue: iss, index: i }) => `<article class="cv-issue" data-i="${i}"><div class="cv-issue-top"><span class="cv-issue-tag cv-tag-${iss.type}">${iss.type}</span><span class="cv-source">${iss.source === 'local' ? 'Local rule' : 'AI suggestion'}</span></div><p class="cv-issue-reason">${esc(iss.reason)}</p><div class="cv-issue-diff"><span class="cv-old">${esc(iss.original)}</span><span class="cv-arrow">→</span><span class="cv-new">${esc(iss.suggestion || '(delete)')}</span></div><div class="cv-issue-actions"><button type="button" class="cv-ignore" data-i="${i}">Ignore</button>${iss.type === 'spelling' ? `<button type="button" class="cv-dictionary" data-i="${i}">Add word</button>` : ''}<button type="button" class="cv-apply" data-i="${i}">Apply change</button></div></article>`).join('')
@@ -519,19 +519,19 @@
         </div>
       </div>
       <div class="cv-card-body">${body}</div>
-      <div class="cv-card-foot">Codeva writing assistant <button class="cv-pause-site">Pause on this website</button></div>`
+      <div class="cv-card-foot">Codic writing assistant <button class="cv-pause-site">Pause on this website</button></div>`
   }
 
   function authCardHTML() {
     return `
       <div class="cv-card-head">
-        <div class="cv-card-brand"><span class="cv-logo-dot" aria-hidden="true">${fab.querySelector('.cv-fab-mark').innerHTML}</span><span>Codeva</span></div>
+        <div class="cv-card-brand"><span class="cv-logo-dot" aria-hidden="true">${fab.querySelector('.cv-fab-mark').innerHTML}</span><span>Codic</span></div>
         <button class="cv-card-close">✕</button>
       </div>
       <div class="cv-card-body">
         <div class="cv-card-auth">
-          <p>Sign in to use Codeva's writing assistant.</p>
-          <button class="cv-signin">Sign in to Codeva</button>
+          <p>Sign in to use Codic's writing assistant.</p>
+          <button class="cv-signin">Sign in to Codic</button>
         </div>
       </div>`
   }
@@ -578,7 +578,7 @@
     <button data-act="rewrite_shorter" title="Shorten">Shorten</button>
     <button data-act="summarize" title="Summarize">Summarize</button>
     <button data-act="translate" title="Translate">Translate</button>
-    <span class="cv-toolbar-brand">Codeva</span>`
+    <span class="cv-toolbar-brand">Codic</span>`
   document.documentElement.appendChild(toolbar)
 
   let selectedText = ''
@@ -654,7 +654,7 @@
 
     let inner
     if (authNeeded) {
-      inner = `<div class="cv-result-auth"><p>Sign in to Codeva to use this feature.</p><button class="cv-signin">Sign in</button></div>`
+      inner = `<div class="cv-result-auth"><p>Sign in to Codic to use this feature.</p><button class="cv-signin">Sign in</button></div>`
     } else if (loading) {
       inner = `<div class="cv-result-loading"><span class="cv-reply-spinner"></span> Working…</div>`
     } else {
@@ -1106,7 +1106,7 @@
         const btn = document.createElement('button')
         btn.className = 'cv-reply-btn'
         btn.innerHTML = `<span class="cv-reply-icon">✨</span> Generate Reply`
-        btn.title = 'Let Codeva AI draft a reply based on the conversation'
+        btn.title = 'Let Codic draft a reply based on the conversation'
 
         btn.addEventListener('click', async (e) => {
           e.preventDefault()
@@ -1140,7 +1140,7 @@
               box.dispatchEvent(new Event('input', { bubbles: true }))
             }
           } catch (err) {
-            console.warn('[Codeva] Reply generation failed:', err)
+            console.warn('[Codic] Reply generation failed:', err)
           }
 
           btn.disabled = false
@@ -1196,7 +1196,7 @@
         ytSumBtn = document.createElement('button')
         ytSumBtn.className = 'cv-yt-btn'
         ytSumBtn.innerHTML = `<span>📋</span> Summarize`
-        ytSumBtn.title = 'Summarize this video with Codeva AI'
+        ytSumBtn.title = 'Summarize this video with Codic'
         ytSumBtn.addEventListener('click', handleYouTubeSummarize)
         actionsBar.prepend(ytSumBtn)
       }, 1500)
@@ -1233,7 +1233,7 @@ Transcript:
         ytSumBtn.innerHTML = `<span>✓</span> Done`
       } catch (err) {
         ytSumBtn.innerHTML = `<span>⚠</span> Failed`
-        console.warn('[Codeva] YT summary failed:', err)
+        console.warn('[Codic] YT summary failed:', err)
       }
       setTimeout(() => { ytSumBtn.innerHTML = `<span>📋</span> Summarize`; ytSumBtn.disabled = false }, 4000)
     }
@@ -1297,7 +1297,7 @@ Transcript:
       const pdfBar = document.createElement('div')
       pdfBar.className = 'cv-pdf-bar'
       pdfBar.innerHTML = `
-        <span class="cv-pdf-brand"><span class="cv-logo-dot" aria-hidden="true">${fab.querySelector('.cv-fab-mark').innerHTML}</span> Codeva</span>
+        <span class="cv-pdf-brand"><span class="cv-logo-dot" aria-hidden="true">${fab.querySelector('.cv-fab-mark').innerHTML}</span> Codic</span>
         <button class="cv-pdf-action" data-act="summarize">📋 Summarize PDF</button>
         <button class="cv-pdf-action" data-act="keypoints">🔑 Key Points</button>
         <button class="cv-pdf-action" data-act="ask">❓ Ask about PDF</button>`
@@ -1636,5 +1636,5 @@ Transcript:
     }
   })
 
-  console.log('[Codeva] Browser workspace ready v1.4.0')
+  console.log('[Codic] Browser workspace ready v1.4.0')
 })()

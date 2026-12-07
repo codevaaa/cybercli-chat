@@ -1,5 +1,5 @@
 /**
- * Codeva Grammar Engine — Local-first hybrid intelligence.
+ * Codic Grammar Engine — Local-first hybrid intelligence.
  *
  * Layer 1 (INSTANT, <5ms): client-side rule checks — spelling, capitalization,
  *   double words, spacing, common confusions. Runs on every check with zero latency.

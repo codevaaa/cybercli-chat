@@ -19,6 +19,7 @@ function start() {
   root.setAttribute('data-codeva-fields', '1')
   let settings = { grammar: true, disabledSites: [], dictionary: [] }
   let writingGoals = {}
+  let consent = false
   let auth = { value: false, at: 0 }
   const sessions = new WeakMap()
   const live = new Set()
@@ -45,6 +46,11 @@ function start() {
       return auth.value
     },
     invalidateAuth() { auth.at = 0 },
+    hasConsent() { return consent === true },
+    async grantConsent() {
+      consent = true
+      await chrome.storage.local.set({ writingConsent: true })
+    },
     signIn() { chrome.runtime.sendMessage({ type: 'OPEN_AUTH' }).catch(() => {}) },
     async addToDictionary(word) {
       const { settings: current = {} } = await chrome.storage.local.get('settings')
@@ -144,14 +150,16 @@ function start() {
     if (area !== 'local') return
     if (changes.settings) applySettings(changes.settings.newValue)
     if (changes.writingGoals) writingGoals = changes.writingGoals.newValue || {}
+    if (changes.writingConsent) { consent = changes.writingConsent.newValue === true; checker.clear(); active?.schedule(0) }
     if (changes.authToken) { auth.at = 0; checker.clear(); active?.schedule(0) }
   })
   chrome.runtime.onMessage.addListener(message => {
     if (message?.type === 'TRIGGER_GRAMMAR' && active) { ctx.invalidateAuth(); checker.clear(); active.seq++; active.schedule(0) }
   })
 
-  chrome.storage.local.get(['settings', 'writingGoals']).then(stored => {
+  chrome.storage.local.get(['settings', 'writingGoals', 'writingConsent']).then(stored => {
     writingGoals = stored.writingGoals || {}
+    consent = stored.writingConsent === true
     applySettings(stored.settings)
     const focused = deepActiveElement()
     if (focused) activate(resolveField(focused))

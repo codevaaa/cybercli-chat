@@ -10,7 +10,7 @@ export function isTrustedAuthSender(sender) {
 }
 
 /**
- * Normalise the small auth payload accepted from the Codeva web application.
+ * Normalise the small auth payload accepted from the Codic web application.
  * The page is the source of truth for its own Supabase session, but the
  * extension must never persist arbitrary objects or an unbounded token passed
  * through a runtime message.

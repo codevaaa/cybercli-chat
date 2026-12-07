@@ -15,7 +15,7 @@ function saveSetting(group, key, value) {
 async function showAccount() {
   try {
     const [token, user] = await Promise.all([getToken(), getUser()])
-    $('account').textContent = token ? `Connected${user?.email ? ` as ${user.email}` : ' to your Codeva account'}.` : 'No account connected.'
+    $('account').textContent = token ? `Connected${user?.email ? ` as ${user.email}` : ' to your Codic account'}.` : 'No account connected.'
     $('sign-out').disabled = !token; $('clear-history').disabled = !token
   } catch {
     const { authToken } = await chrome.storage.local.get('authToken')

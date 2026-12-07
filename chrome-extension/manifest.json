@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Codeva AI — Writing, Coding & Research Assistant",
+  "name": "Codic — Writing, Coding & Research Assistant",
   "version": "1.6.0",
-  "description": "Writing checks, reviewed rewrites, page assistance and chat on supported websites. Connect your Codeva account.",
+  "description": "Writing checks, reviewed rewrites, page assistance and chat on supported websites. Connect your Codic account.",
   "permissions": [
     "activeTab",
     "storage",
@@ -28,7 +28,7 @@
       "48": "assets/icons/icon-48.png",
       "128": "assets/icons/icon-128.png"
     },
-    "default_title": "Codeva AI Assistant"
+    "default_title": "Codic Assistant"
   },
   "side_panel": {
     "default_path": "src/sidepanel/sidepanel.html"
@@ -72,7 +72,7 @@
         "default": "Ctrl+Shift+S",
         "mac": "Command+Shift+S"
       },
-      "description": "Toggle Codeva side panel"
+      "description": "Toggle Codic side panel"
     },
     "grammar_check": {
       "suggested_key": {
@@ -92,11 +92,5 @@
       ]
     }
   ],
-  "minimum_chrome_version": "116",
-  "externally_connectable": {
-    "matches": [
-      "https://cybermindcli.info/*",
-      "https://www.cybermindcli.info/*"
-    ]
-  }
+  "minimum_chrome_version": "116"
 }

@@ -1,6 +1,6 @@
-# Codeva browser workspace — 1.6.0
+# Codic browser workspace — 1.6.0
 
-A Manifest V3 Chrome extension connected to the same Codeva API as the web, desktop, and CyberCoder clients. Vanilla JavaScript, with no build step.
+A Manifest V3 Chrome extension connected to the same Codic API as the web, desktop, and CyberCoder clients. Vanilla JavaScript, with no build step.
 
 ## Working core
 
@@ -13,7 +13,7 @@ Version 1.6 adds wide/narrow layouts and an expanded on-page writing review. Loc
 - **On-page writing:** debounced AI checks with local spelling fallback, exact position fixes, stale response protection, and CSS highlights in supported contenteditable fields. Applying fixes preserves unrelated rich text markup.
 - **Appearance:** system theme by default, with persistent light/dark overrides. Settings and content surfaces follow the same preference.
 - **Account:** Google/email/signup/magic-link flows preserve extension context. The website provisions the verified account before handing it off; the extension validates it and acknowledges success. Background refresh rotates credentials with race protection. Temporary service outages keep saved credentials; rejected sessions require sign-in again.
-- **Brand:** original Codeva C-and-pen vector mark, with matching 16–512px icons and themed content/settings surfaces.
+- **Brand:** original Codic C-and-cursor vector mark, with matching 16–512px icons and themed content/settings surfaces.
 - **Capture:** bounded full-page screenshot capture with a session-only preview and PNG download. Keep the source tab selected during capture. Sticky headers and dynamic page layout can still appear in captures.
 
 Model choices come from `/api/v1/models`, with automatic routing available if the catalog is unavailable. Catalog names are server-side product aliases; the gateway resolves providers and applies account plans. A product name does not guarantee a particular upstream model or quality level.
@@ -23,7 +23,7 @@ Model choices come from `/api/v1/models`, with automatic routing available if th
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Choose **Load unpacked** and select this `chrome-extension` folder, or extract the release ZIP and select its folder.
 3. After updating, click **Reload** on the extension and reload existing webpages so their content scripts update.
-4. Click Codeva’s toolbar icon and choose **Sign in**. Finish Google or email sign-in on the website. The connection page confirms when the extension acknowledges the session. Reload an already-open website tab after upgrading the extension.
+4. Click Codic’s toolbar icon and choose **Sign in**. Finish Google or email sign-in on the website. The connection page confirms when the extension acknowledges the session. Reload an already-open website tab after upgrading the extension.
 5. Use **Assistant**, **Writing**, and **History**. The header theme button cycles System → Light → Dark; Settings offers a direct choice.
 
 Shortcuts: Ctrl+Shift+S opens the panel; Ctrl+Shift+G checks the active writing field. macOS uses Command. Chrome may reserve a shortcut; customize it at `chrome://extensions/shortcuts`.
@@ -41,7 +41,7 @@ Grammar and rewrite share a limit of 30 requests per minute per account per back
 
 ## Privacy and storage
 
-- Chat/page requests and writing text are processed through Codeva’s API and its configured AI providers.
+- Chat/page requests and writing text are processed through Codic’s API and its configured AI providers.
 - When automatic grammar or Smart Compose is enabled, text in supported writing fields is sent while typing. Disable them in Settings to submit text manually instead. Password, payment, and recognizable secret/token fields are excluded; this is a heuristic, so disable automatic assistance on sensitive sites.
 - Page context is off by default. It is read when selected by the user and refreshed from the active tab before sending.
 - Conversations and drafts are saved in `chrome.storage.local`, separately by account. They are browser-local, not synchronized to the web app’s MongoDB chat history. Settings can clear the current account’s history.

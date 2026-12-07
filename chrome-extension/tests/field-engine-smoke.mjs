@@ -39,6 +39,24 @@ export async function runFieldEngineChecks({ context, worker, screenshots }) {
   await page.goto('https://fields.codeva-fixture.test/')
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-codeva-fields'))
 
+  // First-run consent gate: offline underlines appear, but no field text is sent
+  // to /writing/check until consent is granted through the badge notice.
+  const consentBaseline = await worker.evaluate(() => globalThis.writingChecks)
+  await page.locator('#ta').click(); await page.locator('#ta').fill('Fix teh cat today.')
+  await page.locator('codeva-field-ui .badge[data-state="consent"]').first().waitFor({ state: 'attached', timeout: 15000 })
+  await page.locator('codeva-field-ui .u:visible').first().waitFor()
+  await page.waitForTimeout(1200)
+  assert.equal(await worker.evaluate(() => globalThis.writingChecks), consentBaseline, 'no text is sent before consent')
+  await page.locator('codeva-field-ui .badge[data-state="consent"]').first().click()
+  const consentPanel = page.locator('codeva-card-ui .card:visible')
+  await consentPanel.waitFor()
+  assert.ok((await consentPanel.innerText()).includes('Turn on writing checks'))
+  await page.locator('codeva-card-ui button.act.primary:visible', { hasText: 'Turn on checking' }).click()
+  assert.equal(await worker.evaluate(() => chrome.storage.local.get('writingConsent').then(r => r.writingConsent)), true)
+  // Reload so the remaining checks start from a clean, consented state.
+  await page.reload()
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-codeva-fields'))
+
   // Underline, hover card and fix on one field. `scope` is a page or frame locator root.
   async function underlineAndFix(scope, field, typed, read, expected, shot) {
     await field.click()
@@ -96,12 +114,11 @@ export async function runFieldEngineChecks({ context, worker, screenshots }) {
   const opened = context.waitForEvent('page')
   await page.locator('codeva-card-ui button.act:visible', { hasText: 'Sign in' }).click()
   const signIn = await opened
-  assert.match(signIn.url(), /challenge=[A-Za-z0-9_-]{43}/)
-  assert.ok(!signIn.url().includes('verifier'))
+  assert.match(signIn.url(), /\/auth\/login\?from=extension$/)
   await signIn.close()
 
   await page.close()
   await context.unroute('https://fields.codeva-fixture.test/**')
   await worker.evaluate(saved => chrome.storage.local.set(saved), Object.fromEntries(Object.entries(saved).filter(([, value]) => value !== undefined)))
-  return ['field underlines on textarea, input, contenteditable, iframe and shadow DOM', 'hover card and fix', 'sensitive fields skipped', '502 and timeout diagnostics', 'signed-out state and PKCE sign-in']
+  return ['first-run consent gate blocks sending until granted', 'field underlines on textarea, input, contenteditable, iframe and shadow DOM', 'hover card and fix', 'sensitive fields skipped', '502 and timeout diagnostics', 'signed-out state and legacy website sign-in']
 }
