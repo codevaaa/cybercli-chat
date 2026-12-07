@@ -1,4 +1,5 @@
-// New-tab in-app browser model (inventory D): omnibox parsing, a local nav history and the Tools grid. Pure, unit-tested.
+// New-tab in-app browser model (inventory D): omnibox parsing and the Tools grid. Pure, unit-tested.
+// Navigation itself is handed off to the real HTTPS-only Codic Browser window (window.codic.window.openBrowser / browserAction).
 import type { PanelTab } from '../panels/WorkspacePanel'
 
 /** Where a Tools-grid tile leads: an in-app route, a workspace panel, or the seamed device stub. */
@@ -33,19 +34,3 @@ export function normalizeOmniboxInput(raw: string, searchPrefix = OMNIBOX_SEARCH
   if (host && !/\s/.test(text)) return { kind: 'url', url: `https://${text}` }
   return { kind: 'search', url: `${searchPrefix}${encodeURIComponent(text)}` }
 }
-
-/** Local back/forward history for the preview stub; mirrors how a webview would behave once the IPC exists. */
-export interface BrowserNav { entries: string[]; index: number }
-export const emptyBrowserNav = (): BrowserNav => ({ entries: [], index: -1 })
-
-export function browserGo(nav: BrowserNav, url: string): BrowserNav {
-  const entries = nav.entries.slice(0, nav.index + 1)
-  if (entries[entries.length - 1] === url) return { entries, index: entries.length - 1 }
-  entries.push(url)
-  return { entries, index: entries.length - 1 }
-}
-export const browserBack = (nav: BrowserNav): BrowserNav => (nav.index > 0 ? { ...nav, index: nav.index - 1 } : nav)
-export const browserForward = (nav: BrowserNav): BrowserNav => (nav.index < nav.entries.length - 1 ? { ...nav, index: nav.index + 1 } : nav)
-export const browserCurrent = (nav: BrowserNav): string | null => nav.entries[nav.index] ?? null
-export const canGoBack = (nav: BrowserNav): boolean => nav.index > 0
-export const canGoForward = (nav: BrowserNav): boolean => nav.index < nav.entries.length - 1

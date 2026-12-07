@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  NEW_TAB_TOOLS,
-  normalizeOmniboxInput,
-  emptyBrowserNav, browserGo, browserBack, browserForward, browserCurrent, canGoBack, canGoForward,
-} from './newTabLogic'
+import { NEW_TAB_TOOLS, normalizeOmniboxInput } from './newTabLogic'
 
 describe('new-tab tools grid', () => {
   it('lists the six tiles in parity order', () => {
@@ -37,34 +33,5 @@ describe('omnibox input', () => {
   it('treats free text as a search', () => {
     expect(normalizeOmniboxInput('how to write tests')).toEqual({ kind: 'search', url: 'https://duckduckgo.com/?q=how%20to%20write%20tests' })
     expect(normalizeOmniboxInput('react hooks', 'https://s.test/?q=')).toEqual({ kind: 'search', url: 'https://s.test/?q=react%20hooks' })
-  })
-})
-
-describe('browser nav history', () => {
-  it('pushes entries and tracks the current url and edges', () => {
-    let nav = emptyBrowserNav()
-    expect(browserCurrent(nav)).toBeNull()
-    expect(canGoBack(nav)).toBe(false)
-    nav = browserGo(nav, 'https://a.test')
-    nav = browserGo(nav, 'https://b.test')
-    expect(browserCurrent(nav)).toBe('https://b.test')
-    expect(canGoBack(nav)).toBe(true)
-    expect(canGoForward(nav)).toBe(false)
-  })
-  it('does not duplicate a reload of the current url', () => {
-    let nav = browserGo(emptyBrowserNav(), 'https://a.test')
-    nav = browserGo(nav, 'https://a.test')
-    expect(nav.entries).toEqual(['https://a.test'])
-    expect(nav.index).toBe(0)
-  })
-  it('steps back and forward and truncates forward history on a new entry', () => {
-    let nav = browserGo(browserGo(browserGo(emptyBrowserNav(), 'a'), 'b'), 'c')
-    nav = browserBack(nav)
-    expect(browserCurrent(nav)).toBe('b')
-    nav = browserForward(nav)
-    expect(browserCurrent(nav)).toBe('c')
-    nav = browserGo(browserBack(nav), 'd')
-    expect(nav.entries).toEqual(['a', 'b', 'd'])
-    expect(canGoForward(nav)).toBe(false)
   })
 })
