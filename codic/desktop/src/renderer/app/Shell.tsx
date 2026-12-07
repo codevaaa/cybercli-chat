@@ -17,6 +17,7 @@ import { activateByIndex, closeOtherTabs, closeTab, closeTabsToRight, initialTab
 import { ConfirmDialog, Dialog } from './dialogs/Dialog'
 import { FilePicker, ProjectSearchDialog } from './dialogs/PickerDialogs'
 import { LinkPullRequestDialog, ProjectActionDialog, ProjectIconDialog, ScheduledTaskDialog } from './dialogs/FormDialogs'
+import { BranchDialog, CommitDialog } from './dialogs/GitDialogs'
 import { DownloadsDialog } from './dialogs/DownloadsDialog'
 import type { DialogRequest } from './dialogs/dialogTypes'
 import { interrupt, send, threadActions } from './session'
@@ -172,7 +173,7 @@ export function Shell({ route }: { route: Route }) {
         <button type="button" className="cx-link" aria-label="Toggle sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((o) => !o)}>&#9776;</button>
         {conn !== 'connected' && <span className="cx-badge" title="Agent service status">Agent service: {conn}</span>}
         <span className="cx-shell-spacer" />
-        <TopMenu cwd={projectCwd} notify={notify} onNewThread={() => { window.location.hash = '#/new' }} onAddAction={() => projectCwd && setDialog({ type: 'action', cwd: projectCwd })} onEditAction={(a) => projectCwd && setDialog({ type: 'action', cwd: projectCwd, editing: a })} onIconDialog={() => projectCwd && setDialog({ type: 'icon', cwd: projectCwd })} onSchedule={() => projectCwd && setDialog({ type: 'schedule', cwd: projectCwd })} />
+        <TopMenu cwd={projectCwd} notify={notify} onNewThread={() => { window.location.hash = '#/new' }} onAddAction={() => projectCwd && setDialog({ type: 'action', cwd: projectCwd })} onEditAction={(a) => projectCwd && setDialog({ type: 'action', cwd: projectCwd, editing: a })} onIconDialog={() => projectCwd && setDialog({ type: 'icon', cwd: projectCwd })} onSchedule={() => projectCwd && setDialog({ type: 'schedule', cwd: projectCwd })} onCommit={() => projectCwd && setDialog({ type: 'gitCommit', cwd: projectCwd })} onBranch={() => projectCwd && setDialog({ type: 'gitBranch', cwd: projectCwd })} />
         <button type="button" className="cx-link" aria-pressed={panelOpen} onClick={() => togglePanel()}>Panel</button>
       </div>
       <WorkspaceTabs state={tabs} onBack={() => window.history.back()} onForward={() => window.history.forward()} actions={{ activate: (id) => applyTabs((s) => ({ ...s, activeId: id })), close: (id) => applyTabs((s) => closeTab(s, id)), closeOthers: (id) => applyTabs((s) => closeOtherTabs(s, id)), closeRight: (id) => applyTabs((s) => closeTabsToRight(s, id)), open: () => applyTabs((s) => openTab(s)), reopen: () => applyTabs(reopenClosedTab), split: () => applyTabs(splitRight), unsplit: () => applyTabs(unsplit) }} />
@@ -193,6 +194,9 @@ export function Shell({ route }: { route: Route }) {
       {dialog?.type === 'downloads' && <DownloadsDialog onClose={() => setDialog(null)} />}
       {dialog?.type === 'action' && <ProjectActionDialog cwd={dialog.cwd} editing={dialog.editing} onClose={() => setDialog(null)} />}
       {dialog?.type === 'icon' && <ProjectIconDialog cwd={dialog.cwd} onClose={() => setDialog(null)} />}
-      {dialog?.type === 'schedule' && <ScheduledTaskDialog cwd={dialog.cwd} onClose={() => setDialog(null)} onSaved={() => notify('Scheduled task created.')} />}    </div>
+      {dialog?.type === 'schedule' && <ScheduledTaskDialog cwd={dialog.cwd} onClose={() => setDialog(null)} onSaved={() => notify('Scheduled task created.')} />}
+      {dialog?.type === 'gitCommit' && <CommitDialog cwd={dialog.cwd} notify={notify} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'gitBranch' && <BranchDialog cwd={dialog.cwd} notify={notify} onClose={() => setDialog(null)} />}
+    </div>
   )
 }

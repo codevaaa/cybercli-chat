@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { SlashAction } from '../../../shared/slashCommands'
 import type { GitStatusInfo, ScheduledTask, WorkspaceInfo } from '../../../shared/contracts'
+import { describeRecurrence, isValidIntervalMinutes, RECURRENCE_OPTIONS } from '../../../shared/scheduleTriggers'
 import { callAppServer, useAppServerQuery } from '../appServerClient'
 import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
 import { Composer, type ComposerSubmit } from '../composer/Composer'
@@ -9,6 +10,7 @@ import { send, startThread, threadActions } from '../session'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { ConfirmDialog } from '../dialogs/Dialog'
 import { arrangeProjects, projectMenuItems, togglePath, type ProjectRow } from './projectModel'
+import { startWithoutProject } from './scratchWorkspace'
 import { McpPage, SkillsPage } from '../settings/SpecialPages'
 
 export function useProjects() {
@@ -67,6 +69,11 @@ export function HomeScreen() {
     if (ws) { setCwd(ws.path); reload() }
   }
 
+  const startScratch = async () => {
+    try { const ws = await startWithoutProject(); setCwd(ws.path); reload() }
+    catch (e) { setNotice(e instanceof Error ? e.message : String(e)) }
+  }
+
   const onSubmit = async (p: ComposerSubmit) => {
     if (!cwd) throw new Error('Choose a project folder first.')
     const thread = await startThread(cwd, { model: p.model, approvalPolicy: p.approvalPolicy, sandbox: p.sandbox })
@@ -90,6 +97,7 @@ export function HomeScreen() {
             {projects.map((p) => <option key={p.path} value={p.path}>{p.name}</option>)}
           </select>
           <button type="button" className="cx-button" onClick={() => void chooseFolder()}>Add project</button>
+          <button type="button" className="cx-link cx-home-scratch" onClick={() => void startScratch()}>Start without a project</button>
         </div>
         {cwd && <CurrentCheckout cwd={cwd} />}
         <ProviderStatusBanner />
@@ -233,7 +241,7 @@ export function AutomationsScreen() {
   const [project, setProject] = useState('')
   const [tasks, setTasks] = useState<ScheduledTask[]>([])
   const [error, setError] = useState('')
-  const [draft, setDraft] = useState<{ title: string; prompt: string; recurrence: ScheduledTask['recurrence']; when: string } | null>(null)
+  const [draft, setDraft] = useState<{ title: string; prompt: string; recurrence: ScheduledTask['recurrence']; intervalMinutes: number; when: string } | null>(null)
   useEffect(() => { if (!project && projects[0]) setProject(projects[0].path) }, [projects, project])
   const reload = () => { if (project) void window.codic.schedules.list(project).then(setTasks).catch((e) => setError(String(e?.message ?? e))) }
   useEffect(reload, [project]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -242,14 +250,15 @@ export function AutomationsScreen() {
     if (!draft || !project || !draft.title.trim() || !draft.prompt.trim()) { setError('Add a title and a prompt.'); return }
     const when = new Date(draft.when)
     if (Number.isNaN(when.getTime())) { setError('Choose a valid time.'); return }
+    if (draft.recurrence === 'interval' && !isValidIntervalMinutes(draft.intervalMinutes)) { setError('Choose an interval between 1 and 10080 minutes.'); return }
     try {
-      await window.codic.schedules.create({ workspacePath: project, sourceThreadId: null, title: draft.title.trim(), prompt: draft.prompt.trim(), model: 'auto', reasoningEffort: 'medium', recurrence: draft.recurrence, nextRunAt: when.toISOString() })
+      await window.codic.schedules.create({ workspacePath: project, sourceThreadId: null, title: draft.title.trim(), prompt: draft.prompt.trim(), model: 'auto', reasoningEffort: 'medium', recurrence: draft.recurrence, intervalMinutes: draft.recurrence === 'interval' ? draft.intervalMinutes : null, nextRunAt: when.toISOString() })
       setDraft(null); setError(''); reload()
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
   }
 
   return (
-    <ScreenFrame title="Automations" actions={<button type="button" className="cx-button" disabled={!project} onClick={() => setDraft({ title: '', prompt: '', recurrence: 'daily', when: nextRunDefault() })}>New automation</button>}>
+    <ScreenFrame title="Automations" actions={<button type="button" className="cx-button" disabled={!project} onClick={() => setDraft({ title: '', prompt: '', recurrence: 'daily', intervalMinutes: 60, when: nextRunDefault() })}>New automation</button>}>
       <div className="cx-toolbar">
         <select className="cx-select" aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)}>
           {!projects.length && <option value="">No projects</option>}
@@ -260,7 +269,8 @@ export function AutomationsScreen() {
         <div className="cx-card cx-form">
           <label>Title<input className="cx-input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
           <label>Prompt<textarea className="cx-input cx-textarea" rows={4} value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} /></label>
-          <label>Repeat<select className="cx-select" value={draft.recurrence} onChange={(e) => setDraft({ ...draft, recurrence: e.target.value as ScheduledTask['recurrence'] })}><option value="once">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+          <label>Repeat<select className="cx-select" value={draft.recurrence} onChange={(e) => setDraft({ ...draft, recurrence: e.target.value as ScheduledTask['recurrence'] })}>{RECURRENCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+          {draft.recurrence === 'interval' && <label>Every (minutes)<input className="cx-input" type="number" min={1} max={10080} value={draft.intervalMinutes} onChange={(e) => setDraft({ ...draft, intervalMinutes: Math.max(1, Number(e.target.value) || 1) })} /></label>}
           <label>First run<input className="cx-input" type="datetime-local" value={draft.when} onChange={(e) => setDraft({ ...draft, when: e.target.value })} /></label>
           <div className="cx-actions"><button type="button" className="cx-button primary" onClick={() => void create()}>Create</button><button type="button" className="cx-button" onClick={() => setDraft(null)}>Cancel</button></div>
         </div>
@@ -269,7 +279,7 @@ export function AutomationsScreen() {
         {!tasks.length && <p className="cx-empty">No automations for this project.</p>}
         {tasks.map((t) => (
           <div key={t.id} className="cx-row">
-            <div className="cx-row-text"><span className="cx-row-label">{t.title}</span><span className="cx-row-desc">{t.recurrence} &middot; next {new Date(t.nextRunAt).toLocaleString()}{t.lastRunAt ? ` \u00b7 last ${new Date(t.lastRunAt).toLocaleString()}` : ''}</span></div>
+            <div className="cx-row-text"><span className="cx-row-label">{t.title}</span><span className="cx-row-desc">{describeRecurrence(t.recurrence, t.intervalMinutes)} &middot; next {new Date(t.nextRunAt).toLocaleString()}{t.lastRunAt ? ` \u00b7 last ${new Date(t.lastRunAt).toLocaleString()}` : ''}</span></div>
             <div className="cx-row-control">
               <button type="button" role="switch" aria-checked={t.enabled} aria-label={`Enable ${t.title}`} className={`cx-switch${t.enabled ? ' on' : ''}`} onClick={() => void window.codic.schedules.setEnabled({ workspacePath: project, scheduleId: t.id, enabled: !t.enabled }).then(reload)}><span className="cx-switch-thumb" /></button>
               <button type="button" className="cx-link danger" onClick={() => { if (window.confirm('Delete this automation?')) void window.codic.schedules.delete({ workspacePath: project, scheduleId: t.id }).then(reload) }}>Delete</button>

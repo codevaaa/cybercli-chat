@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ScheduledTask } from '../../../shared/contracts'
+import { isValidIntervalMinutes, RECURRENCE_OPTIONS } from '../../../shared/scheduleTriggers'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { Dialog } from './Dialog'
 import { parseActions, parsePullRequestUrl, PROJECT_ICON_CHOICES, removeAction, serializeActions, upsertAction, validateAction, type ProjectAction } from './dialogLogic'
@@ -84,14 +85,16 @@ export function ScheduledTaskDialog({ cwd, onClose, onSaved }: { cwd: string; on
   const [title, setTitle] = useState('')
   const [prompt, setPrompt] = useState('')
   const [recurrence, setRecurrence] = useState<ScheduledTask['recurrence']>('daily')
+  const [intervalMinutes, setIntervalMinutes] = useState(60)
   const [when, setWhen] = useState(defaultWhen)
   const [error, setError] = useState('')
   const save = async () => {
     const at = new Date(when)
     if (!title.trim() || !prompt.trim()) { setError('Enter a title and a prompt.'); return }
     if (!Number.isFinite(at.getTime())) { setError('Choose a valid run time.'); return }
+    if (recurrence === 'interval' && !isValidIntervalMinutes(intervalMinutes)) { setError('Choose an interval between 1 and 10080 minutes.'); return }
     try {
-      await window.codic.schedules.create({ workspacePath: cwd, sourceThreadId: null, title: title.trim(), prompt: prompt.trim(), model: 'auto', reasoningEffort: 'medium', recurrence, nextRunAt: at.toISOString() })
+      await window.codic.schedules.create({ workspacePath: cwd, sourceThreadId: null, title: title.trim(), prompt: prompt.trim(), model: 'auto', reasoningEffort: 'medium', recurrence, intervalMinutes: recurrence === 'interval' ? intervalMinutes : null, nextRunAt: at.toISOString() })
       onSaved(); onClose()
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
   }
@@ -100,7 +103,8 @@ export function ScheduledTaskDialog({ cwd, onClose, onSaved }: { cwd: string; on
       <form className="cx-form" onSubmit={(e) => { e.preventDefault(); void save() }}>
         <label>Title<input className="cx-input" data-autofocus value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label>Prompt<textarea className="cx-input" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
-        <label>Repeat<select className="cx-select" value={recurrence} onChange={(e) => setRecurrence(e.target.value as ScheduledTask['recurrence'])}><option value="once">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+        <label>Repeat<select className="cx-select" value={recurrence} onChange={(e) => setRecurrence(e.target.value as ScheduledTask['recurrence'])}>{RECURRENCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+        {recurrence === 'interval' && <label>Every (minutes)<input className="cx-input" type="number" min={1} max={10080} value={intervalMinutes} onChange={(e) => setIntervalMinutes(Math.max(1, Number(e.target.value) || 1))} /></label>}
         <label>First run<input className="cx-input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
         {error && <p className="cx-error" role="alert">{error}</p>}
         <div className="cx-actions cx-modal-actions"><button type="button" className="cx-button" onClick={onClose}>Cancel</button><button type="submit" className="cx-button primary">Create</button></div>

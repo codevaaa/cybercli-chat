@@ -64,7 +64,7 @@ export interface LocalReviewComment {
   createdAt: string
 }
 
-export type ScheduleRecurrence = 'once' | 'daily' | 'weekly'
+export type ScheduleRecurrence = 'once' | 'daily' | 'weekly' | 'interval'
 export interface LocalScheduledTask {
   id: string
   projectId: string
@@ -74,6 +74,8 @@ export interface LocalScheduledTask {
   model: string
   reasoningEffort: 'low' | 'medium' | 'high'
   recurrence: ScheduleRecurrence
+  /** Minutes between runs for the 'interval' recurrence; null for the calendar recurrences. */
+  intervalMinutes: number | null
   nextRunAt: string
   enabled: boolean
   lastRunAt: string | null
@@ -86,7 +88,7 @@ type ThreadRow = { id: string; project_id: string; title: string; created_at: st
 type TaskRow = { id: string; thread_id: string; model: string; prompt: string; state: LocalTaskState; started_at: string; finished_at: string | null; error: string | null }
 type EventRow = { id: string; task_id: string; seq: number; type: string; payload_json: string; created_at: string }
 type ReviewCommentRow = { id: string; project_id: string; file_path: string; line_number: number; side: 'old' | 'new'; body: string; created_at: string }
-type ScheduledTaskRow = { id: string; project_id: string; source_thread_id: string | null; title: string; prompt: string; model: string; reasoning_effort: 'low' | 'medium' | 'high'; recurrence: ScheduleRecurrence; next_run_at: string; enabled: number; last_run_at: string | null; created_at: string }
+type ScheduledTaskRow = { id: string; project_id: string; source_thread_id: string | null; title: string; prompt: string; model: string; reasoning_effort: 'low' | 'medium' | 'high'; recurrence: ScheduleRecurrence; interval_minutes: number | null; next_run_at: string; enabled: number; last_run_at: string | null; created_at: string }
 
 /** Versioned on-device metadata store. Project files and account credentials are never copied into SQLite. */
 export class CodicLocalStore {
@@ -272,16 +274,20 @@ export class CodicLocalStore {
     const prompt = task.prompt.trim()
     const nextRun = new Date(task.nextRunAt)
     if (!title || !prompt || prompt.length > 20_000 || !Number.isFinite(nextRun.getTime())) throw new Error('Enter a title, prompt, and valid run time for this scheduled task.')
-    if (!['once', 'daily', 'weekly'].includes(task.recurrence)) throw new Error('Choose a valid schedule frequency.')
+    if (!['once', 'daily', 'weekly', 'interval'].includes(task.recurrence)) throw new Error('Choose a valid schedule frequency.')
     if (!['low', 'medium', 'high'].includes(task.reasoningEffort)) throw new Error('Choose a valid reasoning level.')
+    const intervalMinutes = task.recurrence === 'interval' ? task.intervalMinutes : null
+    if (task.recurrence === 'interval' && (!Number.isInteger(intervalMinutes) || (intervalMinutes as number) < 1 || (intervalMinutes as number) > 10_080)) {
+      throw new Error('Choose an interval between 1 and 10080 minutes.')
+    }
     if (task.sourceThreadId) {
       const source = this.database.prepare('SELECT id FROM threads WHERE id = ? AND project_id = ?').get(task.sourceThreadId, task.projectId)
       if (!source) throw new Error('The source task does not belong to this project.')
     }
     this.database.prepare(`
-      INSERT INTO scheduled_tasks (id, project_id, source_thread_id, title, prompt, model, reasoning_effort, recurrence, next_run_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(task.id, task.projectId, task.sourceThreadId, title, prompt, task.model.slice(0, 160), task.reasoningEffort, task.recurrence, nextRun.toISOString())
+      INSERT INTO scheduled_tasks (id, project_id, source_thread_id, title, prompt, model, reasoning_effort, recurrence, interval_minutes, next_run_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(task.id, task.projectId, task.sourceThreadId, title, prompt, task.model.slice(0, 160), task.reasoningEffort, task.recurrence, intervalMinutes, nextRun.toISOString())
     return this.getScheduledTask(task.projectId, task.id)!
   }
 
@@ -319,12 +325,13 @@ export class CodicLocalStore {
     let nextRunAt: string | null = null
     if (row.recurrence !== 'once') {
       const candidate = new Date(row.next_run_at)
-      const increment = row.recurrence === 'daily' ? 1 : 7
+      const stepMinutes = row.recurrence === 'interval' ? (row.interval_minutes ?? 0) : null
       let advances = 0
       do {
-        candidate.setDate(candidate.getDate() + increment)
+        if (row.recurrence === 'interval') candidate.setTime(candidate.getTime() + (stepMinutes as number) * 60_000)
+        else candidate.setDate(candidate.getDate() + (row.recurrence === 'daily' ? 1 : 7))
         advances += 1
-      } while (candidate.getTime() <= now.getTime() && advances < 10_000)
+      } while (candidate.getTime() <= now.getTime() && advances < 100_000)
       if (candidate.getTime() <= now.getTime()) throw new Error('The recurring task schedule is too far behind to safely catch up.')
       nextRunAt = candidate.toISOString()
     }
@@ -464,7 +471,8 @@ export class CodicLocalStore {
           prompt TEXT NOT NULL CHECK(length(prompt) BETWEEN 1 AND 20000),
           model TEXT NOT NULL,
           reasoning_effort TEXT NOT NULL CHECK(reasoning_effort IN ('low', 'medium', 'high')),
-          recurrence TEXT NOT NULL CHECK(recurrence IN ('once', 'daily', 'weekly')),
+          recurrence TEXT NOT NULL CHECK(recurrence IN ('once', 'daily', 'weekly', 'interval')),
+          interval_minutes INTEGER,
           next_run_at TEXT NOT NULL,
           enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)),
           last_run_at TEXT,
@@ -474,6 +482,38 @@ export class CodicLocalStore {
         PRAGMA user_version = 4;
         COMMIT;
       `)
+    }
+    if (version === 4) {
+      // Databases stamped exactly 4 are rebuilt once to the interval-capable schema and advanced to 5.
+      // This upgrades any pre-interval table (recurrence without 'interval' / no interval_minutes) from an
+      // earlier build. SQLite cannot alter a CHECK, so the table is rebuilt; nothing references
+      // scheduled_tasks, so the rename/copy/drop is safe and preserves every row.
+      this.database.exec(`
+          BEGIN IMMEDIATE;
+          DROP INDEX IF EXISTS scheduled_tasks_due;
+          ALTER TABLE scheduled_tasks RENAME TO scheduled_tasks_pre5;
+          CREATE TABLE scheduled_tasks (
+            id TEXT PRIMARY KEY NOT NULL,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            source_thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL,
+            title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 160),
+            prompt TEXT NOT NULL CHECK(length(prompt) BETWEEN 1 AND 20000),
+            model TEXT NOT NULL,
+            reasoning_effort TEXT NOT NULL CHECK(reasoning_effort IN ('low', 'medium', 'high')),
+            recurrence TEXT NOT NULL CHECK(recurrence IN ('once', 'daily', 'weekly', 'interval')),
+            interval_minutes INTEGER,
+            next_run_at TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)),
+            last_run_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+          ) STRICT;
+          INSERT INTO scheduled_tasks (id, project_id, source_thread_id, title, prompt, model, reasoning_effort, recurrence, interval_minutes, next_run_at, enabled, last_run_at, created_at)
+            SELECT id, project_id, source_thread_id, title, prompt, model, reasoning_effort, recurrence, NULL, next_run_at, enabled, last_run_at, created_at FROM scheduled_tasks_pre5;
+          DROP TABLE scheduled_tasks_pre5;
+          CREATE INDEX scheduled_tasks_due ON scheduled_tasks(enabled, next_run_at);
+          PRAGMA user_version = 5;
+          COMMIT;
+        `)
     }
   }
 }
@@ -541,6 +581,7 @@ function mapScheduledTask(row: ScheduledTaskRow): LocalScheduledTask {
     model: row.model,
     reasoningEffort: row.reasoning_effort,
     recurrence: row.recurrence,
+    intervalMinutes: row.interval_minutes ?? null,
     nextRunAt: row.next_run_at,
     enabled: row.enabled === 1,
     lastRunAt: row.last_run_at,

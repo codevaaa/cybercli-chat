@@ -66,6 +66,7 @@ const bridge: CodicBridge = {
   workspace: {
     choose: () => ipcRenderer.invoke('codic:choose-workspace') as Promise<WorkspaceInfo | null>,
     chooseNewProject: () => ipcRenderer.invoke('codic:choose-new-project') as Promise<WorkspaceInfo | null>,
+    startScratch: () => ipcRenderer.invoke('codic:create-scratch-workspace') as Promise<WorkspaceInfo>,
     chooseContextFiles: () => ipcRenderer.invoke('codic:choose-context-files') as Promise<ContextAttachmentSelection>,
     chooseContextFolder: () => ipcRenderer.invoke('codic:choose-context-folder') as Promise<ContextAttachmentSelection>,
     removeContextAttachment: async (attachmentId) => { await ipcRenderer.invoke('codic:remove-context-attachment', attachmentId) },
@@ -203,6 +204,7 @@ const bridge: CodicBridge = {
   },
   git: {
     status: (workspacePath) => ipcRenderer.invoke('codic:git-status', workspacePath),
+    changes: (workspacePath) => ipcRenderer.invoke('codic:git-changes', workspacePath),
     branches: (workspacePath) => ipcRenderer.invoke('codic:git-branches', workspacePath),
     createBranch: async (request) => { await ipcRenderer.invoke('codic:git-create-branch', request) },
     checkout: async (request) => { await ipcRenderer.invoke('codic:git-checkout', request) },

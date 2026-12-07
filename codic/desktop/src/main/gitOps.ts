@@ -14,12 +14,18 @@ export interface GitStatus {
 
 export interface GitWorktree { path: string; branch: string | null; head: string | null; isMain: boolean }
 
+/** One entry from `git status --porcelain`: a changed path and whether it is already staged. */
+export interface GitChange { path: string; status: string; staged: boolean }
+
 export interface GitResult { ok: boolean; output: string }
 
 const TIMEOUT_MS = 60_000
 const BRANCH_PATTERN = /^(?!-)(?!.*\.\.)(?!.*[\s~^:?*[\\])(?!.*\/\/)[A-Za-z0-9._/-]{1,120}(?<![./])$/
 
 export const isSafeBranchName = (name: unknown): name is string => typeof name === 'string' && BRANCH_PATTERN.test(name) && !name.endsWith('.lock')
+
+/** A path is safe to pass to `git add --` when it is a plain, non-empty string that cannot be read as an option. */
+const isStageablePath = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 4096 && !value.includes('\0') && !value.startsWith('-')
 
 function run(cwd: string, args: string[], timeout = TIMEOUT_MS): Promise<GitResult> {
   return new Promise((resolve) => {
@@ -70,6 +76,26 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
   }
 }
 
+/** The working-tree change list the commit UI reviews before staging. Empty for a plain folder. */
+export async function gitChanges(cwd: string): Promise<GitChange[]> {
+  const inside = await run(cwd, ['rev-parse', '--is-inside-work-tree'])
+  if (!inside.ok || inside.output !== 'true') return []
+  const res = await run(cwd, ['status', '--porcelain=v1', '--untracked-files=all'])
+  if (!res.ok || !res.output) return []
+  const changes: GitChange[] = []
+  for (const line of res.output.split('\n')) {
+    if (line.length < 4) continue
+    const status = line.slice(0, 2)
+    let file = line.slice(3)
+    const arrow = file.indexOf(' -> ') // renames list "old -> new"; stage the new path
+    if (arrow >= 0) file = file.slice(arrow + 4)
+    if (file.startsWith('"') && file.endsWith('"')) file = file.slice(1, -1)
+    if (!file) continue
+    changes.push({ path: file, status, staged: status[0] !== ' ' && status[0] !== '?' })
+  }
+  return changes
+}
+
 export async function gitBranches(cwd: string): Promise<string[]> {
   const out = await mustRun(cwd, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], 'Could not list branches.')
   return out.split('\n').map((line) => line.trim()).filter(Boolean)
@@ -85,12 +111,17 @@ export async function gitCheckout(cwd: string, name: string): Promise<void> {
   await mustRun(cwd, ['checkout', name], 'Could not switch branches.')
 }
 
-export async function gitCommit(cwd: string, message: string): Promise<{ committed: boolean; output: string }> {
+/**
+ * Commits the explicit list of paths the user reviewed in the commit dialog. This replaces the
+ * old blind `git add -A`: only the selected files are staged, so nothing unexpected is committed.
+ */
+export async function gitCommit(cwd: string, message: string, paths: string[]): Promise<{ committed: boolean; output: string }> {
   const text = message.trim()
   if (!text || text.length > 5000 || text.includes('\0')) throw new Error('Write a commit message of up to 5000 characters.')
-  await mustRun(cwd, ['add', '-A'], 'Could not stage changes.')
+  const reviewed = Array.isArray(paths) ? paths.filter(isStageablePath) : []
+  if (reviewed.length) await mustRun(cwd, ['add', '--', ...reviewed], 'Could not stage the selected files.')
   const pending = await run(cwd, ['diff', '--cached', '--quiet'])
-  if (pending.ok) return { committed: false, output: 'Nothing to commit.' }
+  if (pending.ok) return { committed: false, output: 'Nothing to commit. Select the changes you want to include.' }
   const output = await mustRun(cwd, ['commit', '-m', text], 'Could not commit.')
   return { committed: true, output }
 }

@@ -8,7 +8,7 @@ import { FilePicker } from '../dialogs/PickerDialogs'
 import { followUpChoice, otherChoice, toggleFavorite, type FollowUpChoice } from './modelMenu'
 import { ModelSelector } from './ModelSelector'
 import { COMMAND_EVENT } from '../commandEvents'
-import { cycleEffort, estimateTokens, PERMISSION_PRESETS, shouldSubmit, type EnterBehavior } from './composerLogic'
+import { buildImageInput, cycleEffort, estimateTokens, PERMISSION_PRESETS, shouldSubmit, type EnterBehavior } from './composerLogic'
 
 export interface ComposerSubmit {
   input: UserInput[]
@@ -46,6 +46,8 @@ export function Composer(props: ComposerProps) {
   const [menu, setMenu] = useState<'model' | 'permissions' | 'attach' | null>(null)
   const [pickFile, setPickFile] = useState(false)
   const [mentions, setMentions] = useState<Array<{ name: string; path: string }>>([])
+  const [images, setImages] = useState<UserInput[]>([])
+  const [imageDraft, setImageDraft] = useState<string | null>(null)
   const [slashIndex, setSlashIndex] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -95,9 +97,10 @@ export function Composer(props: ComposerProps) {
     setBusy(true)
     setError('')
     try {
-      await props.onSubmit({ input: [{ type: 'text', text }, ...mentions.filter((m) => text.includes(`@${m.name}`)).map((m) => ({ type: 'mention' as const, name: m.name, path: m.path }))], mode: props.running ? choice ?? primaryChoice : undefined, model: current?.slug ?? null, effort: activeEffort, approvalPolicy: preset.approvalPolicy, sandbox: preset.sandbox, planMode })
+      await props.onSubmit({ input: [{ type: 'text', text }, ...mentions.filter((m) => text.includes(`@${m.name}`)).map((m) => ({ type: 'mention' as const, name: m.name, path: m.path })), ...images], mode: props.running ? choice ?? primaryChoice : undefined, model: current?.slug ?? null, effort: activeEffort, approvalPolicy: preset.approvalPolicy, sandbox: preset.sandbox, planMode })
       setDraft('')
       setMentions([])
+      setImages([])
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The message could not be sent.')
     } finally { setBusy(false) }
@@ -117,6 +120,21 @@ export function Composer(props: ComposerProps) {
             </li>
           ))}
         </ul>
+      )}
+      {images.length > 0 && (
+        <div className="cx-image-chips" aria-label="Image attachments">
+          {images.map((im, i) => (
+            <span key={i} className="cx-chip">{im.type === 'image' ? im.url : im.type === 'localImage' ? im.path : ''}<button type="button" className="cx-link" aria-label="Remove image" onClick={() => setImages(images.filter((_, j) => j !== i))}>&times;</button></span>
+          ))}
+        </div>
+      )}
+      {imageDraft !== null && (
+        <div className="cx-image-input">
+          <input className="cx-input" autoFocus aria-label="Image URL or file path" placeholder="Image URL or file path" value={imageDraft} onChange={(e) => setImageDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const img = buildImageInput(imageDraft); if (img) { setImages((m) => [...m, img]); setImageDraft(null) } } else if (e.key === 'Escape') setImageDraft(null) }} />
+          <button type="button" className="cx-button" disabled={!buildImageInput(imageDraft)} onClick={() => { const img = buildImageInput(imageDraft); if (img) { setImages((m) => [...m, img]); setImageDraft(null) } }}>Add</button>
+          <button type="button" className="cx-link" onClick={() => setImageDraft(null)}>Cancel</button>
+        </div>
       )}
       <textarea ref={ref} className="cx-composer-input" aria-label="Message" rows={2} value={draft} disabled={props.disabled}
         placeholder={props.disabled ? props.disabledReason : props.placeholder ?? (props.running ? 'Send a follow-up' : 'Ask Codic to do anything')}
@@ -141,6 +159,7 @@ export function Composer(props: ComposerProps) {
             {menu === 'attach' && (
               <ul className="cx-popover" role="menu" aria-label="Attach">
                 <li role="menuitem" aria-disabled={!props.cwd} onClick={() => { setMenu(null); if (props.cwd) setPickFile(true) }}>Add file from project...</li>
+                <li role="menuitem" onClick={() => { setMenu(null); setImageDraft('') }}>Add image...</li>
                 <li role="menuitem" onClick={() => { setMenu(null); window.location.hash = '#/skills' }}>Skills</li>
               </ul>
             )}

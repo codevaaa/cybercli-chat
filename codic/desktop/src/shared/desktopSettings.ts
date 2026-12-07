@@ -104,8 +104,11 @@ export const DESKTOP_SETTINGS: readonly SettingDef[] = [
   def('project-icons', 'global-state', 'hidden', {} as Record<string, string>, strRecord, 'Icon chosen for each project, keyed by project path'),
   def('project-actions', 'global-state', 'hidden', {} as Record<string, string>, strRecord, 'Per-project actions as JSON, keyed by project path'),
   def('project-names', 'global-state', 'hidden', {} as Record<string, string>, strRecord, 'Display name chosen for each project, keyed by project path'),
+  // Seamed local signed-webhook trigger config as JSON ({url, secretEnv}), keyed by project path.
+  def('scheduled-task-webhooks', 'global-state', 'hidden', {} as Record<string, string>, strRecord, 'Per-project signed-webhook trigger config as JSON, keyed by project path'),
   def('pinned-project-paths', 'global-state', 'hidden', [] as string[], strArray, 'Projects pinned to the top of the Projects list'),
   def('archived-project-paths', 'global-state', 'hidden', [] as string[], strArray, 'Projects hidden from the Projects list'),
+  def('thread-goals', 'global-state', 'hidden', {} as Record<string, string>, strRecord, 'Per-chat goal and credit budget as JSON, keyed by chat id (budget enforcement is seamed)'),
   def('thread-linked-pull-requests', 'global-state', 'hidden', {} as Record<string, string>, strRecord, 'Pull request URL linked to each chat, keyed by chat id'),
   def('unread-thread-ids', 'global-state', 'hidden', [] as string[], strArray, 'Chats marked unread'),
   def('sidebar-collapsed', 'persisted-atom', 'hidden', false, bool, 'Sidebar collapsed'),

@@ -47,6 +47,9 @@ export function buildTopMenu(input: TopMenuInput): TopMenuEntry[] {
     out.push({ kind: 'label', id: 'label:git', label: 'Git' })
     if (git.isRepository) {
       out.push({ kind: 'note', id: 'git:branch', label: git.branch ? `Branch: ${git.branch}` : 'Detached HEAD' })
+      out.push({ kind: 'command', id: 'commit', label: 'Commit changes\u2026' })
+      out.push({ kind: 'command', id: 'branch', label: 'Branches\u2026' })
+      out.push({ kind: 'command', id: 'push', label: 'Push' })
       out.push({ kind: 'command', id: 'publish', label: 'Publish repository' })
       out.push({ kind: 'note', id: 'git:changes', label: gitChangesLabel(git) })
     } else {

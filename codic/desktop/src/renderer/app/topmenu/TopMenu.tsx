@@ -10,9 +10,11 @@ export interface TopMenuProps {
   onEditAction(a: ProjectAction): void
   onIconDialog(): void
   onSchedule(): void
+  onCommit(): void
+  onBranch(): void
   notify(msg: string, kind?: 'info' | 'error'): void
 }
-export function TopMenu({ cwd, onNewThread, onAddAction, onEditAction, onIconDialog, onSchedule, notify }: TopMenuProps) {
+export function TopMenu({ cwd, onNewThread, onAddAction, onEditAction, onIconDialog, onSchedule, onCommit, onBranch, notify }: TopMenuProps) {
   const settings = useDesktopSettings()
   const [open, setOpen] = useState(false)
   const [editors, setEditors] = useState<CodicEditorInfo[]>([])
@@ -44,7 +46,10 @@ export function TopMenu({ cwd, onNewThread, onAddAction, onEditAction, onIconDia
     else if (id === 'addScript') onAddAction()
     else if (id === 'schedule') onSchedule()
     else if (id === 'icon') onIconDialog()
+    else if (id === 'commit') onCommit()
+    else if (id === 'branch') onBranch()
     else if (id === 'initGit' && cwd) void done(window.codic.project.initGit(cwd), 'Git repository initialized.')
+    else if (id === 'push' && cwd) void done(window.codic.git.push({ workspacePath: cwd }), 'Pushed to the upstream branch.')
     else if (id === 'publish' && cwd) void done(window.codic.git.push({ workspacePath: cwd }), 'Repository published.')
   }
   useEffect(() => {

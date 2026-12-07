@@ -142,7 +142,8 @@ export interface ScheduledTask {
   prompt: string
   model: string
   reasoningEffort: 'low' | 'medium' | 'high'
-  recurrence: 'once' | 'daily' | 'weekly'
+  recurrence: 'once' | 'daily' | 'weekly' | 'interval'
+  intervalMinutes: number | null
   nextRunAt: string
   enabled: boolean
   lastRunAt: string | null
@@ -176,6 +177,7 @@ export interface CodicUsageReport {
 }
 export type { ProviderStatusSummary } from './providerStatus.js'
 export interface GitStatusInfo { isRepository: boolean; branch: string | null; upstream: string | null; ahead: number; behind: number; changed: number; remoteUrl: string | null }
+export interface GitChangeInfo { path: string; status: string; staged: boolean }
 export interface GitWorktreeInfo { path: string; branch: string | null; head: string | null; isMain: boolean }
 export interface GithubConnectionInfo { connected: boolean; login: string | null }
 export interface GithubPullSummary { number: number; title: string; state: 'open' | 'closed' | 'merged'; draft: boolean; author: string; updatedAt: string; url: string; headRef: string; baseRef: string }
@@ -213,6 +215,8 @@ export interface CodicBridge {
   workspace: {
     choose(): Promise<WorkspaceInfo | null>
     chooseNewProject(): Promise<WorkspaceInfo | null>
+    /** "Start without a project": resolves a scratch working directory and registers it as a project. */
+    startScratch(): Promise<WorkspaceInfo>
     chooseContextFiles(): Promise<ContextAttachmentSelection>
     chooseContextFolder(): Promise<ContextAttachmentSelection>
     removeContextAttachment(attachmentId: string): Promise<void>
@@ -234,7 +238,7 @@ export interface CodicBridge {
   }
   schedules: {
     list(workspacePath: string): Promise<ScheduledTask[]>
-    create(request: { workspacePath: string; sourceThreadId: string | null; title: string; prompt: string; model: string; reasoningEffort: 'low' | 'medium' | 'high'; recurrence: 'once' | 'daily' | 'weekly'; nextRunAt: string }): Promise<ScheduledTask>
+    create(request: { workspacePath: string; sourceThreadId: string | null; title: string; prompt: string; model: string; reasoningEffort: 'low' | 'medium' | 'high'; recurrence: 'once' | 'daily' | 'weekly' | 'interval'; intervalMinutes?: number | null; nextRunAt: string }): Promise<ScheduledTask>
     setEnabled(request: { workspacePath: string; scheduleId: string; enabled: boolean }): Promise<ScheduledTask>
     delete(request: { workspacePath: string; scheduleId: string }): Promise<void>
   }
@@ -337,10 +341,11 @@ export interface CodicBridge {
   }
   git: {
     status(workspacePath: string): Promise<GitStatusInfo>
+    changes(workspacePath: string): Promise<GitChangeInfo[]>
     branches(workspacePath: string): Promise<string[]>
     createBranch(request: { workspacePath: string; name: string }): Promise<void>
     checkout(request: { workspacePath: string; name: string }): Promise<void>
-    commit(request: { workspacePath: string; message: string }): Promise<{ committed: boolean; output: string }>
+    commit(request: { workspacePath: string; message: string; paths: string[] }): Promise<{ committed: boolean; output: string }>
     push(request: { workspacePath: string; forceWithLease?: boolean }): Promise<string>
     listWorktrees(workspacePath: string): Promise<GitWorktreeInfo[]>
     createWorktree(request: { workspacePath: string; branch: string; baseRef?: string }): Promise<GitWorktreeInfo>

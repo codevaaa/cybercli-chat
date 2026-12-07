@@ -372,3 +372,17 @@ html[data-cx-diff-markers='symbols'] .cx-diff-add, html[data-cx-diff-markers='sy
 .cx-popover li.disabled { opacity: 0.5; }
 .cx-project-more { opacity: 0.7; }
 .cx-project-menu.cx-popover { bottom: auto; top: 100%; right: 0; left: auto; }
+
+/* FEAT-012: commit dialog, start-without-project, image attachments, goal/budget */
+.cx-home-scratch { align-self: center; }
+.cx-check { display: flex; align-items: center; gap: 8px; cursor: var(--cx-cursor-interactive, pointer); }
+.cx-stage-list { list-style: none; margin: 8px 0; padding: 0; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.cx-stage-list li { padding: 3px 4px; border-radius: 6px; }
+.cx-stage-list li:hover { background: var(--cx-hover); }
+.cx-stage-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-image-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.cx-image-chips .cx-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 320px; }
+.cx-image-input { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cx-image-input .cx-input { flex: 1; min-width: 0; }
+.cx-goal-form { gap: 8px; margin: 0 var(--cx-space-6) var(--cx-space-5); }
+.cx-goal-banner { display: flex; align-items: center; gap: 8px; margin: 0 var(--cx-space-6) var(--cx-space-5); }

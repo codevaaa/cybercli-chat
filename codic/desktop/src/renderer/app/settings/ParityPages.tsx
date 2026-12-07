@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ScheduledTask } from '../../../shared/contracts'
+import { describeRecurrence, isLocalWebhookUrl, isSecretEnvName } from '../../../shared/scheduleTriggers'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { useProviderStatus } from '../status/ProviderStatusBanner'
 import { McpPage, ProjectSelect, Row, Section, SkillsPage, Unavailable, useProjects } from './SpecialPages'
@@ -116,6 +117,30 @@ export function PluginsPage() {
   )
 }
 
+function WebhookTrigger({ project }: { project: string }) {
+  const values = useDesktopSettings()
+  const all = asStringRecord(values['scheduled-task-webhooks'])
+  const saved = (() => { try { return project && all[project] ? JSON.parse(all[project]) as { url?: string; secretEnv?: string } : null } catch { return null } })()
+  const [url, setUrl] = useState('')
+  const [secretEnv, setSecretEnv] = useState('')
+  const [msg, setMsg] = useState('')
+  useEffect(() => { setUrl(saved?.url ?? ''); setSecretEnv(saved?.secretEnv ?? ''); setMsg('') }, [project]) // eslint-disable-line react-hooks/exhaustive-deps
+  const save = () => {
+    if (!isLocalWebhookUrl(url)) { setMsg('Enter a local http(s) URL (localhost or 127.0.0.1).'); return }
+    if (!isSecretEnvName(secretEnv)) { setMsg('Enter the NAME of the environment variable holding the secret, e.g. CODIC_WEBHOOK_SECRET.'); return }
+    set({ 'scheduled-task-webhooks': { ...all, [project]: JSON.stringify({ url, secretEnv }) } }); setMsg('Saved.')
+  }
+  const clear = () => { const next = { ...all }; delete next[project]; set({ 'scheduled-task-webhooks': next }); setUrl(''); setSecretEnv(''); setMsg('Cleared.') }
+  return (
+    <Section title="Signed webhook trigger" hint="When a scheduled task runs, Codic signs a payload (HMAC-SHA256) for a local endpoint. Delivery is simulated in this build (seamed).">
+      <Row label="Endpoint" desc="Local only."><input className="cx-input" aria-label="Webhook URL" placeholder="http://localhost:8787/codic" value={url} disabled={!project} onChange={(e) => setUrl(e.target.value)} /></Row>
+      <Row label="Secret env var" desc="The variable name that holds the signing secret."><input className="cx-input" aria-label="Secret env var" placeholder="CODIC_WEBHOOK_SECRET" value={secretEnv} disabled={!project} onChange={(e) => setSecretEnv(e.target.value)} /></Row>
+      <Row label=""><button type="button" className="cx-button primary" disabled={!project} onClick={save}>Save webhook</button><button type="button" className="cx-button" disabled={!project || !saved} onClick={clear}>Clear</button></Row>
+      {msg && <p role="status" className="cx-muted">{msg}</p>}
+    </Section>
+  )
+}
+
 export function ScheduledTasksPage() {
   const ctl = useProjects()
   const [tasks, setTasks] = useState<ScheduledTask[]>([])
@@ -126,18 +151,21 @@ export function ScheduledTasksPage() {
   }
   useEffect(reload, [ctl.selected]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Section title="Scheduled tasks" hint="Run a saved prompt on a schedule for a project.">
-      <ProjectSelect ctl={ctl} />
-      <Row label="Create" desc="Full scheduling options live on the Automations screen."><button type="button" className="cx-button" disabled={!ctl.selected} onClick={() => { window.location.hash = '#/automations' }}>New automation</button></Row>
-      {error && <Unavailable error={error} />}
-      {!error && !tasks.length && <p className="cx-empty">No scheduled tasks for this project.</p>}
-      {tasks.map((t) => (
-        <Row key={t.id} label={t.title} desc={`${t.recurrence} \u00b7 next ${new Date(t.nextRunAt).toLocaleString()}${t.lastRunAt ? ` \u00b7 last ${new Date(t.lastRunAt).toLocaleString()}` : ''}`}>
-          <Switch checked={t.enabled} label={`Enable ${t.title}`} onToggle={() => void window.codic.schedules.setEnabled({ workspacePath: ctl.selected, scheduleId: t.id, enabled: !t.enabled }).then(reload)} />
-          <button type="button" className="cx-link danger" onClick={() => { if (window.confirm('Delete this scheduled task?')) void window.codic.schedules.delete({ workspacePath: ctl.selected, scheduleId: t.id }).then(reload) }}>Delete</button>
-        </Row>
-      ))}
-    </Section>
+    <>
+      <Section title="Scheduled tasks" hint="Run a saved prompt on a schedule for a project. Repeat once, daily, weekly, or on a minute interval.">
+        <ProjectSelect ctl={ctl} />
+        <Row label="Create" desc="Full scheduling options live on the Automations screen."><button type="button" className="cx-button" disabled={!ctl.selected} onClick={() => { window.location.hash = '#/automations' }}>New automation</button></Row>
+        {error && <Unavailable error={error} />}
+        {!error && !tasks.length && <p className="cx-empty">No scheduled tasks for this project.</p>}
+        {tasks.map((t) => (
+          <Row key={t.id} label={t.title} desc={`${describeRecurrence(t.recurrence, t.intervalMinutes)} \u00b7 next ${new Date(t.nextRunAt).toLocaleString()}${t.lastRunAt ? ` \u00b7 last ${new Date(t.lastRunAt).toLocaleString()}` : ''}`}>
+            <Switch checked={t.enabled} label={`Enable ${t.title}`} onToggle={() => void window.codic.schedules.setEnabled({ workspacePath: ctl.selected, scheduleId: t.id, enabled: !t.enabled }).then(reload)} />
+            <button type="button" className="cx-link danger" onClick={() => { if (window.confirm('Delete this scheduled task?')) void window.codic.schedules.delete({ workspacePath: ctl.selected, scheduleId: t.id }).then(reload) }}>Delete</button>
+          </Row>
+        ))}
+      </Section>
+      <WebhookTrigger project={ctl.selected} />
+    </>
   )
 }
 

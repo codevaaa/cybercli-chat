@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createWorktree, gitBranches, gitCommit, gitCreateBranch, gitStatus, isSafeBranchName, listWorktrees, parseGitHubRemote, redactRemote, removeWorktree } from './gitOps.js'
+import { createWorktree, gitBranches, gitChanges, gitCommit, gitCreateBranch, gitStatus, isSafeBranchName, listWorktrees, parseGitHubRemote, redactRemote, removeWorktree } from './gitOps.js'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -47,15 +47,32 @@ describe('git operations', () => {
     expect((await gitStatus(plain)).isRepository).toBe(false)
   })
 
-  it('creates branches, commits and rejects unsafe input', async () => {
+  it('creates branches, commits a reviewed list and rejects unsafe input', async () => {
     const repo = makeRepo()
     await gitCreateBranch(repo, 'feature/x')
     expect(await gitBranches(repo)).toContain('feature/x')
     await expect(gitCreateBranch(repo, '--bad')).rejects.toThrow()
-    expect(await gitCommit(repo, 'nothing')).toEqual({ committed: false, output: 'Nothing to commit.' })
+    expect(await gitCommit(repo, 'nothing', [])).toMatchObject({ committed: false })
     writeFileSync(path.join(repo, 'c.txt'), 'three\n')
-    expect((await gitCommit(repo, 'add c')).committed).toBe(true)
-    await expect(gitCommit(repo, '   ')).rejects.toThrow()
+    expect((await gitCommit(repo, 'add c', ['c.txt'])).committed).toBe(true)
+    await expect(gitCommit(repo, '   ', ['c.txt'])).rejects.toThrow()
+  })
+
+  it('lists working-tree changes and stages only the reviewed paths', async () => {
+    const repo = makeRepo()
+    expect(await gitChanges(repo)).toEqual([])
+    writeFileSync(path.join(repo, 'keep.txt'), 'keep\n')
+    writeFileSync(path.join(repo, 'skip.txt'), 'skip\n')
+    const changes = await gitChanges(repo)
+    expect(changes.map((c) => c.path).sort()).toEqual(['keep.txt', 'skip.txt'])
+    expect(changes.every((c) => c.staged === false)).toBe(true)
+    // Committing only keep.txt must leave skip.txt untracked afterwards (no blind add -A).
+    expect((await gitCommit(repo, 'add keep only', ['keep.txt'])).committed).toBe(true)
+    expect((await gitChanges(repo)).map((c) => c.path)).toEqual(['skip.txt'])
+    // A plain folder reports no changes.
+    const plain = mkdtempSync(path.join(os.tmpdir(), 'codic-plain-changes-'))
+    dirs.push(plain)
+    expect(await gitChanges(plain)).toEqual([])
   })
 
   it('creates and removes a worktree', async () => {

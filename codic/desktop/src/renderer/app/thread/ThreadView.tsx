@@ -7,7 +7,8 @@ import type { FollowUpMode } from '../composer/composerLogic'
 import { lastCodeBlock } from '../markdown'
 import { threadTitle, type ThreadItem } from '../protocol'
 import { interrupt, readThread, respondToRequest, resumeThread, send, threadActions, wireQueueDrain } from '../session'
-import { useDesktopSettings } from '../settingsClient'
+import { settingsClient, useDesktopSettings } from '../settingsClient'
+import { formatBudget, parseGoal, serializeGoal } from './goalLogic'
 import { threadItems, useThreadState } from '../threadStore'
 import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
 import { ApprovalCard, ItemView, itemsToMarkdown, PlanChecklist, UserInputCard } from './ThreadItems'
@@ -35,6 +36,9 @@ export function ThreadView({ threadId, onSlashNavigate, onOpenPanel }: { threadI
   const [findOpen, setFindOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [goalOpen, setGoalOpen] = useState(false)
+  const [goalDraft, setGoalDraft] = useState('')
+  const [budgetDraft, setBudgetDraft] = useState<number | ''>('')
   const [checkpoints, setCheckpoints] = useState<Array<{ seq: number; label: string; turnId: string }>>([])
   const scrollRef = useRef<HTMLDivElement>(null)
   const thread = state.threads[threadId]
@@ -125,6 +129,15 @@ export function ThreadView({ threadId, onSlashNavigate, onOpenPanel }: { threadI
 
   const usage = state.usage[threadId]
   const title = thread ? threadTitle(thread) : 'Chat'
+  const goals = (settings['thread-goals'] as Record<string, string>) ?? {}
+  const goal = parseGoal(goals[threadId])
+  const openGoal = () => { setGoalDraft(goal?.goal ?? ''); setBudgetDraft(goal?.budgetCredits ?? ''); setGoalOpen(true) }
+  const saveGoal = () => {
+    const next = { ...goals }
+    if (goalDraft.trim()) next[threadId] = serializeGoal(goalDraft, budgetDraft === '' ? null : Number(budgetDraft)); else delete next[threadId]
+    void settingsClient.set({ 'thread-goals': next }).then(() => setGoalOpen(false)).catch((e) => setNotice(e instanceof Error ? e.message : String(e)))
+  }
+  const runAction = (p: Promise<unknown>, ok: string) => p.then(() => setNotice(ok)).catch((e) => setNotice(e instanceof Error ? e.message : String(e)))
 
   return (
     <div className="cx-thread">
@@ -139,8 +152,22 @@ export function ThreadView({ threadId, onSlashNavigate, onOpenPanel }: { threadI
           <button type="button" className="cx-link" onClick={() => onOpenPanel('review')}>Changes</button>
           <button type="button" className="cx-link" onClick={() => onOpenPanel('terminal')}>Terminal</button>
           <button type="button" className="cx-link" onClick={() => onOpenPanel('files')}>Files</button>
+          <button type="button" className="cx-link" disabled={!!activeTurn} title="Summarise the conversation to free context" onClick={() => void runAction(threadActions.compact(threadId), 'Compacting the conversation to free context.')}>Compact</button>
+          <button type="button" className="cx-link" disabled={!!activeTurn} title="Review uncommitted changes" onClick={() => { onOpenPanel('review'); void runAction(threadActions.review(threadId), 'Started a review of the uncommitted changes.') }}>Review</button>
+          <button type="button" className="cx-link" aria-pressed={goalOpen} onClick={() => (goalOpen ? setGoalOpen(false) : openGoal())}>Goal</button>
         </div>
       </header>
+      {goalOpen && (
+        <div className="cx-goal-form cx-form" role="group" aria-label="Goal and budget">
+          <label>Goal<textarea className="cx-input cx-textarea" rows={2} value={goalDraft} onChange={(e) => setGoalDraft(e.target.value)} placeholder="What should this chat accomplish?" /></label>
+          <label>Budget (credits)<input className="cx-input" type="number" min={0} value={budgetDraft} onChange={(e) => setBudgetDraft(e.target.value === '' ? '' : Math.max(0, Math.floor(Number(e.target.value) || 0)))} placeholder="Optional cap" /></label>
+          <p className="cx-muted">Budget tracking is simulated in this build; Codic does not stop a turn at the cap yet.</p>
+          <div className="cx-actions"><button type="button" className="cx-button primary" onClick={saveGoal}>Save goal</button><button type="button" className="cx-button" onClick={() => setGoalOpen(false)}>Cancel</button></div>
+        </div>
+      )}
+      {goal && !goalOpen && (
+        <div className="cx-banner cx-goal-banner">Goal: {goal.goal} &middot; {formatBudget(goal.budgetCredits)} <button type="button" className="cx-link" onClick={openGoal}>Edit</button></div>
+      )}
       {findOpen && (
         <div className="cx-findbar" role="search">
           <input autoFocus className="cx-input" aria-label="Find in chat" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setFindOpen(false); setQuery('') } }} />

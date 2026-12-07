@@ -22,7 +22,8 @@ import { SecretScanner } from '../../../../cybercoder/packages/codic-runtime/src
 import { clampCompanionBounds, getInitialCompanionBounds, type CompanionBounds } from './companionWindow.js'
 import { activityFromRuntimeEvent } from './companionActivity.js'
 import { requireSavedProject as resolveSavedProject } from './project-access.js'
-import { createWorktree, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPush, gitStatus, listWorktrees, parseGitHubRemote, removeWorktree } from './gitOps.js'
+import { createWorktree, gitBranches, gitChanges, gitCheckout, gitCommit, gitCreateBranch, gitPush, gitStatus, listWorktrees, parseGitHubRemote, removeWorktree } from './gitOps.js'
+import { deliverSignedWebhook } from './webhookTrigger.js'
 import { GithubClient, GithubTokenStore, isPlausibleToken } from './githubClient.js'
 import { LocalEngine } from './localEngine.js'
 import { summarizeProviderStatus } from '../shared/providerStatus.js'
@@ -995,6 +996,20 @@ if (!protocolLock) {
       }
       return { path: chosenPath, name }
     })
+    // "Start without a project": a scratch working directory under the Codic data folder, registered like any
+    // other saved project. Seamed so a future build can point scratch work somewhere else.
+    ipcMain.handle('codic:create-scratch-workspace', (event) => {
+      assertSignedInSender(event)
+      const scratchRoot = path.join(app.getPath('userData'), 'scratchpad')
+      mkdirSync(scratchRoot, { recursive: true })
+      const chosenPath = realpathSync(path.resolve(scratchRoot))
+      const name = 'Scratchpad'
+      if (localStore) {
+        const existing = localStore.findProjectByPath(chosenPath)
+        localStore.addProject({ id: existing?.id || randomUUID(), path: chosenPath, name })
+      }
+      return { path: chosenPath, name }
+    })
     ipcMain.handle('codic:choose-context-files', async (event) => {
       assertSignedInSender(event)
       const result = await dialog.showOpenDialog({
@@ -1128,8 +1143,12 @@ if (!protocolLock) {
           typeof value.model !== 'string' || typeof value.nextRunAt !== 'string' ||
           (value.sourceThreadId !== null && (typeof value.sourceThreadId !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.sourceThreadId))) ||
           (value.reasoningEffort !== 'low' && value.reasoningEffort !== 'medium' && value.reasoningEffort !== 'high') ||
-          (value.recurrence !== 'once' && value.recurrence !== 'daily' && value.recurrence !== 'weekly')) {
+          (value.recurrence !== 'once' && value.recurrence !== 'daily' && value.recurrence !== 'weekly' && value.recurrence !== 'interval')) {
         throw new Error('Enter a valid scheduled task.')
+      }
+      const intervalMinutes = value.recurrence === 'interval' ? Number(value.intervalMinutes) : null
+      if (value.recurrence === 'interval' && (!Number.isInteger(intervalMinutes) || (intervalMinutes as number) < 1 || (intervalMinutes as number) > 10_080)) {
+        throw new Error('Choose an interval between 1 and 10080 minutes.')
       }
       const project = requireSavedProject(value.workspacePath)
       const existing = localStore.listScheduledTasks(project.id)
@@ -1151,6 +1170,7 @@ if (!protocolLock) {
         model: value.model,
         reasoningEffort: value.reasoningEffort,
         recurrence: value.recurrence,
+        intervalMinutes,
         nextRunAt: nextRun.toISOString(),
       })
     })
@@ -1474,10 +1494,15 @@ if (!protocolLock) {
       return request as Record<string, unknown>
     }
     ipcMain.handle('codic:git-status', (event, workspacePath: unknown) => gitStatus(gitProject(event, workspacePath)))
+    ipcMain.handle('codic:git-changes', (event, workspacePath: unknown) => gitChanges(gitProject(event, workspacePath)))
     ipcMain.handle('codic:git-branches', (event, workspacePath: unknown) => gitBranches(gitProject(event, workspacePath)))
     ipcMain.handle('codic:git-create-branch', (event, request: unknown) => { const r = gitRequest(request); return gitCreateBranch(gitProject(event, r.workspacePath), String(r.name)) })
     ipcMain.handle('codic:git-checkout', (event, request: unknown) => { const r = gitRequest(request); return gitCheckout(gitProject(event, r.workspacePath), String(r.name)) })
-    ipcMain.handle('codic:git-commit', (event, request: unknown) => { const r = gitRequest(request); return gitCommit(gitProject(event, r.workspacePath), String(r.message ?? '')) })
+    ipcMain.handle('codic:git-commit', (event, request: unknown) => {
+      const r = gitRequest(request)
+      const paths = Array.isArray(r.paths) ? r.paths.filter((p): p is string => typeof p === 'string') : []
+      return gitCommit(gitProject(event, r.workspacePath), String(r.message ?? ''), paths)
+    })
     ipcMain.handle('codic:git-push', (event, request: unknown) => {
       const r = gitRequest(request)
       return gitPush(gitProject(event, r.workspacePath), { forceWithLease: r.forceWithLease === true })
@@ -1788,6 +1813,15 @@ if (!protocolLock) {
               messages: [{ role: 'user', content: claimed.prompt }],
               taskId,
             }, reservationId)
+            // Seamed local signed-webhook trigger: sign and record on fire (no network delivery in this build).
+            try {
+              const hooks = desktopIntegration?.settings.get<Record<string, string>>('scheduled-task-webhooks') ?? {}
+              const raw = hooks[projectPath] ?? hooks[due.workspacePath]
+              if (raw) {
+                const cfg = JSON.parse(raw) as { url?: string; secretEnv?: string }
+                if (cfg?.url && cfg?.secretEnv) deliverSignedWebhook({ url: cfg.url, secretEnv: cfg.secretEnv }, { taskId, scheduleId: claimed.id, title: claimed.title, firedAt: new Date().toISOString() })
+              }
+            } catch { /* A malformed webhook config never blocks the scheduled run. */ }
           } catch (error) {
             if (!claimed) continue
             const message = error instanceof Error ? String(redactHistoryValue(error.message)) : 'The scheduled task could not be started.'

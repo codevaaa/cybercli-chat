@@ -11,3 +11,5 @@ export type DialogRequest =
   | { type: 'action'; cwd: string; editing?: ProjectAction | null }
   | { type: 'icon'; cwd: string }
   | { type: 'schedule'; cwd: string }
+  | { type: 'gitCommit'; cwd: string }
+  | { type: 'gitBranch'; cwd: string }

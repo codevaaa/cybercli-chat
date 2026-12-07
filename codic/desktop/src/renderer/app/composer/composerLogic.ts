@@ -62,3 +62,11 @@ export function mentionAtCaret(draft: string, caret: number): { query: string; s
 
 /** Rough token estimate: 4 characters per token. */
 export const estimateTokens = (text: string): number => Math.ceil(text.length / 4)
+
+/** Build an image attachment input from a URL or a local file path; null when the value is unusable. */
+export function buildImageInput(value: string): { type: 'image'; url: string } | { type: 'localImage'; path: string } | null {
+  const v = value.trim()
+  if (!v || v.length > 4096) return null
+  if (/^https?:\/\//i.test(v)) return { type: 'image', url: v }
+  return { type: 'localImage', path: v }
+}

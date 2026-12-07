@@ -24,8 +24,11 @@ describe('topMenuModel', () => {
     expect(ids).toEqual([
       'newThread', 'label:environment', 'env:this-machine', 'label:open-in-editor', 'editor:vscode',
       'label:scripts', 'script:s1', 'addScript', 'schedule', 'icon',
-      'label:git', 'git:branch', 'publish', 'git:changes',
+      'label:git', 'git:branch', 'commit', 'branch', 'push', 'publish', 'git:changes',
     ])
+    expect(entries.find((e) => e.id === 'commit')?.label).toBe('Commit changes\u2026')
+    expect(entries.find((e) => e.id === 'branch')?.label).toBe('Branches\u2026')
+    expect(entries.find((e) => e.id === 'push')?.label).toBe('Push')
     expect(entries.find((e) => e.id === 'publish')?.label).toBe('Publish repository')
     expect(entries.find((e) => e.id === 'git:branch')?.label).toBe('Branch: work')
     expect(entries.find((e) => e.id === 'git:changes')?.label).toBe('2 changes \u00b7 +1 / -0')
@@ -37,5 +40,6 @@ describe('topMenuModel', () => {
     const ids = buildTopMenu({ cwd: '/repo', editors: [], scripts: [], git: repo({ isRepository: false, branch: null, upstream: null, remoteUrl: null }) }).map((e) => e.id)
     expect(ids).toContain('initGit')
     expect(ids).not.toContain('publish')
+    expect(ids).not.toContain('commit')
   })
 })
