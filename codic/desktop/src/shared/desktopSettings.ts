@@ -59,6 +59,8 @@ export const DESKTOP_SETTINGS: readonly SettingDef[] = [
   def('appearanceForeground', 'configuration', 'read-write', null as string | null, color, 'Foreground colour'),
   def('appearanceContrast', 'configuration', 'read-write', 50, intRange(0, 100), 'Contrast level'),
   def('appearanceTranslucentSidebar', 'configuration', 'read-write', false, bool, 'Translucent sidebar'),
+  def('appearanceThemeId', 'configuration', 'read-write', '', str, 'Id of the selected appearance theme preset (empty = system colours)'),
+  def('appearanceCustomThemes', 'configuration', 'read-write', {} as Record<string, string>, strRecord, 'User-created appearance themes, keyed by id (value is JSON)'),
   def('appearanceLightCodeThemeId', 'configuration', 'read-write', 'codic-light', oneOf(...CODE_THEMES), 'Code theme in light mode'),
   def('appearanceDarkCodeThemeId', 'configuration', 'read-write', 'codic-dark', oneOf(...CODE_THEMES), 'Code theme in dark mode'),
   def('appearanceDiffMarkerStyle', 'configuration', 'read-write', 'color', oneOf('color', 'symbols'), 'Diff marker style'),
@@ -125,6 +127,9 @@ export const DESKTOP_SETTINGS: readonly SettingDef[] = [
   def('close-to-tray', 'configuration', 'read-write', false, bool, 'Keep Codic running in the tray when the window is closed'),
   // Companion
   def('pet-visibility', 'persisted-atom', 'read-write', 'always-visible', oneOf('always-visible', 'on-demand'), 'Whether the companion stays visible'),
+  // Snapshots (SnapShots settings page)
+  def('snapshotFormat', 'persisted-atom', 'read-write', 'png', oneOf('png', 'jpeg', 'markdown'), 'Format used when saving a workspace snapshot'),
+  def('snapshotAutoCapture', 'persisted-atom', 'read-write', false, bool, 'Capture a snapshot automatically when a turn finishes'),
   // Hooks, environments and personalisation live in config.toml and project files, not here.
 ]
 

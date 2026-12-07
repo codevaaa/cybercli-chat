@@ -11,12 +11,15 @@ import {
   AboutPage, AccountPage, ArchivedChatsPage, ConfigurationPage, DebugPage, EnvironmentsPage, HooksPage, McpPage,
   PersonalizationPage, ProvidersPage, SkillsPage, StoragePage, UsagePage, WorktreesPage,
 } from './SpecialPages'
+import { AppearancePage } from './AppearancePage'
+import { ConnectionsPage, IntegrationsPage, PluginsPage, ProjectPage, ScheduledTasksPage, SnapshotsPage } from './ParityPages'
 
-const SPECIAL: Record<string, ComponentType> = {
-  configuration: ConfigurationPage, personalization: PersonalizationPage, 'keyboard-shortcuts': KeyboardShortcutsPage,
+export const SPECIAL: Record<string, ComponentType> = {
+  appearance: AppearancePage, configuration: ConfigurationPage, personalization: PersonalizationPage, 'keyboard-shortcuts': KeyboardShortcutsPage,
   mcp: McpPage, skills: SkillsPage, hooks: HooksPage, providers: ProvidersPage, worktrees: WorktreesPage,
   environments: EnvironmentsPage, 'archived-chats': ArchivedChatsPage, storage: StoragePage, account: AccountPage,
   usage: UsagePage, debug: DebugPage, about: AboutPage,
+  project: ProjectPage, snapshots: SnapshotsPage, integrations: IntegrationsPage, plugins: PluginsPage, 'scheduled-tasks': ScheduledTasksPage, connections: ConnectionsPage,
 }
 
 function useWindowWidth(): number {

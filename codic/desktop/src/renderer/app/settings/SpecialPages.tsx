@@ -4,16 +4,17 @@ import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { FieldRow } from './FieldControls'
 import { WORKTREE_FIELDS, visibleFields } from './pages'
 import { BrandMark } from '../BrandMark'
+import { useProviderStatus } from '../status/ProviderStatusBanner'
 import type { CodicAccountSummary, CodicUsageReport, GitWorktreeInfo, WorkspaceInfo } from '../../../shared/contracts'
 
 type Rec = Record<string, any>
 const asArray = (v: unknown): Rec[] => (Array.isArray(v) ? (v as Rec[]) : [])
 
-function Unavailable({ error }: { error: string }) {
+export function Unavailable({ error }: { error: string }) {
   return <p className="cx-notice" role="status">{error}</p>
 }
 
-function Section({ title, children, hint }: { title?: string; children: ReactNode; hint?: string }) {
+export function Section({ title, children, hint }: { title?: string; children: ReactNode; hint?: string }) {
   return (
     <section className="cx-section">
       {title && <h3 className="cx-section-title">{title}</h3>}
@@ -23,7 +24,7 @@ function Section({ title, children, hint }: { title?: string; children: ReactNod
   )
 }
 
-function Row({ label, desc, children }: { label: string; desc?: string; children: ReactNode }) {
+export function Row({ label, desc, children }: { label: string; desc?: string; children: ReactNode }) {
   return (
     <div className="cx-row">
       <div className="cx-row-text"><span className="cx-row-label">{label}</span>{desc && <span className="cx-row-desc">{desc}</span>}</div>
@@ -218,14 +219,29 @@ export function HooksPage() {
   )
 }
 
+function ProviderModels({ id }: { id: string }) {
+  const q = useAppServerQuery<{ data?: Rec[]; models?: Rec[] }>('model/list', { modelProvider: id })
+  if (q.loading) return <p className="cx-muted">Loading models...</p>
+  if (q.error) return <p className="cx-muted">Models unavailable ({q.error}).</p>
+  const models = asArray(q.data?.data ?? q.data?.models)
+  if (!models.length) return <p className="cx-empty">No models reported.</p>
+  return <div className="cx-chip-row">{models.slice(0, 40).map((m, i) => <span key={String(m.id ?? m.slug ?? m.name ?? i)} className="cx-badge">{String(m.id ?? m.slug ?? m.name ?? 'model')}</span>)}</div>
+}
+
 export function ProvidersPage() {
   const cfg = useAppServerQuery<{ config: Rec }>('config/read', {})
+  const status = useProviderStatus()
   const [draft, setDraft] = useState<{ id: string; name: string; base_url: string; env_key: string; wire_api: string } | null>(null)
+  const [detail, setDetail] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
   if (cfg.loading) return <p className="cx-muted">Loading providers...</p>
   if (cfg.error) return <Unavailable error={cfg.error} />
   const providers = (getPath(cfg.data?.config, 'model_providers') ?? {}) as Record<string, Rec>
   const active = String(getPath(cfg.data?.config, 'model_provider') ?? 'codeva')
+  const subagents = (getPath(cfg.data?.config, 'subagents') ?? getPath(cfg.data?.config, 'agents')) as Record<string, Rec> | undefined
+  const subagentEntries = subagents && typeof subagents === 'object' && !Array.isArray(subagents) ? Object.entries(subagents) : []
+  const detailName = detail === 'codeva' ? 'Codeva' : String(providers[detail ?? '']?.name ?? detail ?? '')
+  const openDetail = (id: string) => setDetail((d) => (d === id ? null : id))
 
   const test = async (id: string) => {
     setMsg(`Testing ${id}...`)
@@ -244,15 +260,37 @@ export function ProvidersPage() {
     <>
       <Section title="Providers">
         <Row label="Codeva" desc="Built-in provider. Uses your Codeva account."><span className="cx-badge">{active === 'codeva' ? 'default' : 'available'}</span>
+          <button type="button" className="cx-link" aria-expanded={detail === 'codeva'} onClick={() => openDetail('codeva')}>Details</button>
           {active !== 'codeva' && <button type="button" className="cx-link" onClick={() => void writeConfigValue('model_provider', 'codeva').then(cfg.reload)}>Make default</button>}</Row>
         {Object.entries(providers).map(([id, p]) => (
           <Row key={id} label={String(p.name ?? id)} desc={String(p.base_url ?? '')}>
             {active === id ? <span className="cx-badge">default</span> : <button type="button" className="cx-link" onClick={() => void writeConfigValue('model_provider', id).then(cfg.reload)}>Make default</button>}
+            <button type="button" className="cx-link" aria-expanded={detail === id} onClick={() => openDetail(id)}>Details</button>
             <button type="button" className="cx-link" onClick={() => void test(id)}>Test</button>
             <button type="button" className="cx-link" disabled={active === id} title={active === id ? 'Choose another default first' : undefined}
               onClick={() => void writeConfigValue('model_providers', Object.fromEntries(Object.entries(providers).filter(([k]) => k !== id))).then(cfg.reload)}>Delete</button>
           </Row>
         ))}
+      </Section>
+      {detail && (
+        <Section title={`Provider details: ${detailName}`}>
+          {detail !== 'codeva' && <>
+            <Row label="Base URL"><span className="cx-muted">{String(providers[detail]?.base_url ?? '\u2014')}</span></Row>
+            <Row label="Wire API"><span className="cx-muted">{String(providers[detail]?.wire_api ?? 'chat')}</span></Row>
+            <Row label="API key variable"><span className="cx-muted">{String(providers[detail]?.env_key ?? 'None')}</span></Row>
+          </>}
+          <div className="cx-row stacked"><span className="cx-row-label">Models</span><ProviderModels id={detail} /></div>
+        </Section>
+      )}
+      <Section title="Subagents" hint="Specialised agents the main agent can delegate to. Defined in config.toml.">
+        {!subagentEntries.length && <p className="cx-empty">No subagents configured. Add a [subagents] table in config.toml to define one.</p>}
+        {subagentEntries.map(([name, s]) => <Row key={name} label={name} desc={String(s?.description ?? s?.instructions ?? '')}><span className="cx-badge">{String(s?.model ?? 'inherits')}</span></Row>)}
+      </Section>
+      <Section title="Usage providers" hint="Model service reachability, from the status endpoint.">
+        <Row label="Status"><span className="cx-badge" data-level={status?.level ?? 'unknown'}>{status ? status.level : 'checking'}</span></Row>
+        {status?.affected.map((a) => <Row key={a.name} label={a.name} desc={`Affected: ${a.reason}`}><span className="cx-badge" data-level="down">unavailable</span></Row>)}
+        {status && (status.level === 'degraded' || status.level === 'down') && <Row label=""><span className="cx-muted">{status.message}</span></Row>}
+        <Row label="Usage report" desc="Requests and tokens per model."><button type="button" className="cx-button" onClick={() => { window.location.hash = '#/settings/usage' }}>Open usage</button></Row>
       </Section>
       {draft ? (
         <Section title="Add provider">
@@ -266,12 +304,16 @@ export function ProvidersPage() {
           </div>
         </Section>
       ) : <div className="cx-actions"><button type="button" className="cx-button" onClick={() => setDraft({ id: '', name: '', base_url: '', env_key: '', wire_api: 'chat' })}>Add provider</button></div>}
+      <Section title="Advanced">
+        <Row label="Default provider"><span className="cx-muted">{active}</span></Row>
+        <Row label="config.toml" desc="Edit providers, models and subagents by hand."><button type="button" className="cx-button" onClick={() => void window.codic.shell.open('config-toml')}>Open</button></Row>
+      </Section>
       {msg && <p role="status" className="cx-muted">{msg}</p>}
     </>
   )
 }
 
-function useProjects(): { projects: WorkspaceInfo[]; selected: string; setSelected(p: string): void } {
+export function useProjects(): { projects: WorkspaceInfo[]; selected: string; setSelected(p: string): void } {
   const [projects, setProjects] = useState<WorkspaceInfo[]>([])
   const [selected, setSelected] = useState('')
   useEffect(() => {
@@ -280,7 +322,7 @@ function useProjects(): { projects: WorkspaceInfo[]; selected: string; setSelect
   return { projects, selected, setSelected }
 }
 
-const ProjectSelect = ({ ctl }: { ctl: ReturnType<typeof useProjects> }) => (
+export const ProjectSelect = ({ ctl }: { ctl: ReturnType<typeof useProjects> }) => (
   <Row label="Project">
     <select className="cx-select" aria-label="Project" value={ctl.selected} onChange={(e) => ctl.setSelected(e.target.value)}>
       {ctl.projects.length === 0 && <option value="">No projects yet</option>}

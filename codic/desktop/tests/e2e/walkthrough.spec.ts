@@ -27,6 +27,7 @@ const ROUTES: Array<[string, string]> = [
     'general-settings', 'appearance', 'notifications', 'agent', 'personalization', 'keyboard-shortcuts', 'mcp-settings',
     'skills-settings', 'hooks-settings', 'gateways', 'git-settings', 'worktrees', 'environments', 'archived-chats',
     'storage', 'account', 'usage', 'debug', 'about',
+    'project', 'snapshots', 'integrations', 'plugins-settings', 'scheduled-tasks', 'connections',
   ].map((slug): [string, string] => [`settings-${slug}`, `#/settings/${slug}`]),
 ]
 

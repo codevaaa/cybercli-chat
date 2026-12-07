@@ -24,19 +24,21 @@ export interface FieldSection { title?: string; fields: SettingField[] }
 export type SpecialPageId =
   | 'configuration' | 'personalization' | 'keyboard-shortcuts' | 'mcp' | 'skills' | 'hooks' | 'providers'
   | 'worktrees' | 'environments' | 'archived-chats' | 'storage' | 'account' | 'usage' | 'debug' | 'about'
+  | 'appearance' | 'project' | 'snapshots' | 'integrations' | 'plugins' | 'scheduled-tasks' | 'connections'
 
 export type SettingsPage =
   | { slug: string; label: string; group: string; kind: 'fields'; sections: FieldSection[]; resettable?: boolean }
-  | { slug: string; label: string; group: string; kind: 'special'; id: SpecialPageId }
+  | { slug: string; label: string; group: string; kind: 'special'; id: SpecialPageId; search?: string[] }
 
 const opts = (...pairs: Array<[string, string]>) => pairs.map(([value, label]) => ({ value, label }))
 const toggle: FieldControl = { type: 'toggle' }
 
-export const SETTINGS_GROUPS = ['App', 'Integrations', 'Coding', 'Data & Privacy', 'Account'] as const
+// Group render order. Debug/About live in the trailing System group so they never precede Integrations.
+export const SETTINGS_GROUPS = ['App', 'Coding', 'Integrations', 'Data & Privacy', 'Account', 'System'] as const
 
 export const SETTINGS_PAGES: readonly SettingsPage[] = [
   {
-    slug: 'general-settings', label: 'General', group: 'App', kind: 'fields', sections: [
+    slug: 'general-settings', label: 'General', group: 'App', kind: 'fields', resettable: true, sections: [
       { title: 'Application', fields: [
         { key: 'localeOverride', label: 'App language', description: 'Auto detect follows your system.', control: { type: 'select', options: opts(['', 'Auto detect'], ['en', 'English']) } },
         { key: 'launchAtLogin', label: 'Launch at login', description: 'Open Codic when you sign in to this computer.', control: toggle },
@@ -71,36 +73,8 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
       ] },
     ],
   },
-  {
-    slug: 'appearance', label: 'Appearance', group: 'App', kind: 'fields', resettable: true, sections: [
-      { title: 'Theme', fields: [
-        { key: 'appearanceTheme', label: 'Color mode', control: { type: 'select', options: opts(['system', 'System'], ['light', 'Light'], ['dark', 'Dark']) } },
-        { key: 'appearanceSeparateModes', label: 'Separate light and dark modes', control: toggle },
-        { key: 'appearanceAccent', label: 'Accent', control: { type: 'color' } },
-        { key: 'appearanceBackground', label: 'Background', control: { type: 'color' } },
-        { key: 'appearanceForeground', label: 'Foreground', control: { type: 'color' } },
-        { key: 'appearanceContrast', label: 'Contrast', control: { type: 'number', min: 0, max: 100 } },
-        { key: 'appearanceTranslucentSidebar', label: 'Translucent sidebar', control: toggle },
-      ] },
-      { title: 'Fonts', fields: [
-        { key: 'uiFontFamily', label: 'UI font', description: 'Leave empty for the system font.', control: { type: 'text', placeholder: 'System default' } },
-        { key: 'sansFontSize', label: 'UI font size', control: { type: 'number', min: 11, max: 20, unit: 'px' } },
-        { key: 'codeFontFamily', label: 'Code font', control: { type: 'text', placeholder: 'Monospace default' } },
-        { key: 'codeFontSize', label: 'Code font size', control: { type: 'number', min: 10, max: 20, unit: 'px' } },
-        { key: 'useFontSmoothing', label: 'Font smoothing', control: toggle },
-      ] },
-      { title: 'Code and diffs', fields: [
-        { key: 'appearanceLightCodeThemeId', label: 'Code theme (light)', control: { type: 'select', options: opts(['codic-light', 'Codic Light'], ['github-light', 'GitHub Light'], ['solarized-light', 'Solarized Light']) } },
-        { key: 'appearanceDarkCodeThemeId', label: 'Code theme (dark)', control: { type: 'select', options: opts(['codic-dark', 'Codic Dark'], ['github-dark', 'GitHub Dark'], ['solarized-dark', 'Solarized Dark']) } },
-        { key: 'appearanceDiffMarkerStyle', label: 'Diff markers', control: { type: 'select', options: opts(['color', 'Color'], ['symbols', '+ / \u2212 symbols']) } },
-        { key: 'review-diff-view', label: 'Diff view', control: { type: 'select', options: opts(['unified', 'Unified'], ['split', 'Split']) } },
-      ] },
-      { title: 'Interaction', fields: [
-        { key: 'reduced-motion-preference', label: 'Reduce motion', control: { type: 'select', options: opts(['system', 'System'], ['on', 'On'], ['off', 'Off']) } },
-        { key: 'usePointerCursors', label: 'Use pointer cursors', control: toggle },
-      ] },
-    ],
-  },
+  { slug: 'appearance', label: 'Appearance', group: 'App', kind: 'special', id: 'appearance', search: ['Color scheme', 'Theme', 'Themes', 'Accent', 'Contrast', 'Typography', 'UI font', 'Font size', 'Code font', 'Font smoothing', 'Motion', 'Diff colors', 'Translucent sidebar'] },
+  { slug: 'keyboard-shortcuts', label: 'Keybindings', group: 'App', kind: 'special', id: 'keyboard-shortcuts', search: ['Shortcut', 'Keybinding', 'Hotkey'] },
   {
     slug: 'notifications', label: 'Notifications', group: 'App', kind: 'fields', sections: [
       { fields: [
@@ -111,15 +85,13 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
       ] },
     ],
   },
-  { slug: 'agent', label: 'Configuration', group: 'App', kind: 'special', id: 'configuration' },
-  { slug: 'personalization', label: 'Personalization', group: 'App', kind: 'special', id: 'personalization' },
-  { slug: 'keyboard-shortcuts', label: 'Keyboard shortcuts', group: 'App', kind: 'special', id: 'keyboard-shortcuts' },
-  { slug: 'mcp-settings', label: 'MCP servers', group: 'Integrations', kind: 'special', id: 'mcp' },
-  { slug: 'skills-settings', label: 'Skills', group: 'Integrations', kind: 'special', id: 'skills' },
-  { slug: 'hooks-settings', label: 'Hooks', group: 'Coding', kind: 'special', id: 'hooks' },
-  { slug: 'gateways', label: 'Model Providers', group: 'Coding', kind: 'special', id: 'providers' },
+  { slug: 'personalization', label: 'Personalization', group: 'App', kind: 'special', id: 'personalization', search: ['Custom instructions', 'AGENTS.md'] },
+  { slug: 'agent', label: 'Configuration', group: 'App', kind: 'special', id: 'configuration', search: ['Approval', 'Sandbox', 'Permissions', 'Web search', 'Reasoning'] },
+
+  { slug: 'project', label: 'Project', group: 'Coding', kind: 'special', id: 'project', search: ['Project name', 'Pin', 'Archive project'] },
+  { slug: 'gateways', label: 'Providers', group: 'Coding', kind: 'special', id: 'providers', search: ['Model provider', 'Subagents', 'API key', 'Base URL', 'Usage'] },
   {
-    slug: 'git-settings', label: 'Git', group: 'Coding', kind: 'fields', sections: [
+    slug: 'git-settings', label: 'Source Control', group: 'Coding', kind: 'fields', sections: [
       { fields: [
         { key: 'git-branch-prefix', label: 'Branch prefix', control: { type: 'text', placeholder: 'codex/' } },
         { key: 'git-always-force-push', label: 'Always force push', description: 'Uses --force-with-lease.', control: toggle },
@@ -134,14 +106,26 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
       ] },
     ],
   },
-  { slug: 'worktrees', label: 'Worktrees', group: 'Coding', kind: 'special', id: 'worktrees' },
-  { slug: 'environments', label: 'Environments', group: 'Coding', kind: 'special', id: 'environments' },
-  { slug: 'archived-chats', label: 'Archived chats', group: 'Data & Privacy', kind: 'special', id: 'archived-chats' },
-  { slug: 'storage', label: 'Device storage', group: 'Data & Privacy', kind: 'special', id: 'storage' },
-  { slug: 'account', label: 'Account', group: 'Account', kind: 'special', id: 'account' },
-  { slug: 'usage', label: 'Usage', group: 'Account', kind: 'special', id: 'usage' },
-  { slug: 'debug', label: 'Debug', group: 'App', kind: 'special', id: 'debug' },
-  { slug: 'about', label: 'About', group: 'App', kind: 'special', id: 'about' },
+  { slug: 'worktrees', label: 'Worktrees', group: 'Coding', kind: 'special', id: 'worktrees', search: ['Worktree', 'Branch folder'] },
+  { slug: 'environments', label: 'Environments', group: 'Coding', kind: 'special', id: 'environments', search: ['Setup script', 'Cleanup script'] },
+  { slug: 'snapshots', label: 'SnapShots', group: 'Coding', kind: 'special', id: 'snapshots', search: ['Snapshot', 'Capture', 'Screenshot'] },
+  { slug: 'scheduled-tasks', label: 'Scheduled Tasks', group: 'Coding', kind: 'special', id: 'scheduled-tasks', search: ['Schedule', 'Automation', 'Recurring'] },
+  { slug: 'hooks-settings', label: 'Hooks', group: 'Coding', kind: 'special', id: 'hooks', search: ['Hook', 'Lifecycle command'] },
+
+  { slug: 'integrations', label: 'Integrations', group: 'Integrations', kind: 'special', id: 'integrations', search: ['Browser', 'Devices', 'In-app browser', 'Open links'] },
+  { slug: 'plugins-settings', label: 'Plugins', group: 'Integrations', kind: 'special', id: 'plugins', search: ['Plugin', 'MCP', 'Skills', 'Extensions'] },
+  { slug: 'mcp-settings', label: 'MCP servers', group: 'Integrations', kind: 'special', id: 'mcp', search: ['MCP', 'Server', 'Tools'] },
+  { slug: 'skills-settings', label: 'Skills', group: 'Integrations', kind: 'special', id: 'skills', search: ['Skill', 'SKILL.md'] },
+  { slug: 'connections', label: 'Connections', group: 'Integrations', kind: 'special', id: 'connections', search: ['Remote', 'SSH', 'Terminal shell', 'Backend'] },
+
+  { slug: 'archived-chats', label: 'Archive', group: 'Data & Privacy', kind: 'special', id: 'archived-chats', search: ['Archived chats', 'Delete chats'] },
+  { slug: 'storage', label: 'Storage', group: 'Data & Privacy', kind: 'special', id: 'storage', search: ['Device storage', 'Data folder', 'Clean up'] },
+
+  { slug: 'account', label: 'Account', group: 'Account', kind: 'special', id: 'account', search: ['Email', 'Plan', 'Sign out'] },
+  { slug: 'usage', label: 'Usage', group: 'Account', kind: 'special', id: 'usage', search: ['Credits', 'Tokens', 'Requests'] },
+
+  { slug: 'debug', label: 'Debug', group: 'System', kind: 'special', id: 'debug', search: ['Diagnostics', 'Logs', 'Trace'] },
+  { slug: 'about', label: 'About', group: 'System', kind: 'special', id: 'about', search: ['Version', 'Updates'] },
 ]
 
 export const SETTINGS_SLUGS: ReadonlySet<string> = new Set(SETTINGS_PAGES.map((p) => p.slug))
@@ -164,7 +148,7 @@ export function pageSettingKeys(): string[] {
   return [...keys, ...WORKTREE_FIELDS.map((f) => f.key)]
 }
 
-/** Search across page labels and field labels. */
+/** Search across page labels, special-page keywords and field labels. */
 export function searchSettings(query: string): Array<{ slug: string; label: string; match: string }> {
   const q = query.trim().toLowerCase()
   if (!q) return []
@@ -174,6 +158,10 @@ export function searchSettings(query: string): Array<{ slug: string; label: stri
     if (page.kind === 'fields') {
       for (const f of page.sections.flatMap((s) => s.fields)) {
         if (f.label.toLowerCase().includes(q) || f.description?.toLowerCase().includes(q)) out.push({ slug: page.slug, label: page.label, match: f.label })
+      }
+    } else if (page.search) {
+      for (const term of page.search) {
+        if (term.toLowerCase().includes(q)) out.push({ slug: page.slug, label: page.label, match: term })
       }
     }
   }
