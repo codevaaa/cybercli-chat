@@ -187,4 +187,54 @@ it('rolls back a claimed occurrence and partial history when scheduled task pers
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+it('reopens cleanly past the one-time schema rebuild without tripping the version guard', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'codic-store-reopen-'))
+  const databasePath = path.join(directory, 'codic.sqlite')
+  try {
+    // Open 1: a fresh database migrates to the on-disk create version.
+    const first = CodicLocalStore.open(databasePath)
+    const projectId = first.addProject({ id: randomUUID(), path: directory, name: 'Reopen project' }).id
+    first.close()
+    // Open 2: runs the one-time scheduled_tasks rebuild and advances the stored schema version.
+    const second = CodicLocalStore.open(databasePath)
+    expect(second.listProjects().map((project) => project.id)).toEqual([projectId])
+    second.close()
+    // Open 3: a database already at the rebuilt version must not be rejected as "a newer app version".
+    const third = CodicLocalStore.open(databasePath)
+    expect(third.listProjects().map((project) => project.id)).toEqual([projectId])
+    third.close()
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it('preserves an interval schedule across the one-time schema rebuild', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'codic-store-interval-rebuild-'))
+  const databasePath = path.join(directory, 'codic.sqlite')
+  try {
+    // Create the interval schedule on the first open, before the rebuild runs.
+    const store = CodicLocalStore.open(databasePath)
+    const project = store.addProject({ id: randomUUID(), path: directory, name: 'Interval rebuild project' })
+    const due = new Date(Date.now() - 60_000)
+    const schedule = store.createScheduledTask({
+      id: randomUUID(), projectId: project.id, sourceThreadId: null, title: 'Every 45 minutes',
+      prompt: 'Run the smoke tests', model: 'auto', reasoningEffort: 'medium', recurrence: 'interval', intervalMinutes: 45, nextRunAt: due.toISOString(),
+    })
+    store.close()
+
+    // Reopen: the rebuild must carry interval_minutes forward, not NULL it.
+    const reopened = CodicLocalStore.open(databasePath)
+    expect(reopened.listScheduledTasks(project.id)).toMatchObject([{ id: schedule.id, recurrence: 'interval', intervalMinutes: 45 }])
+    const now = new Date()
+    const claimed = reopened.claimScheduledTask(project.id, schedule.id, { threadId: randomUUID(), taskId: randomUUID(), prompt: 'Run the smoke tests' }, now)
+    expect(claimed?.enabled).toBe(true)
+    const next = Date.parse(claimed.nextRunAt)
+    expect(next).toBeGreaterThan(now.getTime())
+    expect((next - due.getTime()) % (45 * 60_000)).toBe(0) // still lands on a 45-minute boundary after the rebuild
+    reopened.close()
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 })

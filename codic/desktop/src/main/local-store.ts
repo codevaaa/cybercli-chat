@@ -1,8 +1,9 @@
 import { chmodSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { nextIntervalRun } from '../shared/scheduleTriggers.js'
 
-const CURRENT_SCHEMA_VERSION = 4
+const CURRENT_SCHEMA_VERSION = 5
 
 export type LocalTaskState = 'running' | 'completed' | 'cancelled' | 'failed' | 'interrupted'
 
@@ -324,16 +325,21 @@ export class CodicLocalStore {
     }
     let nextRunAt: string | null = null
     if (row.recurrence !== 'once') {
-      const candidate = new Date(row.next_run_at)
-      const stepMinutes = row.recurrence === 'interval' ? (row.interval_minutes ?? 0) : null
-      let advances = 0
-      do {
-        if (row.recurrence === 'interval') candidate.setTime(candidate.getTime() + (stepMinutes as number) * 60_000)
-        else candidate.setDate(candidate.getDate() + (row.recurrence === 'daily' ? 1 : 7))
-        advances += 1
-      } while (candidate.getTime() <= now.getTime() && advances < 100_000)
-      if (candidate.getTime() <= now.getTime()) throw new Error('The recurring task schedule is too far behind to safely catch up.')
-      nextRunAt = candidate.toISOString()
+      let candidateMs: number
+      if (row.recurrence === 'interval') {
+        // Single source of truth for interval advancement: the shared, unit-tested helper.
+        candidateMs = nextIntervalRun(new Date(row.next_run_at).getTime(), row.interval_minutes ?? 0, now.getTime())
+      } else {
+        const candidate = new Date(row.next_run_at)
+        let advances = 0
+        do {
+          candidate.setDate(candidate.getDate() + (row.recurrence === 'daily' ? 1 : 7))
+          advances += 1
+        } while (candidate.getTime() <= now.getTime() && advances < 100_000)
+        candidateMs = candidate.getTime()
+      }
+      if (candidateMs <= now.getTime()) throw new Error('The recurring task schedule is too far behind to safely catch up.')
+      nextRunAt = new Date(candidateMs).toISOString()
     }
     this.database.exec('BEGIN IMMEDIATE')
     try {
@@ -488,6 +494,10 @@ export class CodicLocalStore {
       // This upgrades any pre-interval table (recurrence without 'interval' / no interval_minutes) from an
       // earlier build. SQLite cannot alter a CHECK, so the table is rebuilt; nothing references
       // scheduled_tasks, so the rename/copy/drop is safe and preserves every row.
+      // A v4 table from this build already carries interval_minutes, so copy it forward; only a genuinely
+      // pre-interval table (no such column) gets NULL, so an interval schedule survives the rebuild.
+      const preColumns = this.database.prepare('PRAGMA table_info(scheduled_tasks)').all() as Array<{ name: string }>
+      const intervalSource = preColumns.some((column) => column.name === 'interval_minutes') ? 'interval_minutes' : 'NULL'
       this.database.exec(`
           BEGIN IMMEDIATE;
           DROP INDEX IF EXISTS scheduled_tasks_due;
@@ -508,7 +518,7 @@ export class CodicLocalStore {
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
           ) STRICT;
           INSERT INTO scheduled_tasks (id, project_id, source_thread_id, title, prompt, model, reasoning_effort, recurrence, interval_minutes, next_run_at, enabled, last_run_at, created_at)
-            SELECT id, project_id, source_thread_id, title, prompt, model, reasoning_effort, recurrence, NULL, next_run_at, enabled, last_run_at, created_at FROM scheduled_tasks_pre5;
+            SELECT id, project_id, source_thread_id, title, prompt, model, reasoning_effort, recurrence, ${intervalSource}, next_run_at, enabled, last_run_at, created_at FROM scheduled_tasks_pre5;
           DROP TABLE scheduled_tasks_pre5;
           CREATE INDEX scheduled_tasks_due ON scheduled_tasks(enabled, next_run_at);
           PRAGMA user_version = 5;

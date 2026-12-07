@@ -80,7 +80,9 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
 export async function gitChanges(cwd: string): Promise<GitChange[]> {
   const inside = await run(cwd, ['rev-parse', '--is-inside-work-tree'])
   if (!inside.ok || inside.output !== 'true') return []
-  const res = await run(cwd, ['status', '--porcelain=v1', '--untracked-files=all'])
+  // core.quotePath=false keeps non-ASCII paths as raw UTF-8 instead of octal escapes, so the exact
+  // path reported here is the one `git add --` receives back in gitCommit.
+  const res = await run(cwd, ['-c', 'core.quotePath=false', 'status', '--porcelain=v1', '--untracked-files=all'])
   if (!res.ok || !res.output) return []
   const changes: GitChange[] = []
   for (const line of res.output.split('\n')) {
@@ -119,7 +121,7 @@ export async function gitCommit(cwd: string, message: string, paths: string[]): 
   const text = message.trim()
   if (!text || text.length > 5000 || text.includes('\0')) throw new Error('Write a commit message of up to 5000 characters.')
   const reviewed = Array.isArray(paths) ? paths.filter(isStageablePath) : []
-  if (reviewed.length) await mustRun(cwd, ['add', '--', ...reviewed], 'Could not stage the selected files.')
+  if (reviewed.length) await mustRun(cwd, ['-c', 'core.quotePath=false', 'add', '--', ...reviewed], 'Could not stage the selected files.')
   const pending = await run(cwd, ['diff', '--cached', '--quiet'])
   if (pending.ok) return { committed: false, output: 'Nothing to commit. Select the changes you want to include.' }
   const output = await mustRun(cwd, ['commit', '-m', text], 'Could not commit.')

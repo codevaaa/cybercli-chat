@@ -4,8 +4,9 @@ import { Dialog } from './Dialog'
 import { allSelected, canCommit, defaultSelection, statusLabel, toggleAll, toggleStage } from './commitLogic'
 
 /**
- * Reviews the working-tree change list and commits only the ticked files. This surfaces the stage
- * list in the UI so a commit never runs a blind `git add -A` (gitOps.gitCommit stages this list).
+ * Reviews the working-tree change list and stages the ticked files before committing, so a commit
+ * never runs a blind `git add -A` (gitOps.gitCommit stages exactly this list). A file already staged
+ * outside this dialog stays in the index and is committed too, which the note below states in the UI.
  */
 export function CommitDialog({ cwd, onClose, notify }: { cwd: string; onClose(): void; notify(msg: string, kind?: 'info' | 'error'): void }) {
   const [changes, setChanges] = useState<GitChangeInfo[] | null>(null)
@@ -55,6 +56,7 @@ export function CommitDialog({ cwd, onClose, notify }: { cwd: string; onClose():
               </li>
             ))}
           </ul>
+          {alreadyStaged && <p className="cx-muted">Files already staged outside Codic are included in this commit even when unchecked here.</p>}
         </>
       )}
       <label className="cx-form">Commit message
