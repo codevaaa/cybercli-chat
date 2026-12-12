@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { getPlan, monthlyTokenLimit } from '../config/plans.js'
 
 const DailyUsageSchema = new mongoose.Schema({
   date: { type: Date, required: true },
@@ -8,6 +9,10 @@ const DailyUsageSchema = new mongoose.Schema({
   cost: { type: Number, default: 0 },
   models_used: [{
     model: String,
+    provider: String,
+    source: { type: String, enum: ['codic'] },
+    input: Number,
+    output: Number,
     count: Number,
     tokens: Number
   }],
@@ -72,7 +77,8 @@ const UsageAnalyticsSchema = new mongoose.Schema({
     error_rate: { type: Number, default: 0 }
   }
 }, {
-  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
+  optimisticConcurrency: true,
 })
 
 // Indexes
@@ -80,9 +86,25 @@ UsageAnalyticsSchema.index({ user_id: 1, 'daily_usage.date': -1 })
 UsageAnalyticsSchema.index({ 'quota.resets_at': 1 })
 
 // Method to track usage
-UsageAnalyticsSchema.methods.trackUsage = async function(model, provider, tokensIn, tokensOut, cost, responseTimeMs) {
+UsageAnalyticsSchema.methods.trackUsage = async function(...args) {
+  // Parallel agent turns may start with the same quota snapshot. Retry a
+  // version conflict on a fresh document so totals and model rows stay paired.
+  let analytics = this
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await recordUsage.call(analytics, ...args)
+    } catch (error) {
+      if (error.name !== 'VersionError' || attempt >= 12) throw error
+      analytics = await this.constructor.getOrCreate(this.user_id)
+    }
+  }
+}
+
+async function recordUsage(model, provider, tokensIn, tokensOut, cost, responseTimeMs, { enforceLimit = false, source } = {}) {
+  if (enforceLimit && Number.isFinite(this.quota.monthly_token_limit) &&
+      this.quota.tokens_used_this_month + tokensIn + tokensOut > this.quota.monthly_token_limit) return false
   const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
   
   // Update totals
   this.total_requests += 1
@@ -92,7 +114,7 @@ UsageAnalyticsSchema.methods.trackUsage = async function(model, provider, tokens
   this.quota.tokens_used_this_month += (tokensIn + tokensOut)
   
   // Update model usage
-  const modelEntry = this.model_usage.find(m => m.model === model)
+  const modelEntry = this.model_usage.find(m => m.model === model && m.provider === provider)
   if (modelEntry) {
     modelEntry.total_requests += 1
     modelEntry.total_tokens += (tokensIn + tokensOut)
@@ -115,25 +137,30 @@ UsageAnalyticsSchema.methods.trackUsage = async function(model, provider, tokens
   
   // Update daily usage
   const dailyEntry = this.daily_usage.find(d => 
-    d.date.getTime() === today.getTime()
+    new Date(d.date).getTime() === today.getTime()
   )
   
+  // Keep historical untagged rows separate even when provider and model match.
+  const modelRow = {
+    model, provider, count: 1, tokens: tokensIn + tokensOut,
+    ...(source === 'codic' ? { source, input: tokensIn, output: tokensOut } : {}),
+  }
   if (dailyEntry) {
     dailyEntry.requests_count += 1
     dailyEntry.tokens_input += tokensIn
     dailyEntry.tokens_output += tokensOut
     dailyEntry.cost += cost
     
-    const modelDaily = dailyEntry.models_used.find(m => m.model === model)
+    const modelDaily = dailyEntry.models_used.find(m => m.model === model && m.provider === provider && m.source === modelRow.source)
     if (modelDaily) {
       modelDaily.count += 1
       modelDaily.tokens += (tokensIn + tokensOut)
+      if (modelDaily.source === 'codic') {
+        modelDaily.input += tokensIn
+        modelDaily.output += tokensOut
+      }
     } else {
-      dailyEntry.models_used.push({
-        model,
-        count: 1,
-        tokens: tokensIn + tokensOut
-      })
+      dailyEntry.models_used.push(modelRow)
     }
   } else {
     // Keep only last 90 days
@@ -147,11 +174,7 @@ UsageAnalyticsSchema.methods.trackUsage = async function(model, provider, tokens
       tokens_input: tokensIn,
       tokens_output: tokensOut,
       cost,
-      models_used: [{
-        model,
-        count: 1,
-        tokens: tokensIn + tokensOut
-      }]
+      models_used: [modelRow]
     })
   }
   
@@ -181,45 +204,49 @@ UsageAnalyticsSchema.methods.trackFeature = async function(featureName) {
   return this.save()
 }
 
-// Method to reset quota
-UsageAnalyticsSchema.methods.resetQuota = async function(newPlan, monthlyTokenLimit) {
+// Upsert protects concurrent first launches. Only the first caller can
+// advance an expired period. Changing plans must not reset spent tokens.
+UsageAnalyticsSchema.statics.getOrCreate = async function(userId, planName) {
   const now = new Date()
-  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1)
-  
-  this.quota.plan = newPlan
-  this.quota.monthly_token_limit = monthlyTokenLimit
-  this.quota.tokens_used_this_month = 0
-  this.quota.resets_at = nextMonth
-  this.current_period_start = now
-  this.current_period_end = nextMonth
-  
-  return this.save()
-}
-
-// Static method to get or create analytics
-UsageAnalyticsSchema.statics.getOrCreate = async function(userId) {
-  let analytics = await this.findOne({ user_id: userId })
-  
-  if (!analytics) {
-    const now = new Date()
-    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1)
-    
-    analytics = new this({
-      user_id: userId,
-      current_period_start: now,
-      current_period_end: nextMonth,
-      quota: {
-        plan: 'free',
-        monthly_token_limit: 500000,
-        tokens_used_this_month: 0,
-        pay_as_you_go_enabled: false,
-        resets_at: nextMonth
-      }
-    })
-    await analytics.save()
+  const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+  const plan = getPlan(planName).id
+  const initial = {
+    user_id: userId, current_period_start: now, current_period_end: nextMonth,
+    quota: { plan, monthly_token_limit: monthlyTokenLimit(plan), tokens_used_this_month: 0, pay_as_you_go_enabled: false, resets_at: nextMonth },
   }
-  
-  return analytics
+  const query = { user_id: userId }
+  let analytics = await this.findOne(query)
+  if (!analytics) {
+    try {
+      analytics = await this.findOneAndUpdate(query, { $setOnInsert: initial }, {
+        upsert: true, returnDocument: 'after', setDefaultsOnInsert: true,
+      })
+    } catch (error) {
+      if (error.code !== 11000) throw error
+      analytics = await this.findOne(query)
+    }
+  }
+  const expired = analytics.quota.resets_at && new Date(analytics.quota.resets_at) <= now
+  const planChanged = planName && analytics.quota.plan !== plan
+  if (expired || planChanged) {
+    const quota = { ...(analytics.quota.toObject?.() ?? analytics.quota) }
+    if (planChanged) {
+      quota.plan = plan
+      quota.monthly_token_limit = monthlyTokenLimit(plan)
+    }
+    if (expired) {
+      quota.tokens_used_this_month = 0
+      quota.resets_at = nextMonth
+    }
+    // Use a version predicate so a concurrent debit cannot be discarded.
+    const updated = await this.findOneAndUpdate(
+      { ...query, __v: analytics.__v },
+      { $set: { quota, ...(expired ? { current_period_start: now, current_period_end: nextMonth } : {}) }, $inc: { __v: 1 } },
+      { returnDocument: 'after' },
+    )
+    analytics = updated || await this.findOne(query)
+  }
+  return typeof analytics.save === 'function' ? analytics : new this(analytics)
 }
 
 const UsageAnalytics = mongoose.model('UsageAnalytics', UsageAnalyticsSchema)

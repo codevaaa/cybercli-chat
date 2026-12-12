@@ -1,0 +1,22 @@
+.cv-directory{min-height:100dvh;background:radial-gradient(ellipse at 85% -10%,#d9775724,transparent 48%),var(--bg-primary);color:var(--text-primary);padding:0 5% 90px}
+.cv-directory header,.cv-directory section{max-width:1080px;margin:auto}
+.cv-directory header,.cv-directory header a,.cv-directory h2,.cv-directory .cv-tools,.cv-directory label,.cv-directory span,.cv-history a{display:flex;align-items:center;gap:10px}
+.cv-directory header,.cv-history a{justify-content:space-between;border-bottom:1px solid var(--border-subtle);padding:22px 0}
+.cv-directory header a{font-size:14px}
+.cv-directory section{padding-top:clamp(40px,7vw,94px)}
+.cv-directory h1{font:400 clamp(44px,6vw,76px)/1.12 Georgia,serif;letter-spacing:-.04em;margin:14px 0}
+.cv-directory small,.cv-directory p{color:var(--text-secondary)}
+.cv-directory .cv-tools{margin:38px 0 25px;flex-wrap:wrap}
+.cv-directory label,.cv-directory select{border-radius:15px;border:1px solid var(--border-medium);background:var(--bg-secondary);padding:14px 18px;max-width:100%;min-width:0}
+.cv-directory label{flex:1 1 240px}
+.cv-directory label:focus-within{border-color:#d97757}
+.cv-directory input{background:none;outline:none;min-width:0;flex:1}
+.cv-experts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:15px}
+.cv-experts a{padding:25px;display:flex;flex-direction:column;background:var(--bg-secondary);border-radius:22px;border:1px solid var(--border-subtle);transition:.3s}
+.cv-directory h2{font-size:20px;letter-spacing:-.025em;line-height:1.3;overflow-wrap:anywhere}
+.cv-experts h2{margin:24px 0 10px}
+.cv-experts p{font-size:14px;line-height:1.6;margin-bottom:24px}
+.cv-directory span,.cv-directory p button,.cv-directory p a{margin-top:auto;color:var(--accent);font-weight:550}
+.cv-history a:hover,.cv-directory header a:hover{color:var(--accent)}
+.cv-history a>div{min-width:0}
+@media(prefers-reduced-motion:no-preference){.cv-experts a:hover{transform:perspective(700px) rotateX(3deg) translateY(-3px);border-color:#d97757}}

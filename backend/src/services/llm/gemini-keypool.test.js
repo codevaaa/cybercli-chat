@@ -10,6 +10,7 @@ const keys = ['fixture-gemini-one', 'fixture-gemini-two']
 let nextKey = 0
 let responseMode = 'text'
 const sdkKeys = []
+const streamInputs = []
 const reported = []
 
 mock.module('./keyPool.js', { namedExports: {
@@ -33,7 +34,8 @@ mock.module('@google/genai', { namedExports: {
         async generateContent({}) {
           return { text: responseMode === 'text' ? 'Gemini response' : '' }
         },
-        async generateContentStream() {
+        async generateContentStream(options) {
+          streamInputs.push(options)
           return (async function* () {
             if (responseMode === 'text') yield { text: 'Gemini stream response' }
           })()
@@ -65,7 +67,20 @@ test('empty Gemini stream fails and reports failure against the request key', as
   assert.deepEqual(reported.at(-1), ['failure', 'gemini', sdkKeys.at(-1), 502])
 })
 
+test('the live gateway adapter forwards a user image as Gemini inline data', async () => {
+  responseMode = 'text'
+  const data = 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
+  const content = [{ type: 'text', text: 'Inspect.' }, { type: 'image_url', image_url: { url: 'data:image/webp;base64,' + data } }]
+  const events = []
+  for await (const event of llmGateway.complete({ ...input, messages: [{ role: 'user', content }] })) events.push(event)
+  assert.ok(events.some(event => event.type === 'done'))
+  assert.deepEqual(streamInputs.at(-1).contents.at(-1).parts, [
+    { text: 'Inspect.' }, { inlineData: { mimeType: 'image/webp', data } },
+  ])
+})
+
 test('non-stream Gemini reports success against the key used and rejects empty responses', async () => {
+  nextKey = 0
   responseMode = 'text'
   const result = await llmGateway.completeNonStream(input)
   assert.equal(sdkKeys.at(-1), 'fixture-gemini-one')

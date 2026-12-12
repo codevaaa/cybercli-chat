@@ -1,3 +1,4 @@
+import {useState} from 'react'
 import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import { Tooltip } from '@components/ui/Tooltip'
@@ -10,7 +11,7 @@ const ALL_FEATURES = [
     category: 'Intelligence',
     color: '#D97757',
     items: [
-      { slug: 'council-mode', icon: Users, title: 'Council Mode', desc: 'Three AI models debate your question and synthesize the best possible answer. No other platform offers multi-model deliberation.' },
+      { slug: 'council-mode', icon: Users, title: 'Council Mode', desc: 'Compare perspectives from multiple models and read their combined answer.' },
       { slug: 'chain-of-thought', icon: Brain, title: 'Chain-of-Thought Viewer', desc: 'See exactly how the AI is reasoning, step by step. Collapsible reasoning chains for full transparency.' },
       { slug: 'council-mode', icon: BarChart3, title: 'Confidence Score', desc: 'Every answer includes a self-rated confidence score (0–100%). Know when to verify and when to trust.' },
       { slug: 'research-mode', icon: Sparkles, title: 'Auto-Fact-Check', desc: 'Flag uncertain claims automatically. One click to verify via integrated web search.' },
@@ -62,33 +63,35 @@ function voiceChatGen() {
 }
 
 export default function FeaturesPage() {
+  const [categoryFilter,filter]=useState('All')
   return (
-    <div className="pt-28 pb-20">
+    <div className="pt-32 pb-20 cv-catalog">
+      <SEOHead title="Explore Codeva features" path="/features" description="Find tools for chat, voice and collaboration."/>
       {/* Header */}
-      <div className="section-padding mb-20">
+      <div className="section-padding mb-8">
         <div className="container-custom text-center">
           <ScrollReveal>
             <span className="text-sm font-medium text-accent tracking-widest uppercase mb-4 block">Features</span>
           </ScrollReveal>
           <ScrollReveal delay={0.08}>
             <h1 className="text-5xl sm:text-6xl lg:text-7xl font-serif font-light text-foreground-primary mb-6">
-              Built for{' '}
-              <span className="text-gradient-accent italic">power users</span>
+              Explore your <em className="text-accent">workspace.</em>
             </h1>
           </ScrollReveal>
           <ScrollReveal delay={0.15}>
             <p className="text-lg text-foreground-muted max-w-2xl mx-auto leading-relaxed">
-              Every feature is designed to make your AI experience faster, deeper, and more personal.
-              This is what ChatGPT, Claude, and Gemini still don't offer.
+              Find a tool for your next conversation, research project or team review.
             </p>
           </ScrollReveal>
         </div>
       </div>
 
-      {/* Feature Categories */}
+      <div className="cv-filter" role="group" aria-label="Filter features">
+        {['All',...ALL_FEATURES.map(c=>c.category)].map(label=><button key={label} aria-pressed={label===categoryFilter} onClick={()=>filter(label)}>{label}</button>)}
+      </div>
       <div className="section-padding">
         <div className="container-custom space-y-24">
-          {ALL_FEATURES.map((category, ci) => (
+          {ALL_FEATURES.filter(c=>categoryFilter==='All'||categoryFilter===c.category).map((category) => (
             <div key={category.category}>
               <ScrollReveal>
                 <div className="flex items-center gap-4 mb-10">

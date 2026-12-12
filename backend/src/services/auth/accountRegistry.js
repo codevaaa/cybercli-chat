@@ -10,14 +10,14 @@ export async function syncAccountRegistry({ store, identity, platform = 'web', i
     $inc: { login_count: 1 }, $addToSet: { platforms: String(platform).slice(0, 20) },
   }
   try {
-    return await store.findOneAndUpdate(query, update, { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true })
+    return await store.findOneAndUpdate(query, update, { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, runValidators: true })
   } catch (error) {
     if (error.code !== 11000) throw error
     // A concurrent first login may have created the unique Supabase id. A ban
     // can also make the guarded upsert collide; never reactivate that account.
     const current = await store.findOne({ supabase_id: identity.id })
     if (['banned', 'suspended'].includes(current?.status)) throw Object.assign(new Error(current.ban_reason || 'This account has been suspended.'), { status: 403 })
-    const user = await store.findOneAndUpdate(query, update, { new: true, runValidators: true })
+    const user = await store.findOneAndUpdate(query, update, { returnDocument: 'after', runValidators: true })
     if (!user) throw Object.assign(new Error('Could not connect your account. Please try again.'), { status: 503 })
     return user
   }

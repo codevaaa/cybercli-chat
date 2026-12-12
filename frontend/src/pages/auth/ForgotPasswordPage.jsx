@@ -1,12 +1,17 @@
+import {authPagePath} from '../../lib/authFlow.js'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Mail, ArrowRight, Loader2, Check } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuthStore } from '../../stores/authStore.js'
-import { CodevaMark } from '../../components/ui/CodevaLogo'
-import { Tooltip } from '../../components/ui/Tooltip.jsx'
+import AuthScene from './AuthScene'
 
 export default function ForgotPasswordPage() {
+  return <AuthScene><ForgotPasswordContent /></AuthScene>
+}
+
+function ForgotPasswordContent() {
+  const [params]=useSearchParams()
   const { resetPassword, loading, error, clearError } = useAuthStore()
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
@@ -20,25 +25,8 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background-primary py-12 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
-      {/* Background decoration */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-accent/5 rounded-full blur-[100px] opacity-70" />
-      </div>
-
-      <motion.div
-        className="w-full max-w-[440px] relative z-10"
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-      >
-        {/* Brand Mark Logo */}
-        <div className="flex flex-col items-center mb-8">
-          <Tooltip content="Return to Home" position="top">
-            <Link to="/" className="flex items-center justify-center hover:opacity-90 transition-opacity">
-              <CodevaMark size={56} />
-            </Link>
-          </Tooltip>
+    <>
+        <div className="auth-head">
           <h1 className="text-3xl font-semibold text-foreground-primary tracking-tight font-serif mt-6">
             Reset password
           </h1>
@@ -48,7 +36,7 @@ export default function ForgotPasswordPage() {
         </div>
 
         {/* Card */}
-        <div className="bg-background-elevated border border-border-subtle rounded-2xl p-8 shadow-sm">
+        <div className="auth-form-body">
           <AnimatePresence mode="wait">
             {sent ? (
               <motion.div
@@ -72,7 +60,7 @@ export default function ForgotPasswordPage() {
                   The link expires in 1 hour.
                 </p>
                 <Link
-                  to="/auth/login"
+                  to={authPagePath('login',params)}
                   className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold text-white bg-accent hover:bg-accent-dark transition-all shadow-sm"
                 >
                   Back to sign in
@@ -111,7 +99,7 @@ export default function ForgotPasswordPage() {
                       </span>
                       <input
                         id="forgot-email"
-                        type="email"
+                        type="email" autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         onFocus={() => setFocusedField('email')}
@@ -154,13 +142,11 @@ export default function ForgotPasswordPage() {
         <div className="text-center mt-6">
           <p className="text-sm text-foreground-secondary">
             Remember your password?{' '}
-            <Link to="/auth/login" className="text-accent hover:text-accent-dark font-semibold transition-colors">
+            <Link to={authPagePath('login',params)} className="text-accent hover:text-accent-dark font-semibold transition-colors">
               Sign in
             </Link>
           </p>
         </div>
-      </motion.div>
-    </div>
+    </>
   )
 }
-

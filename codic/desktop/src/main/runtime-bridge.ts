@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { isEndpoint } from '../shared/providers.js'
+import type { ProviderStore } from './providerStore.js'
 import { CodicRuntime, type CodicCheckpointSummary, type CodicRuntimeEvent, type CodicRuntimeOptions } from '../../../../cybercoder/packages/codic-runtime/src/index.js'
 
 const MAX_ACTIVE_PRIMARY_RUNS = 1
+const MAX_PARALLEL_READERS = 3
 type RuntimeHandle = Pick<CodicRuntime, 'start' | 'cancel' | 'cancelSubagent' | 'resolveApproval' | 'listCheckpoints' | 'restoreCheckpoint'>
 
 export interface StartTaskRequest {
@@ -12,10 +15,14 @@ export interface StartTaskRequest {
   model: string
   reasoningEffort?: 'low' | 'medium' | 'high'
   approvalPolicy?: 'ask' | 'safe-reads' | 'full-access'
+  readOnly?: boolean
+  reviewEdits?: boolean
+  instructions?: string
   subagentsEnabled?: boolean
   maxParallelSubagents?: number
+  swarmQuestion?: string
   conversationId?: string
-  messages?: Array<{ role: 'user' | 'assistant'; content: string }>
+  messages?: Array<{ role: 'user' | 'assistant'; content: string; images?: string[] }>
   taskId?: string
 }
 
@@ -27,12 +34,14 @@ export interface ResolveApprovalRequest {
 
 interface RuntimeRecord {
   runtime: RuntimeHandle
+  readOnly: boolean
   workspacePath: string
   model: string
   runId: string
 }
 
 interface RuntimeBridgeOptions {
+  providers?:ProviderStore
   apiBaseUrl: string
   getAccessToken: () => Promise<string | null>
   onEvent: (event: CodicRuntimeEvent, taskId: string) => void
@@ -76,16 +85,21 @@ export class CodicRuntimeBridge {
     const prompt = request.prompt.trim()
     if (!prompt) throw new Error('Write a prompt before starting a task.')
     const workspacePath = this.resolveWorkspace(request.workspacePath)
-    if (this.hasActiveTask(workspacePath)) {
+    const readOnly = request.readOnly === true
+    const parallelRead = readOnly && !reservationId && !this.primaryRunReservations.size &&
+      [...this.tasks.values()].every(task => task.readOnly)
+    if (parallelRead && this.tasks.size >= MAX_PARALLEL_READERS) throw new Error('Three read-only tasks are running. Wait for one to finish.')
+    if (!parallelRead && this.hasActiveTask(workspacePath)) {
       throw new Error('A task is already running in this project. Stop it or wait for it to finish.')
     }
     const hasReservation = typeof reservationId === 'string' && this.primaryRunReservations.has(reservationId)
     if (reservationId && !hasReservation) throw new Error('The scheduled task could not reserve a run slot. Try again.')
-    if (!hasReservation && this.activePrimaryRunCount() >= MAX_ACTIVE_PRIMARY_RUNS) {
+    if (!parallelRead && !hasReservation && this.activePrimaryRunCount() >= MAX_ACTIVE_PRIMARY_RUNS) {
       throw new Error('A Codic task is already running in another window. Stop it or wait for it to finish before starting another task.')
     }
 
     const taskId = request.taskId || randomUUID()
+    if (this.tasks.has(taskId)) throw new Error('That task is already running.')
     let record: RuntimeRecord | null = null
     let runtime: RuntimeHandle | null = null
     let didFinish = false
@@ -99,15 +113,22 @@ export class CodicRuntimeBridge {
       this.options.onEvent(event, taskId)
     }
     try {
+      const custom = isEndpoint(request.model)
+      const endpoint = custom ? this.options.providers?.resolve(request.model) : null
+      if(custom && !endpoint) throw new Error('Custom providers are unavailable in this runtime.')
       runtime = this.createRuntime({
         workspaceRoot: workspacePath,
         apiBaseUrl: this.options.apiBaseUrl,
         getAccessToken: this.options.getAccessToken,
-        model: request.model || 'auto',
+        model: endpoint?.model || request.model || 'auto',
+        provider:endpoint?.provider,
         reasoningEffort: request.reasoningEffort ?? 'medium',
-        approvalPolicy: request.approvalPolicy ?? 'ask',
+        approvalPolicy: readOnly ? 'ask' : request.approvalPolicy ?? 'ask',
+        reviewEdits: request.reviewEdits,
+        readOnly,
         subagentsEnabled: request.subagentsEnabled !== false,
         maxParallelSubagents: request.maxParallelSubagents,
+        swarmQuestion: request.swarmQuestion,
         checkpointSessionId: taskId,
         onEvent: (event: CodicRuntimeEvent) => {
           if (event.type === 'run_started') {
@@ -117,7 +138,7 @@ export class CodicRuntimeBridge {
           notify(event)
         },
       })
-      record = { runtime, workspacePath, model: request.model || 'auto', runId }
+      record = { runtime, workspacePath, readOnly, model: request.model || 'auto', runId }
     } catch (error) {
       if (hasReservation) this.primaryRunReservations.delete(reservationId!)
       notify({
@@ -132,7 +153,7 @@ export class CodicRuntimeBridge {
     if (hasReservation) this.primaryRunReservations.delete(reservationId!)
     this.tasks.set(taskId, record)
     try {
-      record.runId = runtime.start(request.messages?.length ? request.messages : [{ role: 'user', content: prompt }])
+      record.runId = runtime.start(request.messages?.length ? request.messages : [{ role: 'user', content: prompt }], request.instructions)
       return { taskId }
     } catch (error) {
       this.tasks.delete(taskId)
@@ -169,6 +190,7 @@ export class CodicRuntimeBridge {
   }
 
   restoreCheckpoint(taskId: string, workspacePath: string, seq: number): { restored: number; deleted: number } {
+    if (this.hasActiveTask(workspacePath)) throw new Error('Stop active tasks in this project before restoring a checkpoint.')
     return this.getRecord(taskId, workspacePath).runtime.restoreCheckpoint(seq)
   }
 
@@ -204,7 +226,7 @@ export class CodicRuntimeBridge {
       checkpointSessionId: taskId,
       onEvent: (event) => this.options.onEvent(event, taskId),
     })
-    record = { runtime, workspacePath, model: 'auto', runId: '' }
+    record = { runtime, workspacePath, readOnly: false, model: 'auto', runId: '' }
     return record
   }
 

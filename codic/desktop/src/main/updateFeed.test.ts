@@ -1,9 +1,35 @@
 import { describe, expect, it, vi } from 'vitest'
+import { matchesUpdateManifest, mayRestartWhenIdle, isNewStableVersion, startUpdateSchedule } from './updateFeed.js'
 import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, inspectCodicUpdateCatalog } from './updateFeed.js'
 
 const sha512 = Buffer.alloc(64, 7).toString('base64')
 
 describe('Codic update feed readiness', () => {
+  it('installs only matching stable updates while the app is idle',()=>{
+    const catalog={ready:true,version:'0.3.0',sha512}
+    const info={version:'0.3.0',files:[{url:'Codic-Setup-0.3.0.exe',sha512}]}
+    expect(matchesUpdateManifest(catalog,info)).toBe(true)
+    expect(matchesUpdateManifest({...catalog,sha512:'other'},info)).toBe(false)
+    expect(matchesUpdateManifest(catalog,{...info,version:'1.0.0'})).toBe(false)
+    expect(isNewStableVersion('0.3.0','0.2.1')).toBe(true)
+    expect(isNewStableVersion('0.3.0-beta','0.2.1')).toBe(false)
+    expect(isNewStableVersion('0.2.1','0.2.1')).toBe(false)
+    const idle={enabled:true,idleSeconds:901,activeRuns:0,terminals:0,windowsVisible:false}
+    expect(mayRestartWhenIdle(idle)).toBe(true)
+    for(const change of [{terminals:1},{enabled:false},{windowsVisible:true},{idleSeconds:60},{activeRuns:1}]) expect(mayRestartWhenIdle({...idle,...change})).toBe(false)
+  })
+  it('checks on launch and every six hours until disabled',()=>{
+    vi.useFakeTimers()
+    try{
+      const check=vi.fn()
+      const stop=startUpdateSchedule(check)
+      vi.advanceTimersByTime(6*60*60*1000)
+      expect(check).toHaveBeenCalledTimes(2)
+      stop()
+      vi.advanceTimersByTime(6*60*60*1000)
+      expect(check).toHaveBeenCalledTimes(2)
+    }finally{vi.useRealTimers()}
+  })
   it('requires a configured publisher before enabling Windows auto-updates', () => {
     expect(hasTrustedUpdatePublisher('provider: generic\nurl: https://example.test/updates')).toBe(false)
     expect(hasTrustedUpdatePublisher('publisherName: null')).toBe(false)
@@ -14,22 +40,24 @@ describe('Codic update feed readiness', () => {
   })
 
   it('requires an available Windows release with a version and electron-updater checksum', () => {
+    expect(inspectCodicUpdateCatalog({ windows: { available: true, signed: true, version: '0.2.0', sha512 } }))
+      .toEqual({ ready: true, version: '0.2.0', sha512 })
     expect(inspectCodicUpdateCatalog({ windows: { available: true, version: '0.2.0', sha512 } }))
-      .toEqual({ ready: true, version: '0.2.0' })
+      .toEqual({ready:false,version:'0.2.0',sha512})
     expect(inspectCodicUpdateCatalog({ windows: { available: false } }))
-      .toEqual({ ready: false, version: null })
+      .toEqual({ ready: false, version: null, sha512: null })
     expect(inspectCodicUpdateCatalog({ windows: { available: true, version: '0.2.0', sha512: null } }))
-      .toEqual({ ready: false, version: '0.2.0' })
-    expect(inspectCodicUpdateCatalog({ windows: { available: true, version: '../latest', sha512 } }))
-      .toEqual({ ready: false, version: null })
+      .toEqual({ ready: false, version: '0.2.0', sha512: null })
+    expect(inspectCodicUpdateCatalog({ windows: { available: true, version: '../latest', sha512: null } }))
+      .toEqual({ ready: false, version: null, sha512: null })
   })
 
   it('reads the public catalog without caching and rejects an unavailable catalog safely', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
-      windows: { available: true, version: '0.2.0', sha512 },
+      windows: { available: true, signed: true, version: '0.2.0', sha512 },
     }), { status: 200, headers: { 'content-type': 'application/json' } }))
     await expect(fetchCodicUpdateFeedReadiness('https://api.example.test/api/v1/downloads/codic', fetcher))
-      .resolves.toEqual({ ready: true, version: '0.2.0' })
+      .resolves.toEqual({ ready: true, version: '0.2.0', sha512 })
     expect(fetcher).toHaveBeenCalledWith('https://api.example.test/api/v1/downloads/codic', expect.objectContaining({
       cache: 'no-store', headers: { Accept: 'application/json' },
     }))

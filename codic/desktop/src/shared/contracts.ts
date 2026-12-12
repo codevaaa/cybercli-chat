@@ -1,3 +1,18 @@
+import type { PetLibrary } from './pets.js'
+export type CompanionState = { enabled:boolean; activity:CompanionActivity; library:PetLibrary; shortcut:string | null }
+export type BrowserReading = { text:string; links:string[] }
+export type BrowserSuggestion = { answer:string; link?:number; destination?:string }
+export type BrowserGuideCommand = {type:'read'|'cancel'} | {type:'ask'; question:string; reading:BrowserReading} | {type:'follow'; destination:string}
+export type BrowserGuideResult = {reading?: BrowserReading; suggestion?: BrowserSuggestion}
+export type BrowserCommand =
+  | { type: 'navigate'; url: string; private: boolean; profile?:string }
+  | { type: 'bounds'; rect: [number, number, number, number] | null; zoom: number }
+  | { type: 'back' | 'forward' | 'reload' | 'external' | 'stop' | 'close' | 'capture' }
+export interface BrowserState {
+  profile?: string
+  id: string; title: string; url: string; loading: boolean; back: boolean; forward: boolean; error: string
+}
+
 export type ApiMethod = 'GET' | 'POST'
 
 export type CompanionActivity = 'idle' | 'thinking' | 'working' | 'approval' | 'completed' | 'error' | 'cancelled'
@@ -69,7 +84,9 @@ export interface CodicUpdateCheck {
   available: boolean
   downloadPath: string | null
   message: string
-  phase: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'not-available' | 'error' | 'unsupported'
+  phase: 'idle' | 'checking' | 'available' | 'manual' | 'downloading' | 'downloaded' | 'not-available' | 'error' | 'unsupported'
+  checkedAt?: number
+  canAutoUpdate?: boolean
   percent: number | null
   transferredBytes: number | null
   totalBytes: number | null
@@ -99,7 +116,7 @@ export type RuntimeCoreEvent =
 export type CodicRuntimeEvent =
   | { type: 'run_started'; runId: string }
   | { type: 'agent_event'; runId: string; event: RuntimeCoreEvent }
-  | { type: 'subagent_progress'; runId: string; agentId: string; label: string; skill: 'research' | 'plan' | 'code-review'; status: 'running' | 'done' | 'error' | 'cancelled'; model: string; summary?: string; durationMs?: number; toolCalls?: number; inputTokens?: number; outputTokens?: number; error?: string }
+  | { type: 'subagent_progress'; runId: string; agentId: string; label: string; skill: 'research' | 'plan' | 'code-review' | 'architecture' | 'testing' | 'accessibility' | 'performance' | 'integration'; status: 'running' | 'done' | 'error' | 'cancelled'; model: string; summary?: string; durationMs?: number; toolCalls?: number; inputTokens?: number; outputTokens?: number; error?: string }
   | { type: 'approval_required'; runId: string; approvalId: string; toolName: string; input: Record<string, unknown>; summary: string; unsandboxed: boolean }
   | { type: 'tool_blocked'; runId: string; toolName: string; reason: string }
   | { type: 'checkpoint_created'; runId: string; checkpoint: CodicCheckpointSummary }
@@ -142,7 +159,8 @@ export interface ScheduledTask {
   prompt: string
   model: string
   reasoningEffort: 'low' | 'medium' | 'high'
-  recurrence: 'once' | 'daily' | 'weekly'
+  recurrence: 'once' | 'daily' | 'weekly' | 'interval'
+  intervalMinutes: number | null
   nextRunAt: string
   enabled: boolean
   lastRunAt: string | null
@@ -157,15 +175,56 @@ export interface ThreadHistory {
   truncated: boolean
 }
 
+export interface AccountPrivacy { shareUsage: boolean; improveModels: boolean; saveHistory: boolean }
+export interface RegisteredDevice { device_id: string; platform: string; display_name: string; app_version: string; last_seen_at: string; current: boolean }
+
+export interface CodicProfile {
+  name: string
+  username: string
+  avatar: string
+  isPublic: boolean
+  revision: number
+}
+export interface CodicAccountSummary {
+  user: { id: string; email?: string; plan: string; viaApiKey: boolean }
+  limits: {
+    requestsPerHour: number | null
+    credits?: { label: string; total: number | null; used: number; remaining: number | null }
+    monthlyTokens?: { limit: number | null; used: number; remaining: number | null; resetsAt: string | null }
+  }
+}
+export interface CodicDownloadItem { platform: string; arch?: string; available: boolean; version?: string; filename?: string; size?: number | null; signed?: boolean; url?: string }
+export type CodicDownloadCatalog = Record<string, CodicDownloadItem>
+export interface CodicUsageReport {
+  days: number
+  totals: { requests: number; inputTokens: number; outputTokens: number }
+  daily: Array<{ date: string; requests: number; inputTokens: number; outputTokens: number }>
+  providerDays?: Array<{ date: string; provider: string; requests: number; tokens: number }>
+  byModel: Array<{ model: string; provider: string; requests: number; tokens: number }>
+  period?: unknown
+}
+export type { ProviderStatusSummary } from './providerStatus.js'
+export interface GitStatusInfo { isRepository: boolean; branch: string | null; upstream: string | null; ahead: number; behind: number; changed: number; remoteUrl: string | null }
+export interface GitChangeInfo { path: string; status: string; staged: boolean }
+export interface GitWorktreeInfo { path: string; branch: string | null; head: string | null; isMain: boolean }
+export interface GithubConnectionInfo { connected: boolean; login: string | null }
+export interface GithubPullSummary { number: number; title: string; state: 'open' | 'closed' | 'merged'; draft: boolean; author: string; updatedAt: string; url: string; headRef: string; baseRef: string }
+export interface GithubPullFile { filename: string; status: string; additions: number; deletions: number; patch: string | null }
+export interface GithubPullDetail extends GithubPullSummary { body: string; additions: number; deletions: number; changedFiles: number; mergeable: boolean | null; files: GithubPullFile[] }
+export interface CodicEditorInfo { id: string; label: string }
+export interface CodicSearchHit { file: string; line: number; text: string }
+export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/codic/account' | '/community' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
 export interface CodicBridge {
   companion: {
-    getState(): Promise<{ enabled: boolean; activity: CompanionActivity }>
+    getState(): Promise<CompanionState>
+    configure(library: PetLibrary): Promise<CompanionState>
+    passthrough(ignore: boolean): void
     getActivity(): Promise<CompanionActivity>
     toggle(): Promise<{ enabled: boolean }>
     focusApp(): Promise<void>
     hide(): Promise<void>
     submitPrompt(prompt: string): Promise<void>
-    onStateChange(callback: (state: { enabled: boolean; activity: CompanionActivity }) => void): () => void
+    onStateChange(callback: (state: CompanionState) => void): () => void
     onActivityChange(callback: (activity: CompanionActivity) => void): () => void
     onPrompt(callback: (prompt: string) => void): () => void
   }
@@ -173,7 +232,7 @@ export interface CodicBridge {
     getVersion(): Promise<string>
     getPlatform(): string
     quit(): Promise<void>
-    openWebsite(path: '/help' | '/status' | '/contact' | '/downloads/codic'): Promise<void>
+    openWebsite(path: CodicWebsitePage): Promise<void>
     checkForUpdates(): Promise<CodicUpdateCheck>
     downloadUpdate(): Promise<void>
     installUpdate(): Promise<void>
@@ -186,6 +245,8 @@ export interface CodicBridge {
   workspace: {
     choose(): Promise<WorkspaceInfo | null>
     chooseNewProject(): Promise<WorkspaceInfo | null>
+    /** "Start without a project": resolves a scratch working directory and registers it as a project. */
+    startScratch(): Promise<WorkspaceInfo>
     chooseContextFiles(): Promise<ContextAttachmentSelection>
     chooseContextFolder(): Promise<ContextAttachmentSelection>
     removeContextAttachment(attachmentId: string): Promise<void>
@@ -207,7 +268,7 @@ export interface CodicBridge {
   }
   schedules: {
     list(workspacePath: string): Promise<ScheduledTask[]>
-    create(request: { workspacePath: string; sourceThreadId: string | null; title: string; prompt: string; model: string; reasoningEffort: 'low' | 'medium' | 'high'; recurrence: 'once' | 'daily' | 'weekly'; nextRunAt: string }): Promise<ScheduledTask>
+    create(request: { workspacePath: string; sourceThreadId: string | null; title: string; prompt: string; model: string; reasoningEffort: 'low' | 'medium' | 'high'; recurrence: 'once' | 'daily' | 'weekly' | 'interval'; intervalMinutes?: number | null; nextRunAt: string }): Promise<ScheduledTask>
     setEnabled(request: { workspacePath: string; scheduleId: string; enabled: boolean }): Promise<ScheduledTask>
     delete(request: { workspacePath: string; scheduleId: string }): Promise<void>
   }
@@ -224,17 +285,20 @@ export interface CodicBridge {
     addComment(comment: { workspacePath: string; filePath: string; lineNumber: number; side: 'old' | 'new'; body: string }): Promise<ReviewComment>
   }
   auth: {
+    isSignedIn(): Promise<boolean>
     getLocalPreviewStatus(): Promise<{ available: boolean; enabled: boolean }>
     continueLocally(): Promise<void>
     getItem(key: string): Promise<string | null>
     setItem(key: string, value: string): Promise<void>
     removeItem(key: string): Promise<void>
     beginCodevaSignIn(): Promise<void>
+    pasteSignInLink(): Promise<void>
     redeemHandoff(ticket: string): Promise<{ access_token: string; refresh_token: string }>
     onCallback(callback: (url: string) => void): () => void
     onSignedOut(callback: () => void): () => void
   }
   api: {
+    transcribe(audio: Uint8Array): Promise<string>
     getModels(): Promise<CodicModelCatalog>
     syncAccount(): Promise<{ banned?: boolean; plan?: string; status?: string }>
     registerDevice(): Promise<void>
@@ -272,7 +336,87 @@ export interface CodicBridge {
     openBlank(): Promise<void>
     editAction(action: EditAction): Promise<void>
     openThread(workspacePath: string, threadId: string): Promise<void>
+    chatAction(threadId:string,action:'open'|'save'):Promise<boolean>
+    browserTab(id: string, command: BrowserCommand): Promise<string | void>
+    browserGuide(id: string, command: BrowserGuideCommand): Promise<BrowserGuideResult>
+    onBrowserState(callback: (state: BrowserState) => void): () => void
+    onBrowserKey(callback: (id: string, key: string) => void): () => void
     openBrowser(url?: string): Promise<void>
     browserAction(action: 'back' | 'forward' | 'reload' | 'external' | 'close'): Promise<void>
   }
+  settings: {
+    getAll(): Promise<Record<string, unknown>>
+    /** Validates every key in main; rejects the whole patch when one value is invalid. */
+    set(patch: Record<string, unknown>): Promise<Record<string, unknown>>
+    reset(keys?: string[]): Promise<Record<string, unknown>>
+    onChange(callback: (event: { changed: Record<string, unknown>; all: Record<string, unknown> }) => void): () => void
+  }
+  appServer: {
+    request<T = unknown>(method: string, params?: unknown): Promise<T>
+    respond(id: number | string, method: string, result: unknown): Promise<boolean>
+    status(): Promise<{ state: AppServerConnectionState; home: string }>
+    restart(): Promise<void>
+    onMessage(callback: (message: AppServerMessage) => void): () => void
+    onConnectionChange(callback: (state: AppServerConnectionState) => void): () => void
+  }
+  commands: {
+    /** Fires when the application menu, tray or a global accelerator runs a registry command. */
+    onCommand(callback: (commandId: string) => void): () => void
+    run(commandId: string): Promise<void>
+  }
+  project: {
+    listFiles(workspacePath: string): Promise<string[]>
+    search(workspacePath: string, query: string): Promise<CodicSearchHit[]>
+    probeEditors(): Promise<CodicEditorInfo[]>
+    openInEditor(request: { workspacePath: string; editorId: string; file?: string }): Promise<void>
+    initGit(workspacePath: string): Promise<{ initialized: boolean }>
+  }
+  account: {
+    getSummary(): Promise<CodicAccountSummary>
+    profile(update?: CodicProfile): Promise<CodicProfile>
+    devices(): Promise<RegisteredDevice[]>
+    removeDevice(id: string): Promise<void>
+    privacy(patch?: Partial<AccountPrivacy>): Promise<AccountPrivacy>
+    listDownloads(): Promise<CodicDownloadCatalog>
+    getUsage(days: number): Promise<CodicUsageReport>
+    getProviderStatus(): Promise<import('./providerStatus.js').ProviderStatusSummary>
+  }
+  git: {
+    status(workspacePath: string): Promise<GitStatusInfo>
+    changes(workspacePath: string): Promise<GitChangeInfo[]>
+    branches(workspacePath: string): Promise<string[]>
+    createBranch(request: { workspacePath: string; name: string }): Promise<void>
+    checkout(request: { workspacePath: string; name: string }): Promise<void>
+    commit(request: { workspacePath: string; message: string; paths: string[] }): Promise<{ committed: boolean; output: string }>
+    push(request: { workspacePath: string; forceWithLease?: boolean }): Promise<string>
+    listWorktrees(workspacePath: string): Promise<GitWorktreeInfo[]>
+    createWorktree(request: { workspacePath: string; branch: string; baseRef?: string }): Promise<GitWorktreeInfo>
+    removeWorktree(request: { workspacePath: string; worktreePath: string }): Promise<void>
+  }
+  github: {
+    getConnection(): Promise<GithubConnectionInfo>
+    connect(token: string): Promise<GithubConnectionInfo>
+    disconnect(): Promise<void>
+    listPulls(request: { workspacePath: string; state?: 'open' | 'closed' | 'all' }): Promise<{ repo: { owner: string; repo: string } | null; pulls: GithubPullSummary[] }>
+    getPull(request: { workspacePath: string; number: number }): Promise<GithubPullDetail>
+  }
+  snapshots: {
+    capture(rect: {x:number; y:number; width:number; height:number}, markdown:string): Promise<string>
+    list(): Promise<string[]>
+    show(name?:string): Promise<void>
+  }
+  shell: {
+    open(target: 'config-toml' | 'agents-md' | 'cybercoder-home' | 'skills' | 'logs' | 'user-data'): Promise<string | null>
+    setKeepAwake(running: boolean): Promise<void>
+  }
+}
+
+export type AppServerConnectionState = 'unavailable' | 'connecting' | 'connected' | 'disconnected' | 'failed'
+
+export interface AppServerMessage {
+  kind: 'notification' | 'request'
+  method: string
+  /** Present for server-to-client requests (approvals); answer with appServer.respond. */
+  id?: number | string
+  params: unknown
 }

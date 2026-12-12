@@ -49,6 +49,17 @@ test('SDK-consumed OAuth codes are not exchanged twice', async () => {
   expect(await resolveAuthSession(client, 'https://www.cybermindcli.info/auth/callback?code=already-consumed')).toBe(session)
   expect(exchange).not.toHaveBeenCalled()
 })
+
+test('a completed OAuth exchange cannot restore a stale session after sign-out', async () => {
+  const exchange = vi.fn()
+    .mockResolvedValueOnce({ data: { session: { access_token: 'first' } } })
+    .mockResolvedValueOnce({ error: new Error('Code already used.') })
+  const client = { auth: { getSession: async () => ({ data: { session: null } }), exchangeCodeForSession: exchange } }
+  const href = 'https://example.test/auth/callback?code=redeemed'
+  await expect(resolveAuthSession(client, href)).resolves.toHaveProperty('access_token', 'first')
+  await expect(resolveAuthSession(client, href)).rejects.toThrow(/expired/)
+  expect(exchange).toHaveBeenCalledTimes(2)
+})
 test('concurrent callback renders share the one-time code exchange and propagate real errors', async () => {
   const session = { access_token: 'fixture' }, exchange = vi.fn(async () => ({ data: { session } }))
   const client = { auth: { getSession: async () => ({ data: { session: null } }), exchangeCodeForSession: exchange } }

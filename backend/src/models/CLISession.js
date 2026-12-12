@@ -49,6 +49,7 @@ const CLISessionSchema = new mongoose.Schema({
   
   // Activity tracking
   started_at: { type: Date, default: Date.now },
+  expires_at: { type: Date, default: () => new Date(Date.now() + 24 * 60 * 60 * 1000) },
   last_activity_at: { type: Date, default: Date.now },
   ended_at: Date,
   

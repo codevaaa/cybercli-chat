@@ -1,27 +1,58 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
 import { Loader2, ShieldCheck, AlertCircle } from 'lucide-react'
 import { supabase } from '../../lib/supabase.js'
 import { useAuthStore } from '../../stores/authStore.js'
-import { CodevaMark } from '../../components/ui/CodevaLogo'
+import AuthScene from './AuthScene'
 import { authDestination, authFlowQuery, authPagePath, authErrorMessage, resolveAuthSession, codicAuthCallbackUrl } from '../../lib/authFlow.js'
 import { returnToEditor } from '../../lib/editorAuth.js'
 import { authApiBase } from '../../lib/authSession.js'
 
 export default function AuthCallbackPage() {
+  return <AuthScene><AuthCallbackContent /></AuthScene>
+}
+
+function AuthCallbackContent() {
   const navigate = useNavigate()
   const { initialize } = useAuthStore()
   const [status, setStatus] = useState('processing')
   const [errorMessage, setErrorMessage] = useState('')
   const [redirectTarget, setRedirectTarget] = useState('web')
-  const [codicReturnUrl, setCodicReturnUrl] = useState('')
+  const [ticket, setTicket] = useState(null)
+  const [seconds, setSeconds] = useState(0)
+  const ticketAvailable = () => {
+    const current = useAuthStore.getState()
+    return ticket && Date.now() < ticket.until && current.accountReady && current.session?.access_token === ticket.owner
+  }
+  const expireTicket = () => {
+    setTicket(null)
+    setStatus('error')
+    setErrorMessage('This Codic link expired or your account changed. Start sign-in again from Codic.')
+  }
+  useEffect(() => {
+    if (!ticket) return
+    const check = () => {
+      if (!ticketAvailable()) { expireTicket(); return }
+      setSeconds(Math.ceil((ticket.until-Date.now())/1000))
+    }
+    const timer = setInterval(check, 1000)
+    const unsubscribe = useAuthStore.subscribe?.(check)
+    document.addEventListener('visibilitychange', check)
+    check()
+    return () => {
+      unsubscribe?.()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [ticket])
+  const [copyMessage, setCopyMessage] = useState('')
   const returnToLogin = () => {
     try { navigate(authPagePath('login', window.location.search)) } catch { navigate('/auth/login') }
   }
 
   useEffect(() => {
     let cancelled = false, redirectTimer
+    const handoff = new AbortController()
     const handleAuthCallback = async () => {
       try {
         const href = window.location.href, params = new URLSearchParams(window.location.search)
@@ -40,15 +71,26 @@ export default function AuthCallbackPage() {
           if (!returnToEditor(session, params)) throw new Error('Start sign-in again from the MrCodevaa editor.')
         }
         else if (target === 'codic') {
+          if (!session.access_token || session.access_token !== state.session?.access_token) {
+            throw new Error('Your account changed. Start sign-in again from Codic.')
+          }
           if (!session.refresh_token) throw new Error('Your sign-in session is missing its secure refresh token. Sign in to Codeva again.')
+          const started = Date.now()
           const response = await fetch(`${authApiBase()}/codic/auth-handoffs`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
             body: JSON.stringify({ challenge: params.get('challenge'), refreshToken: session.refresh_token }),
             credentials: 'omit',
             cache: 'no-store',
+            redirect: 'error',
+            signal: AbortSignal.any([handoff.signal, AbortSignal.timeout(20_000)]),
           })
           const body = await response.json().catch(() => ({}))
+          if (cancelled) return
+          const current = useAuthStore.getState()
+          if (!current.accountReady || current.session?.access_token !== session.access_token) {
+            throw new Error('Your account changed. Start sign-in again from Codic.')
+          }
           if (!response.ok || typeof body.ticket !== 'string') {
             const message = response.status === 404
               ? 'Your Codeva account is signed in, but this server does not have the Codic sign-in handoff enabled yet. Please try again after the Codeva service update.'
@@ -56,7 +98,10 @@ export default function AuthCallbackPage() {
             throw new Error(message)
           }
           const callbackUrl = codicAuthCallbackUrl(body.ticket)
-          setCodicReturnUrl(callbackUrl)
+          const ttl = Number.isInteger(body.expiresIn) ? Math.min(body.expiresIn,120) : 120
+          const until = started + ttl*1000
+          if (until <= Date.now()) throw new Error('This Codic link expired. Start sign-in again from Codic.')
+          setTicket({ url:callbackUrl, until, owner:session.access_token })
           window.location.assign(callbackUrl)
         }
         else if (target === 'cli') window.location.href = `http://127.0.0.1:${params.get('port')}/callback?token=${encodeURIComponent(session.access_token)}&refresh=${encodeURIComponent(session.refresh_token || '')}`
@@ -71,30 +116,18 @@ export default function AuthCallbackPage() {
       }
     }
     handleAuthCallback()
-    return () => { cancelled = true; clearTimeout(redirectTimer) }
+    return () => { cancelled = true; handoff.abort(); clearTimeout(redirectTimer) }
   }, [navigate, initialize])
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background-primary py-12 px-4 sm:px-6 lg:px-8 transition-colors duration-300 relative overflow-hidden">
-      {/* Background decoration */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-accent/5 rounded-full blur-[100px] opacity-70" />
-      </div>
-
-      <motion.div
-        className="w-full max-w-[460px] relative z-10 text-center"
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <div className="flex flex-col items-center mb-8">
-          <CodevaMark size={60} className="animate-pulse" />
+    <>
+        <div className="auth-head">
           <h1 className="text-3xl font-semibold text-foreground-primary tracking-tight font-serif mt-6">
-            Codeva Secure Auth
+            {status === 'processing' ? 'Signing you in' : status === 'error' ? 'Sign-in interrupted' : 'Signed in'}
           </h1>
         </div>
 
-        <div className="bg-background-elevated border border-border-subtle rounded-2xl p-8 shadow-sm flex flex-col items-center justify-center min-h-[220px]">
+        <div className="auth-form-body text-center" aria-live="polite">
           {status === 'processing' && (
             <div className="flex flex-col items-center">
               <Loader2 className="w-12 h-12 text-accent animate-spin mb-4" />
@@ -108,18 +141,29 @@ export default function AuthCallbackPage() {
               <div className="w-16 h-16 rounded-full bg-green-500/10 border border-green-500/20 flex items-center justify-center mb-4">
                 <ShieldCheck className="w-8 h-8 text-green-500" />
               </div>
-              <p className="text-foreground-primary font-medium">Session secured successfully!</p>
+              <p className="text-foreground-primary font-medium">Your account is ready.</p>
               <p className="text-xs text-foreground-muted mt-2">
                 {redirectTarget === 'ide' ? 'Returning to MrCodevaa. You can close this tab after the editor confirms sign-in.' : redirectTarget === 'codic' ? 'Returning to Codic securely. If Codic did not open, use the button below.' : redirectTarget === 'desktop' ? 'Opening Codeva Desktop...' : redirectTarget === 'cli' ? 'Returning to the CLI...' : 'Redirecting you to Codeva...'}
               </p>
-              {redirectTarget === 'codic' && codicReturnUrl && (
+              {redirectTarget === 'codic' && ticket && (
+                <>
                 <button
                   type="button"
-                  onClick={() => window.location.assign(codicReturnUrl)}
+                  onClick={() => ticketAvailable() ? window.location.assign(ticket.url) : expireTicket()}
                   className="mt-5 inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   Open Codic
                 </button>
+                <button type="button" className="mt-4 text-sm underline" onClick={async () => {
+                  try {
+                    if (!ticketAvailable()) { expireTicket(); return }
+                    await navigator.clipboard.writeText(ticket.url)
+                    setCopyMessage('In Codic, choose Paste sign-in link. Keep this one-time link private.')
+                  } catch { setCopyMessage('Clipboard access failed. Use Open Codic or allow clipboard access and try again.') }
+                }}>Copy sign-in link</button>
+                <p role="status" className="mt-2 text-xs text-foreground-muted">{copyMessage || 'If the app does not open, copy the link and paste it in Codic on this device.'}</p>
+                <small className="mt-3 tabular-nums" aria-live="off">Link expires in {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</small>
+                </>
               )}
             </div>
           )}
@@ -137,12 +181,11 @@ export default function AuthCallbackPage() {
                 onClick={returnToLogin}
                 className="mt-6 px-6 py-2.5 rounded-xl text-sm font-semibold text-white bg-accent hover:bg-accent-dark transition-all shadow-sm"
               >
-                Return to Login
+                {redirectTarget === 'codic' ? 'Return to sign-in' : 'Return to Login'}
               </button>
             </div>
           )}
         </div>
-      </motion.div>
-    </div>
+    </>
   )
 }

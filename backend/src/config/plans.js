@@ -150,7 +150,15 @@ export const PLANS = {
 /** Normalise any plan string (case/alias) to a known plan object. */
 export function getPlan(planName) {
   const key = String(planName || 'free').toLowerCase()
-  return PLANS[key] || PLANS.free
+  return Object.hasOwn(PLANS, key) ? PLANS[key] : PLANS.free
+}
+
+// Keep the established monthly allowances shared by billing, Codic and writing.
+export function monthlyTokenLimit(planName) {
+  const { id } = getPlan(planName)
+  if (id === 'max') return 25_000_000
+  if (id === 'pro') return 10_000_000
+  return 500_000
 }
 
 /** The tier of a gateway model id (defaults to 'balanced'). */

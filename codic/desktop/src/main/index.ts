@@ -1,22 +1,39 @@
+import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { installBrowserTabs } from './browserTabs'
+import { ProviderStore } from './providerStore.js'
+import { DEFAULT_HELPERS, explicitSwarmQuestion, MAX_HELPERS } from '../shared/swarm.js'
+import { globalShortcut, powerMonitor } from 'electron'
+import { defaultLibrary, validateLibrary } from '../shared/pets.js'
 import { app, BrowserWindow, clipboard, contentTracing, dialog, ipcMain, safeStorage, screen, shell, type WebContents } from 'electron'
 import electronUpdater from 'electron-updater'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import { createSignIn, website } from './signIn.js'
+import { execFile, spawn as spawnProcess } from 'node:child_process'
 import * as pty from '@homebridge/node-pty-prebuilt-multiarch'
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { CodicRuntimeBridge } from './runtime-bridge.js'
 import { CodicLocalStore } from './local-store.js'
+import { setupDesktopIntegration, type DesktopIntegration } from './desktopIntegration.js'
+import { MIN_WINDOW } from '../shared/layout.js'
 import { findCodicAuthCallback, parseCodicAuthCallback } from '../shared/authHandoff.js'
 import { listThreadSummaries, loadThreadHistory } from './history.js'
 import { toCodicApiPlatform } from './device-platform.js'
-import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher } from './updateFeed.js'
+import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule } from './updateFeed.js'
 import { readWorkspaceDiff, runWorkspaceCommand } from './workspace-tools.js'
+import { listProjectFiles, resolveInsideProject, searchProject } from './projectFiles.js'
+import { EDITORS, FILE_MANAGER_ID, isShellSafePath, probeEditors, editorLauncher } from './editors.js'
 import { formatContextFiles, MAX_CONTEXT_FILES, MAX_CONTEXT_TOTAL_BYTES, readSelectedContextFiles, readSelectedContextFolder } from './contextFiles.js'
 import { SecretScanner } from '../../../../cybercoder/packages/codic-runtime/src/shared-bridge.js'
 import { clampCompanionBounds, getInitialCompanionBounds, type CompanionBounds } from './companionWindow.js'
 import { activityFromRuntimeEvent } from './companionActivity.js'
 import { requireSavedProject as resolveSavedProject } from './project-access.js'
+import { createWorktree, gitBranches, gitChanges, gitCheckout, gitCommit, gitCreateBranch, gitPush, gitStatus, listWorktrees, parseGitHubRemote, removeWorktree } from './gitOps.js'
+import { deliverSignedWebhook } from './webhookTrigger.js'
+import { GithubClient, GithubTokenStore, isPlausibleToken } from './githubClient.js'
+import { LocalEngine } from './localEngine.js'
+import { summarizeProviderStatus } from '../shared/providerStatus.js'
 import { cancelTasksForOwner } from './task-ownership.js'
 import type { CodicDiagnostics, CodicModelCatalog, CodicRuntimeEvent, CodicRuntimeEventEnvelope, CodicUpdateCheck, CompanionActivity, EditAction } from '../shared/contracts.js'
 
@@ -68,14 +85,18 @@ const terminalSessions = new Map<string, { terminal: pty.IPty; owner: WebContent
 type PendingContextAttachment = { id: string; name: string; content: string; size: number }
 const pendingContextAttachments = new WeakMap<WebContents, Map<string, PendingContextAttachment>>()
 let mainWindow: BrowserWindow | null = null
+let desktopIntegration: DesktopIntegration | null = null
 const taskWindowOwners = new Map<string, BrowserWindow>()
 let pendingAuthCallback: string | null = null
+let signInWindow: BrowserWindow | null = null
 let runtimeBridge: CodicRuntimeBridge | null = null
 let localStore: CodicLocalStore | null = null
 let schedulePollTimer: NodeJS.Timeout | null = null
 let browserWindow: BrowserWindow | null = null
 let companionWindow: BrowserWindow | null = null
 let companionEnabled = false
+let petLibrary = defaultLibrary
+let petShortcut: string | null = null
 let companionBounds: CompanionBounds | null = null
 let companionMoveTimer: NodeJS.Timeout | null = null
 let companionActivity: CompanionActivity = 'idle'
@@ -91,6 +112,10 @@ let updateRetryAttempt = 0
 let updateRetryTimer: NodeJS.Timeout | null = null
 let updateRetryScheduledIn: number | null = null
 let updateCheckInFlight = false
+let stopUpdateSchedule: (() => void) | undefined
+let idleInstallTimer: NodeJS.Timeout | undefined
+let verifiedUpdate = false
+const automaticChecks = () => desktopIntegration?.settings.get<boolean>('automaticUpdateChecks') === true
 
 let codicUpdateState: CodicUpdateCheck = {
   currentVersion: app.getVersion(), latestVersion: null, available: false, downloadPath: '/downloads/codic',
@@ -100,7 +125,7 @@ let codicUpdateState: CodicUpdateCheck = {
 const emitUpdateState = (update: Partial<CodicUpdateCheck>) => {
   codicUpdateState = { ...codicUpdateState, ...update, currentVersion: app.getVersion() }
   for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send('codic:update-state', codicUpdateState)
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('codic:update-state', codicUpdateState)
   }
   return codicUpdateState
 }
@@ -128,7 +153,7 @@ const isTransientUpdateError = (error: unknown) => {
 }
 
 const scheduleUpdateRetry = (error: unknown) => {
-  if (!isTransientUpdateError(error)) return null
+  if (!automaticChecks() || !isTransientUpdateError(error)) return null
   if (updateRetryTimer) return updateRetryScheduledIn
   const delay = UPDATE_RETRY_DELAYS_MS[updateRetryAttempt]
   if (delay === undefined) return null
@@ -137,7 +162,7 @@ const scheduleUpdateRetry = (error: unknown) => {
   updateRetryTimer = setTimeout(() => {
     updateRetryTimer = null
     updateRetryScheduledIn = null
-    void checkForCodicUpdates(true)
+    if (automaticChecks()) void checkForCodicUpdates(true, true)
   }, delay)
   updateRetryTimer.unref()
   return delay
@@ -163,9 +188,16 @@ const handleUpdateError = (error: unknown) => {
 }
 
 const configureAutoUpdater = () => {
-  autoUpdater.autoDownload = true
+  // Never download until the signed release catalog agrees with latest.yml.
+  autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = false
   autoUpdater.allowDowngrade = false
+  autoUpdater.allowPrerelease = false
+  if (process.platform === 'win32' && app.isPackaged && apiBase.startsWith('https://')) {
+    try {
+      codicUpdateState.canAutoUpdate = hasTrustedUpdatePublisher(readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8'))
+    } catch { codicUpdateState.canAutoUpdate = false }
+  }
   // Keep electron-updater's built-in Authenticode verification enabled. A
   // packaged build without a configured publisher is blocked before download.
   autoUpdater.setFeedURL({ provider: 'generic', url: `${apiBase}/downloads/codic/updates/` })
@@ -174,13 +206,6 @@ const configureAutoUpdater = () => {
     phase: 'checking', available: false, latestVersion: null, percent: null, transferredBytes: null, totalBytes: null,
     bytesPerSecond: null, message: 'Checking the Codeva release service…',
   }))
-  autoUpdater.on('update-available', (info) => {
-    clearUpdateRetry(true)
-    emitUpdateState({
-      phase: 'available', available: true, latestVersion: info.version, percent: 0, transferredBytes: 0, totalBytes: null,
-      bytesPerSecond: 0, message: `Codic ${info.version} is available. Downloading in the background…`,
-    })
-  })
   autoUpdater.on('update-not-available', (info) => {
     clearUpdateRetry(true)
     emitUpdateState({
@@ -201,49 +226,99 @@ const configureAutoUpdater = () => {
   autoUpdater.on('error', handleUpdateError)
 }
 
-const checkForCodicUpdates = async (isRetry = false) => {
-  if (!isRetry) clearUpdateRetry(true)
-  if (process.platform !== 'win32') return emitUpdateState({
-    phase: 'unsupported', available: false, latestVersion: null, percent: null, transferredBytes: null, totalBytes: null,
-    bytesPerSecond: null, message: 'Automatic updates are available for Windows preview builds. Download the latest installer for this platform.',
-  })
-  if (!app.isPackaged) return emitUpdateState({
-    phase: 'unsupported', available: false, latestVersion: null, message: 'Package Codic for Windows to check its release update feed.',
-  })
-  let publisherConfigured = false
-  try {
-    publisherConfigured = hasTrustedUpdatePublisher(readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8'))
-  } catch {
-    // Unsigned preview packages have no trusted publisher and must not download
-    // an installer through the automatic update channel.
+const downloadCodicUpdate = async () => {
+  if (!verifiedUpdate || !codicUpdateState.canAutoUpdate || codicUpdateState.phase !== 'available') {
+    throw new Error('Check for a signed Windows update before downloading.')
   }
-  if (!publisherConfigured) return emitUpdateState({
-    phase: 'unsupported', available: false, latestVersion: null, percent: null, transferredBytes: null, totalBytes: null,
-    bytesPerSecond: null,
-    message: 'Automatic updates are disabled for this unsigned preview. Install Codic from the official downloads page.',
-  })
-  if (updateCheckInFlight || codicUpdateState.phase === 'downloading') return codicUpdateState
-  updateCheckInFlight = true
-  emitUpdateState({ phase: 'checking', available: false, message: 'Checking the Codeva release catalog…' })
+  emitUpdateState({ phase: 'downloading', message: 'Starting the verified update download…' })
   try {
-    const readiness = await fetchCodicUpdateFeedReadiness(`${apiBase}/downloads/codic`)
-    if (!readiness.ready) {
+    await autoUpdater.downloadUpdate()
+  } catch (error) {
+    handleUpdateError(error)
+  }
+}
+
+const checkForCodicUpdates = async (isRetry = false, background = false) => {
+  if (updateCheckInFlight || ['downloaded', 'downloading'].includes(codicUpdateState.phase)) return codicUpdateState
+  if (!isRetry) clearUpdateRetry(true)
+  if (process.platform !== 'win32' || !app.isPackaged) return emitUpdateState({
+    phase: 'unsupported', available: false, latestVersion: null,
+    message: 'Automatic updates require a signed Windows installation. See downloads for other builds.',
+  })
+  updateCheckInFlight = true
+  verifiedUpdate = false
+  emitUpdateState({
+    phase: 'checking', available: false, latestVersion: null, checkedAt: Date.now(),
+    message: 'Checking the Codeva release catalog…',
+  })
+  try {
+    const catalog = await fetchCodicUpdateFeedReadiness(apiBase + '/downloads/codic')
+    if (!isNewStableVersion(catalog.version, app.getVersion())) {
       clearUpdateRetry(true)
       return emitUpdateState({
-        phase: 'not-available', available: false, latestVersion: readiness.version || app.getVersion(),
-        percent: null, transferredBytes: null, totalBytes: null, bytesPerSecond: null,
-        message: 'No checksum-verified Codic update has been published yet.',
+        phase: 'not-available', available: false, latestVersion: catalog.version, percent: null,
+        transferredBytes: null, totalBytes: null, bytesPerSecond: null,
+        message: catalog.version ? 'No newer stable version is available.' : 'No Windows installer is currently published.',
+      })
+    }
+    if (!catalog.ready || !codicUpdateState.canAutoUpdate) {
+      clearUpdateRetry(true)
+      return emitUpdateState({
+        phase: 'manual', available: true, latestVersion: catalog.version, percent: null,
+        transferredBytes: null, totalBytes: null, bytesPerSecond: null,
+        message: 'Codic ' + catalog.version + ' is available. This release requires a manual installation.',
       })
     }
     const result = await autoUpdater.checkForUpdates()
-    if (!result && (codicUpdateState.phase as CodicUpdateCheck['phase']) === 'checking') {
-      return emitUpdateState({ phase: 'not-available', available: false, message: `Codic ${app.getVersion()} is up to date.` })
+    if (!result?.isUpdateAvailable) {
+      return emitUpdateState({ phase: 'not-available', available: false, message: 'No applicable update is available.' })
+    }
+    if (!matchesUpdateManifest(catalog, result.updateInfo)) throw new Error('The release details changed. Check again before downloading.')
+    clearUpdateRetry(true)
+    verifiedUpdate = true
+    emitUpdateState({
+      phase: 'available', available: true, latestVersion: catalog.version, percent: 0,
+      transferredBytes: 0, totalBytes: null, bytesPerSecond: 0, message: 'Codic ' + catalog.version + ' is available.',
+    })
+    if ((!background || automaticChecks()) && desktopIntegration?.settings.get<boolean>('automaticUpdateDownloads')) {
+      await downloadCodicUpdate()
     }
     return codicUpdateState
   } catch (error) {
     return handleUpdateError(error)
   } finally {
     updateCheckInFlight = false
+  }
+}
+
+const configureUpdateSchedule = () => {
+  stopUpdateSchedule?.()
+  stopUpdateSchedule = undefined
+  clearUpdateRetry(true)
+  if (automaticChecks()) stopUpdateSchedule = startUpdateSchedule(() => { void checkForCodicUpdates(false, true) })
+}
+
+const installCodicUpdate = (idle = false) => {
+  if (!verifiedUpdate || !codicUpdateState.canAutoUpdate || codicUpdateState.phase !== 'downloaded') {
+    throw new Error('Download a verified update before installing it.')
+  }
+  if (runtimeBridge?.activePrimaryRunCount() || desktopIntegration?.engine?.hasActiveRun() || terminalSessions.size) {
+    throw new Error('Finish active tasks and close terminals before restarting Codic.')
+  }
+  autoUpdater.quitAndInstall(idle, true)
+}
+
+const checkIdleInstall = () => {
+  if (codicUpdateState.phase !== 'downloaded' || appIsQuitting) return
+  if (!mayRestartWhenIdle({
+    enabled: desktopIntegration?.settings.get<boolean>('autoInstallUpdatesWhenIdle') === true,
+    idleSeconds: powerMonitor.getSystemIdleTime(),
+    activeRuns: runtimeBridge?.activePrimaryRunCount() ?? 0,
+    terminals: terminalSessions.size,
+    windowsVisible: BrowserWindow.getAllWindows().some(window => window !== companionWindow && window.isVisible()),
+  })) return
+  try { installCodicUpdate(true) } catch (error) {
+    emitUpdateState({ message: error instanceof Error ? error.message : 'Open settings to restart Codic.' })
   }
 }
 
@@ -317,29 +392,28 @@ const storeAuthValue = (key: string, value: string | null) => {
   renameSync(temporaryPath, file)
 }
 
-const saveHandoffVerifier = (verifier: string) => {
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure token storage is unavailable on this device.')
-  const file = handoffVerifierPath()
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  const temporaryPath = `${file}.${randomUUID()}.tmp`
-  writeFileSync(temporaryPath, safeStorage.encryptString(verifier), { mode: 0o600 })
-  renameSync(temporaryPath, file)
-}
-
-const consumeHandoffVerifier = () => {
-  const file = handoffVerifierPath()
-  if (!existsSync(file)) throw new Error('The Codic sign-in request expired. Start sign-in again.')
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure token storage is unavailable on this device.')
-  try {
-    const verifier = safeStorage.decryptString(readFileSync(file))
-    unlinkSync(file)
-    if (!/^[A-Za-z0-9_-]{43}$/.test(verifier)) throw new Error('Invalid sign-in request.')
-    return verifier
-  } catch {
-    try { unlinkSync(file) } catch { /* The request is already unavailable. */ }
-    throw new Error('The Codic sign-in request expired. Start sign-in again.')
-  }
-}
+const signIn = createSignIn({
+  read() {
+    const file = handoffVerifierPath()
+    if (!existsSync(file)) return null
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is unavailable on this device.')
+    try {
+      return { verifier: safeStorage.decryptString(readFileSync(file)), created: statSync(file).mtimeMs }
+    } catch { return null }
+  },
+  write(verifier) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is unavailable on this device.')
+    const file = handoffVerifierPath()
+    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    const temporaryPath = file + '.' + randomUUID() + '.tmp'
+    writeFileSync(temporaryPath, safeStorage.encryptString(verifier), { mode: 0o600 })
+    renameSync(temporaryPath, file)
+  },
+  clear() {
+    const file = handoffVerifierPath()
+    if (existsSync(file)) unlinkSync(file)
+  },
+}, apiBase)
 
 const requireAccessToken = () => {
   const token = readAccessToken()
@@ -358,7 +432,7 @@ const isTaskWindowOwner = (event: Electron.IpcMainInvokeEvent, taskId: string) =
   return Boolean(owner && !owner.isDestroyed() && owner.webContents === event.sender)
 }
 
-const requestJson = async <T>(pathName: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<T> => {
+const requestJson = async <T>(pathName: string, method: 'GET' | 'POST' | 'DELETE' | 'PUT', body?: unknown): Promise<T> => {
   const token = requireAccessToken()
   const response = await fetch(`${apiBase}/${pathName}`, {
     method,
@@ -404,25 +478,6 @@ const getOwnedTerminal = (event: Electron.IpcMainInvokeEvent, sessionId: unknown
   return session
 }
 
-const redeemCodicAuthHandoff = async (ticket: string, verifier: string) => {
-  const response = await fetch(`${apiBase}/codic/auth-handoffs/redeem`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ticket, verifier }),
-    signal: AbortSignal.timeout(30_000),
-    cache: 'no-store',
-  })
-  const payload = await response.json().catch(() => ({})) as { error?: unknown; session?: unknown }
-  if (!response.ok || !payload.session || typeof payload.session !== 'object') {
-    const message = response.status === 404
-      ? 'This Codeva server does not have Codic sign-in enabled yet. Update the Codeva service and start sign-in again.'
-      : typeof payload.error === 'string' ? payload.error : `Codeva returned HTTP ${response.status}.`
-    throw new Error(message)
-  }
-  const session = payload.session as Record<string, unknown>
-  if (typeof session.access_token !== 'string' || typeof session.refresh_token !== 'string') throw new Error('Codeva returned an invalid sign-in session.')
-  return { access_token: session.access_token, refresh_token: session.refresh_token }
-}
 
 const getDeviceId = () => {
   const file = deviceIdPath()
@@ -479,10 +534,8 @@ const redactHistoryValue = (value: unknown, depth = 0): unknown => {
 const handleDeepLink = (value: string) => {
   const callback = parseCodicAuthCallback(value)
   if (!callback) return
-  const target = mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()
-    ? mainWindow
-    : BrowserWindow.getAllWindows().find((window) => !window.isDestroyed() && !window.webContents.isDestroyed())
-  if (target) {
+  const target = signInWindow && !signInWindow.isDestroyed() ? signInWindow : mainWindow
+  if (target && !target.isDestroyed() && !target.webContents.isDestroyed() && !target.webContents.isLoadingMainFrame()) {
     if (target.isMinimized()) target.restore()
     target.show()
     target.focus()
@@ -498,7 +551,7 @@ if (!protocolLock) {
 } else {
   app.on('second-instance', (_event, commandLine) => {
     const url = findCodicAuthCallback(commandLine)
-    if (url) handleDeepLink(url)
+    if (url) { handleDeepLink(url); return }
     const target = mainWindow && !mainWindow.isDestroyed()
       ? mainWindow
       : BrowserWindow.getAllWindows().find((window) => !window.isDestroyed())
@@ -516,15 +569,15 @@ if (!protocolLock) {
   const startupCallback = findCodicAuthCallback(process.argv)
   if (startupCallback) handleDeepLink(startupCallback)
 
-  const createWindow = async (initialThread?: { workspacePath: string; threadId: string }, options: { makeMain?: boolean; empty?: boolean } = {}) => {
+  const createWindow = async (initialThread?: { workspacePath: string; threadId: string }, options: { makeMain?: boolean; empty?: boolean; chat?:string } = {}) => {
     const iconPath = app.isPackaged
       ? path.join(process.resourcesPath, 'icon.ico')
       : path.join(app.getAppPath(), 'assets', 'brand', 'codic-icon.ico')
     const window = new BrowserWindow({
       width: 1480,
       height: 940,
-      minWidth: 360,
-      minHeight: 540,
+      minWidth: MIN_WINDOW.width,
+      minHeight: MIN_WINDOW.height,
       show: false,
       frame: false,
       backgroundColor: '#10110f',
@@ -544,7 +597,8 @@ if (!protocolLock) {
     window.webContents.setWindowOpenHandler(({ url }) => {
       try {
         const parsed = new URL(url)
-        if (parsed.protocol === 'https:') void shell.openExternal(parsed.toString())
+        const local = parsed.protocol === 'http:' && ['127.0.0.1','[::1]','localhost'].includes(parsed.hostname)
+        if (!parsed.username && !parsed.password && (local || parsed.protocol === 'https:')) void shell.openExternal(parsed.toString()).catch(() => {})
       } catch {
         // Reject malformed links.
       }
@@ -566,11 +620,18 @@ if (!protocolLock) {
     const sendWindowState = () => {
       if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('codic:window-state', { maximized: window.isMaximized() })
     }
+    window.on('close', (event) => {
+      // Keep running in the tray when the user chose that and the app is not quitting.
+      if (mainWindow === window && !appIsQuitting && desktopIntegration?.shouldHideInsteadOfClose()) {
+        event.preventDefault()
+        window.hide()
+      }
+    })
     window.on('maximize', sendWindowState)
     window.on('unmaximize', sendWindowState)
-    window.webContents.once('did-finish-load', () => {
+    window.webContents.on('did-finish-load', () => {
       sendWindowState()
-      if (pendingAuthCallback && !window.isDestroyed() && !window.webContents.isDestroyed()) {
+      if (pendingAuthCallback && window === (signInWindow ?? mainWindow) && !window.isDestroyed() && !window.webContents.isDestroyed()) {
         window.webContents.send('codic:auth-callback', pendingAuthCallback)
         pendingAuthCallback = null
       }
@@ -580,6 +641,7 @@ if (!protocolLock) {
     // `closed` callback can throw “Object has been destroyed” on Windows.
     const ownerContents = window.webContents
     window.on('closed', () => {
+      if (signInWindow === window) signInWindow = null
       if (mainWindow === window) {
         mainWindow = null
         if (companionWindow && !companionWindow.isDestroyed()) companionWindow.close()
@@ -600,26 +662,30 @@ if (!protocolLock) {
     if (isDevelopment) {
       const rendererUrl = new URL(devRendererUrl)
       if (initialThread) {
+        rendererUrl.hash = '/classic'
         rendererUrl.searchParams.set('project', initialThread.workspacePath)
         rendererUrl.searchParams.set('thread', initialThread.threadId)
       }
       if (options.empty) rendererUrl.searchParams.set('new', '1')
+      if (options.chat) rendererUrl.hash = '/local/'+encodeURIComponent(options.chat)
       await window.loadURL(rendererUrl.toString())
     } else {
       await window.loadFile(getExpectedRendererPath(), initialThread
-        ? { query: { project: initialThread.workspacePath, thread: initialThread.threadId } }
-        : options.empty ? { query: { new: '1' } } : undefined)
+        ? { hash: '/classic', query: { project: initialThread.workspacePath, thread: initialThread.threadId } }
+        : options.chat ? {hash:'/local/'+encodeURIComponent(options.chat)} : options.empty ? { query: { new: '1' } } : undefined)
     }
     return window
   }
 
+  const companionState = () => ({enabled:companionEnabled, activity:companionActivity, library:petLibrary, shortcut:petShortcut})
   const publishCompanionState = () => {
-    const state = { enabled: companionEnabled, activity: companionActivity }
+    const state = companionState()
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
       mainWindow.webContents.send('codic:companion-state', state)
     }
     if (companionWindow && !companionWindow.isDestroyed() && !companionWindow.webContents.isDestroyed()) {
       companionWindow.webContents.send('codic:companion-activity', companionActivity)
+      companionWindow.webContents.send('codic:companion-state', state)
     }
     return state
   }
@@ -655,10 +721,12 @@ if (!protocolLock) {
     const temporary = `${file}.tmp`
     try {
       mkdirSync(path.dirname(file), { recursive: true })
-      writeFileSync(temporary, JSON.stringify({ enabled: companionEnabled, bounds: companionBounds }), { encoding: 'utf8', mode: 0o600 })
+      writeFileSync(temporary, JSON.stringify({ enabled: companionEnabled, bounds: companionBounds, library:petLibrary }), { encoding: 'utf8', mode: 0o600 })
       renameSync(temporary, file)
+      return true
     } catch {
       try { unlinkSync(temporary) } catch { /* A failed optional position save should not interrupt Codic. */ }
+      return false
     }
   }
 
@@ -668,6 +736,7 @@ if (!protocolLock) {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return
       const candidate = value as Record<string, unknown>
       companionEnabled = candidate.enabled === true
+      try { petLibrary=validateLibrary(candidate.library) } catch { petLibrary=defaultLibrary }
       const bounds = candidate.bounds
       if (bounds && typeof bounds === 'object' && !Array.isArray(bounds)) {
         const saved = bounds as Record<string, unknown>
@@ -689,6 +758,7 @@ if (!protocolLock) {
 
   const createCompanionWindow = async () => {
     if (companionWindow && !companionWindow.isDestroyed()) {
+      companionWindow.setIgnoreMouseEvents(false)
       companionWindow.showInactive()
       return companionWindow
     }
@@ -792,16 +862,34 @@ if (!protocolLock) {
     publishCompanionState()
   }
 
+  const showPet = async (focus=false) => {
+    companionEnabled = true
+    try {
+      const window = await createCompanionWindow()
+      if (companionEnabled && focus && !window.isDestroyed()) {window.show(); window.focus()}
+    } catch (error) {
+      companionEnabled = false
+      throw error
+    } finally {
+      saveCompanionPreferences()
+      publishCompanionState()
+    }
+  }
+
   app.whenReady().then(async () => {
-    if (isDevelopment && process.argv[1]) {
-      app.setAsDefaultProtocolClient('codic', process.execPath, [path.resolve(process.argv[1])])
-    } else {
+    // Disposable test copies and development builds must not replace the installed protocol handler.
+    if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
       app.setAsDefaultProtocolClient('codic')
     }
     readCompanionPreferences()
     configureAutoUpdater()
     localStore = CodicLocalStore.open(path.join(app.getPath('userData'), 'codic.sqlite'))
+    const providers=new ProviderStore(path.join(app.getPath('userData'),'providers'),safeStorage,()=>{
+      const user=readSession()?.user as {id?:unknown}|undefined
+      return typeof user?.id==='string' ? user.id : null
+    },data=>requestJson('codic/direct-usage','POST',data))
     runtimeBridge = new CodicRuntimeBridge({
+      providers,
       apiBaseUrl: apiBase,
       getAccessToken: async () => readAccessToken(),
       onEvent: (event, taskId) => {
@@ -821,6 +909,7 @@ if (!protocolLock) {
             // A local history write failure must not interrupt the user's agent run.
           }
         }
+        desktopIntegration?.engine?.handleRuntimeEvent(event, taskId)
         emitRuntimeEvent(event, taskId)
         if (event.type === 'run_finished') ephemeralTaskIds.delete(taskId)
       },
@@ -836,9 +925,9 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:open-website', async (event, page: unknown) => {
       assertTrustedSender(event)
-      const allowedPages = new Set(['/help', '/status', '/contact', '/codic', '/downloads/codic'])
+      const allowedPages = new Set(['/help', '/status', '/contact', '/codic', '/codic/account', '/community', '/downloads/codic', '/pricing', '/privacy-policy', '/terms-of-service'])
       if (typeof page !== 'string' || !allowedPages.has(page)) throw new Error('Choose a Codeva help page.')
-      await shell.openExternal(`https://cybermindcli.info${page}`)
+      await shell.openExternal(new URL(page, website).href)
     })
     ipcMain.handle('codic:check-updates', async (event): Promise<CodicUpdateCheck> => {
       assertTrustedSender(event)
@@ -850,15 +939,11 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:download-update', async (event) => {
       assertTrustedSender(event)
-      if (process.platform !== 'win32' || !app.isPackaged || codicUpdateState.phase !== 'available') {
-        throw new Error('A Windows update must be available before it can be downloaded.')
-      }
-      await autoUpdater.downloadUpdate()
+      await downloadCodicUpdate()
     })
     ipcMain.handle('codic:install-update', (event) => {
       assertTrustedSender(event)
-      if (process.platform !== 'win32' || codicUpdateState.phase !== 'downloaded') throw new Error('Download a Codic update before installing it.')
-      autoUpdater.quitAndInstall(false, true)
+      installCodicUpdate()
     })
     ipcMain.handle('codic:task-manager-data', (event): CodicDiagnostics => {
       assertSignedInSender(event)
@@ -898,6 +983,45 @@ if (!protocolLock) {
       performanceTraceRunning = false
       return savedPath
     })
+    const snapshotDir = path.join(app.getPath('userData'), 'snapshots')
+    const snapshotName = /^Codic-[0-9T.Z-]+-[a-f0-9]{8}\.(png|jpg|md)$/
+    ipcMain.handle('codic:snapshot-save', async (event, rect: Electron.Rectangle, markdown: unknown) => {
+      assertSignedInSender(event)
+      const scale = event.sender.getZoomFactor()
+      const values = [rect.x,rect.y,rect.width,rect.height].map(n => Math.round(n * scale))
+      const [x,y,width,height] = values
+      if (!values.every(Number.isFinite) || x<0 || y<0 || width<1 || height<1 || width*height>32000000) throw new Error('No visible chat to capture.')
+      const format = desktopIntegration?.settings.get<string>('snapshotFormat')
+      const ext = format === 'markdown' ? 'md' : format === 'jpeg' ? 'jpg' : 'png'
+      const name = 'Codic-' + new Date().toISOString().replaceAll(':','-') + '-' + randomUUID().slice(0,8) + '.' + ext
+      let data: Buffer | string
+      if (ext === 'md') {
+        if (typeof markdown !== 'string' || !markdown.trim() || markdown.length > 4000000) throw new Error('The conversation is empty or too long for a Markdown snapshot.')
+        data = markdown
+      } else {
+        const image = await event.sender.capturePage({x,y,width,height})
+        if (image.isEmpty()) throw new Error('Failed to capture the visible chat.')
+        data = ext === 'jpg' ? image.toJPEG(90) : image.toPNG()
+      }
+      await mkdir(snapshotDir,{recursive:true})
+      await writeFile(path.join(snapshotDir,name),data,{flag:'wx'})
+      return name
+    })
+    ipcMain.handle('codic:snapshot-list', async event=>{
+      assertSignedInSender(event)
+      if (!existsSync(snapshotDir)) return []
+      return (await readdir(snapshotDir)).filter(n=>snapshotName.test(n)).sort().reverse().slice(0,20)
+    })
+    ipcMain.handle('codic:snapshot-show', async (event,name:unknown)=>{
+      assertSignedInSender(event)
+      await mkdir(snapshotDir,{recursive:true})
+      if (typeof name==='string' && snapshotName.test(name)) shell.showItemInFolder(path.join(snapshotDir,name))
+      else {
+        const error = await shell.openPath(snapshotDir)
+        if (error) throw new Error(error)
+      }
+    })
+    const closeBrowserTabs = installBrowserTabs(assertSignedInSender, { apiBaseUrl:apiBase, getAccessToken:async()=>requireAccessToken() })
     ipcMain.handle('codic:browser-open', async (event, requestedUrl: unknown) => {
       assertSignedInSender(event)
       const target = typeof requestedUrl === 'string' && requestedUrl ? requestedUrl : 'https://cybermindcli.info/help'
@@ -971,6 +1095,20 @@ if (!protocolLock) {
       if (result.canceled || !result.filePaths[0]) return null
       const chosenPath = realpathSync(path.resolve(result.filePaths[0]))
       const name = path.basename(chosenPath) || chosenPath
+      if (localStore) {
+        const existing = localStore.findProjectByPath(chosenPath)
+        localStore.addProject({ id: existing?.id || randomUUID(), path: chosenPath, name })
+      }
+      return { path: chosenPath, name }
+    })
+    // "Start without a project": a scratch working directory under the Codic data folder, registered like any
+    // other saved project. Seamed so a future build can point scratch work somewhere else.
+    ipcMain.handle('codic:create-scratch-workspace', (event) => {
+      assertSignedInSender(event)
+      const scratchRoot = path.join(app.getPath('userData'), 'scratchpad')
+      mkdirSync(scratchRoot, { recursive: true })
+      const chosenPath = realpathSync(path.resolve(scratchRoot))
+      const name = 'Scratchpad'
       if (localStore) {
         const existing = localStore.findProjectByPath(chosenPath)
         localStore.addProject({ id: existing?.id || randomUUID(), path: chosenPath, name })
@@ -1110,8 +1248,12 @@ if (!protocolLock) {
           typeof value.model !== 'string' || typeof value.nextRunAt !== 'string' ||
           (value.sourceThreadId !== null && (typeof value.sourceThreadId !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.sourceThreadId))) ||
           (value.reasoningEffort !== 'low' && value.reasoningEffort !== 'medium' && value.reasoningEffort !== 'high') ||
-          (value.recurrence !== 'once' && value.recurrence !== 'daily' && value.recurrence !== 'weekly')) {
+          (value.recurrence !== 'once' && value.recurrence !== 'daily' && value.recurrence !== 'weekly' && value.recurrence !== 'interval')) {
         throw new Error('Enter a valid scheduled task.')
+      }
+      const intervalMinutes = value.recurrence === 'interval' ? Number(value.intervalMinutes) : null
+      if (value.recurrence === 'interval' && (!Number.isInteger(intervalMinutes) || (intervalMinutes as number) < 1 || (intervalMinutes as number) > 10_080)) {
+        throw new Error('Choose an interval between 1 and 10080 minutes.')
       }
       const project = requireSavedProject(value.workspacePath)
       const existing = localStore.listScheduledTasks(project.id)
@@ -1133,6 +1275,7 @@ if (!protocolLock) {
         model: value.model,
         reasoningEffort: value.reasoningEffort,
         recurrence: value.recurrence,
+        intervalMinutes,
         nextRunAt: nextRun.toISOString(),
       })
     })
@@ -1188,6 +1331,10 @@ if (!protocolLock) {
       if (typeof value !== 'string' || value.length > 1_000_000) throw new Error('The selected text is too large to copy.')
       clipboard.writeText(value)
     })
+    ipcMain.handle('codic:auth-status', (event) => {
+      assertTrustedSender(event)
+      return !!readAccessToken()
+    })
     ipcMain.handle('codic:auth-storage-get', (event, key: string) => {
       assertTrustedSender(event)
       if (key !== 'codic-auth') throw new Error('Unsupported secure-storage key.')
@@ -1203,8 +1350,18 @@ if (!protocolLock) {
       assertTrustedSender(event)
       storeAuthValue(key, null)
       if (key === 'codic-auth') {
+        signIn.cancel()
+        signInWindow = null
+        pendingAuthCallback = null
+        closeBrowserTabs()
         localPreviewAccessGranted = false
+        desktopIntegration?.engine?.stopAll()
         runtimeBridge?.cancelAll()
+        companionTaskActivities.clear()
+        if (companionActivityTimer) clearTimeout(companionActivityTimer)
+        companionActivityTimer = null
+        companionActivity = 'idle'
+        publishCompanionState()
         for (const session of terminalSessions.values()) session.terminal.kill()
         terminalSessions.clear()
         for (const window of BrowserWindow.getAllWindows()) {
@@ -1223,24 +1380,30 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:auth-begin-codeva-sign-in', async (event) => {
       assertTrustedSender(event)
-      const verifier = randomBytes(32).toString('base64url')
-      const challenge = createHash('sha256').update(verifier).digest('base64url')
-      saveHandoffVerifier(verifier)
-      const loginUrl = new URL('https://www.cybermindcli.info/auth/login')
-      loginUrl.searchParams.set('redirect', 'codic')
-      loginUrl.searchParams.set('challenge', challenge)
-      try {
-        await shell.openExternal(loginUrl.href)
-      } catch (error) {
-        try { unlinkSync(handoffVerifierPath()) } catch { /* Remove a stale sign-in verifier. */ }
-        throw error
-      }
+      signInWindow = BrowserWindow.fromWebContents(event.sender)
+      await shell.openExternal(signIn.login())
+    })
+    ipcMain.handle('codic:auth-paste-link', async (event) => {
+      assertTrustedSender(event)
+      const callback = parseCodicAuthCallback((await clipboard.readText()).trim())
+      if (!callback) throw new Error('Copy the sign-in link from the Codeva confirmation page first.')
+      signInWindow = BrowserWindow.fromWebContents(event.sender)
+      handleDeepLink(callback)
     })
     ipcMain.handle('codic:auth-redeem-handoff', async (event, ticket: unknown) => {
       assertTrustedSender(event)
-      if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw new Error('The Codic sign-in link is invalid. Start sign-in again.')
-      const verifier = consumeHandoffVerifier()
-      return redeemCodicAuthHandoff(ticket, verifier)
+      const session = await signIn.redeem(ticket)
+      signInWindow = null
+      return session
+    })
+    ipcMain.handle('codic:transcribe', async (event, audio: unknown) => {
+      assertSignedInSender(event)
+      if (!(audio instanceof Uint8Array) || audio.length <= 44 || audio.length > 1_920_044) throw new Error('Invalid voice recording.')
+      const wav = Buffer.from(audio)
+      if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') throw new Error('Expected WAV audio.')
+      const result = await requestJson<{ text: string }>('tts/stt', 'POST', { audio_base64: wav.toString('base64'), mime_type: 'audio/wav' })
+      if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('No speech detected. Try recording again.')
+      return result.text.trim()
     })
     ipcMain.handle('codic:models', async (event) => {
       assertSignedInSender(event)
@@ -1268,9 +1431,10 @@ if (!protocolLock) {
       const reasoningEffort = value.reasoningEffort === 'medium' || value.reasoningEffort === 'high' ? value.reasoningEffort : 'low'
       const approvalPolicy = value.approvalPolicy === 'full-access' ? 'full-access' : value.approvalPolicy === 'safe-reads' ? 'safe-reads' : 'ask'
       const subagentsEnabled = value.subagentsEnabled !== false
+      const swarmQuestion = explicitSwarmQuestion(value.prompt, subagentsEnabled)
       const maxParallelSubagents = Number.isInteger(value.maxParallelSubagents)
-        ? Math.max(1, Math.min(3, Number(value.maxParallelSubagents)))
-        : 3
+        ? Math.max(1, Math.min(MAX_HELPERS, Number(value.maxParallelSubagents)))
+        : DEFAULT_HELPERS
       let messages: Array<{ role: 'user' | 'assistant'; content: string }> | undefined
       if (value.messages !== undefined) {
         if (!Array.isArray(value.messages) || value.messages.length > 80) throw new Error('This conversation is too long to send in one task.')
@@ -1332,6 +1496,7 @@ if (!protocolLock) {
           approvalPolicy,
           subagentsEnabled,
           maxParallelSubagents,
+          swarmQuestion,
           conversationId: threadId,
           ...(messages ? { messages } : {}),
           taskId,
@@ -1373,6 +1538,178 @@ if (!protocolLock) {
       assertSignedInSender(event)
       const project = requireSavedProject(workspacePath)
       return readWorkspaceDiff(project.path)
+    })
+    ipcMain.handle('codic:project-list-files', (event, workspacePath: unknown) => {
+      assertSignedInSender(event)
+      return listProjectFiles(requireSavedProject(workspacePath).path)
+    })
+    ipcMain.handle('codic:project-search', (event, workspacePath: unknown, query: unknown) => {
+      assertSignedInSender(event)
+      if (typeof query !== 'string' || query.length > 200) throw new Error('Enter a shorter search.')
+      return searchProject(requireSavedProject(workspacePath).path, query)
+    })
+    ipcMain.handle('codic:project-probe-editors', (event) => {
+      assertSignedInSender(event)
+      return probeEditors(process.env, process.platform)
+    })
+    ipcMain.handle('codic:project-open-in-editor', async (event, request: unknown) => {
+      assertSignedInSender(event)
+      if (!request || typeof request !== 'object') throw new Error('Choose an editor.')
+      const value = request as Record<string, unknown>
+      const project = requireSavedProject(value.workspacePath)
+      let target = project.path
+      if (typeof value.file === 'string' && value.file) {
+        const file = resolveInsideProject(project.path, value.file)
+        if (!file) throw new Error('That file is outside the project.')
+        target = file
+      }
+      if (value.editorId === FILE_MANAGER_ID) {
+        if (target === project.path) { const error = await shell.openPath(target); if (error) throw new Error(error) }
+        else shell.showItemInFolder(target)
+        return
+      }
+      const spec = EDITORS.find((editor) => editor.id === value.editorId)
+      const launcher = spec ? editorLauncher(spec, process.env, process.platform) : null
+      if (!spec || !launcher) throw new Error('That editor is not installed.')
+      const viaShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(launcher)
+      if (viaShell && !(isShellSafePath(target) && isShellSafePath(launcher))) throw new Error('This path cannot be opened from a command launcher. Use File Explorer instead.')
+      const child = spawnProcess(viaShell ? `"${launcher}"` : launcher, [viaShell ? `"${target}"` : target], { detached: true, stdio: 'ignore', shell: viaShell, windowsHide: true })
+      await new Promise<void>((resolve,reject)=>{
+        child.once('error',()=>reject(new Error('Could not start '+spec.label+'. Check its installation.')))
+        child.once('spawn',()=>{child.unref();resolve()})
+      })
+    })
+    ipcMain.handle('codic:project-init-git', async (event, workspacePath: unknown) => {
+      assertSignedInSender(event)
+      const project = requireSavedProject(workspacePath)
+      const diff = await readWorkspaceDiff(project.path)
+      if (diff.isGitRepository) return { initialized: false }
+      await new Promise<void>((resolve, reject) => {
+        execFile('git', ['init'], { cwd: project.path, windowsHide: true, timeout: 20_000 }, (error) => (error ? reject(new Error('Git could not initialize this folder. Check that Git is installed.')) : resolve()))
+      })
+      return { initialized: true }
+    })
+    ipcMain.handle('codic:devices', async (event) => {
+      assertSignedInSender(event)
+      const { devices } = await requestJson<{ devices: import('../shared/contracts.js').RegisteredDevice[] }>('codic/devices', 'GET')
+      const current = getDeviceId()
+      return devices.map(device => ({ ...device, current: device.device_id === current }))
+    })
+    ipcMain.handle('codic:remove-device', async (event, id: unknown) => {
+      assertSignedInSender(event)
+      if (typeof id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) || id === getDeviceId()) throw new Error('Select a different registered device.')
+      await requestJson('codic/devices/' + id, 'DELETE')
+    })
+    ipcMain.handle('codic:privacy', async (event, patch: unknown) => {
+      assertSignedInSender(event)
+      if (patch !== undefined && (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
+        !Object.keys(patch).length || Object.entries(patch).some(([key, value]) => !['shareUsage', 'saveHistory', 'improveModels'].includes(key) || typeof value !== 'boolean'))) {
+        throw new Error('Invalid privacy setting.')
+      }
+      const result = await requestJson<{ privacy: import('../shared/contracts.js').AccountPrivacy }>('coder/privacy', patch ? 'PUT' : 'GET', patch)
+      return result.privacy
+    })
+    ipcMain.handle('codic:account-summary', async (event) => {
+      assertSignedInSender(event)
+      return requestJson('coder/account', 'GET')
+    })
+    ipcMain.handle('codic:account-profile', async (event, update: unknown) => {
+      assertSignedInSender(event)
+      const result = await requestJson<{profile?: import('../shared/contracts.js').CodicProfile}>(
+        'coder/profile', update === undefined ? 'GET' : 'PUT', update,
+      )
+      if (!result.profile) throw new Error('Profile service unavailable.')
+      return result.profile
+    })
+    ipcMain.handle('codic:downloads-list', async (event) => {
+      assertSignedInSender(event)
+      return requestJson('coder/downloads', 'GET')
+    })
+    ipcMain.handle('codic:account-usage', async (event, days: unknown) => {
+      assertSignedInSender(event)
+      const range = Number.isInteger(days) && (days as number) >= 1 && (days as number) <= 90 ? (days as number) : 30
+      return requestJson(`coder/usage?days=${range}`, 'GET')
+    })
+    ipcMain.handle('codic:provider-status', async (event) => {
+      assertTrustedSender(event)
+      try {
+        const response = await fetch(`${apiBase}/status`, { signal: AbortSignal.timeout(8_000) })
+        if (!response.ok) return summarizeProviderStatus(null)
+        return summarizeProviderStatus(await response.json())
+      } catch {
+        return summarizeProviderStatus(null)
+      }
+    })
+
+    // ---- git and worktrees: every call is scoped to a saved project ------------------------------------------
+    const gitProject = (event: Electron.IpcMainInvokeEvent, workspacePath: unknown) => {
+      assertSignedInSender(event)
+      return requireSavedProject(workspacePath).path
+    }
+    const gitRequest = (request: unknown): Record<string, unknown> => {
+      if (!request || typeof request !== 'object') throw new Error('Invalid git request.')
+      return request as Record<string, unknown>
+    }
+    ipcMain.handle('codic:git-status', (event, workspacePath: unknown) => gitStatus(gitProject(event, workspacePath)))
+    ipcMain.handle('codic:git-changes', (event, workspacePath: unknown) => gitChanges(gitProject(event, workspacePath)))
+    ipcMain.handle('codic:git-branches', (event, workspacePath: unknown) => gitBranches(gitProject(event, workspacePath)))
+    ipcMain.handle('codic:git-create-branch', (event, request: unknown) => { const r = gitRequest(request); return gitCreateBranch(gitProject(event, r.workspacePath), String(r.name)) })
+    ipcMain.handle('codic:git-checkout', (event, request: unknown) => { const r = gitRequest(request); return gitCheckout(gitProject(event, r.workspacePath), String(r.name)) })
+    ipcMain.handle('codic:git-commit', (event, request: unknown) => {
+      const r = gitRequest(request)
+      const paths = Array.isArray(r.paths) ? r.paths.filter((p): p is string => typeof p === 'string') : []
+      return gitCommit(gitProject(event, r.workspacePath), String(r.message ?? ''), paths)
+    })
+    ipcMain.handle('codic:git-push', (event, request: unknown) => {
+      const r = gitRequest(request)
+      return gitPush(gitProject(event, r.workspacePath), { forceWithLease: r.forceWithLease === true })
+    })
+    ipcMain.handle('codic:git-worktrees', (event, workspacePath: unknown) => listWorktrees(gitProject(event, workspacePath)))
+    ipcMain.handle('codic:git-worktree-create', (event, request: unknown) => {
+      const r = gitRequest(request)
+      const root = desktopIntegration?.settings.get<string>('git-worktree-root') ?? ''
+      return createWorktree(gitProject(event, r.workspacePath), { branch: String(r.branch), baseRef: typeof r.baseRef === 'string' ? r.baseRef : undefined, root })
+    })
+    ipcMain.handle('codic:git-worktree-remove', (event, request: unknown) => { const r = gitRequest(request); return removeWorktree(gitProject(event, r.workspacePath), String(r.worktreePath)) })
+
+    // ---- GitHub pull requests: the token stays in main, encrypted with the OS keychain ------------------------
+    const githubTokens = new GithubTokenStore(path.join(app.getPath('userData'), 'github-token.bin'), {
+      available: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (text) => safeStorage.encryptString(text),
+      decrypt: (data) => safeStorage.decryptString(data),
+    })
+    const github = new GithubClient(() => githubTokens.get())
+    ipcMain.handle('codic:github-connection', async (event) => {
+      assertTrustedSender(event)
+      try { return await github.connection() } catch { return { connected: githubTokens.get() !== null, login: null } }
+    })
+    ipcMain.handle('codic:github-connect', async (event, token: unknown) => {
+      assertTrustedSender(event)
+      if (!isPlausibleToken(token)) throw new Error('That does not look like a GitHub token.')
+      const previous = githubTokens.get()
+      githubTokens.set(token.trim())
+      try { return await github.connection() } catch (error) {
+        if (previous) githubTokens.set(previous); else githubTokens.clear()
+        throw error
+      }
+    })
+    ipcMain.handle('codic:github-disconnect', (event) => { assertTrustedSender(event); githubTokens.clear() })
+    const githubRepoFor = async (event: Electron.IpcMainInvokeEvent, workspacePath: unknown) => {
+      const status = await gitStatus(gitProject(event, workspacePath))
+      return parseGitHubRemote(status.remoteUrl)
+    }
+    ipcMain.handle('codic:github-pulls', async (event, request: unknown) => {
+      const r = gitRequest(request)
+      const repo = await githubRepoFor(event, r.workspacePath)
+      if (!repo) return { repo: null, pulls: [] }
+      const state = r.state === 'closed' || r.state === 'all' ? r.state : 'open'
+      return { repo, pulls: await github.listPulls(repo.owner, repo.repo, state) }
+    })
+    ipcMain.handle('codic:github-pull', async (event, request: unknown) => {
+      const r = gitRequest(request)
+      const repo = await githubRepoFor(event, r.workspacePath)
+      if (!repo) throw new Error('This project has no GitHub remote.')
+      return github.getPull(repo.owner, repo.repo, Number(r.number))
     })
     ipcMain.handle('codic:terminal-run', async (event, request: unknown) => {
       assertSignedInSender(event)
@@ -1495,8 +1832,23 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:companion-get-state', (event) => {
       assertTrustedSender(event)
-      if (event.sender !== mainWindow?.webContents) throw new Error('Only the Codic main window can manage the companion.')
-      return { enabled: companionEnabled, activity: companionActivity }
+      if (event.sender !== mainWindow?.webContents && event.sender !== companionWindow?.webContents) throw new Error('Open the main window to see pets.')
+      return companionState()
+    })
+    ipcMain.on('codic:companion-passthrough', (event,ignore) => {
+      if (event.sender!==companionWindow?.webContents || !isTrustedSender(event) || typeof ignore!=='boolean' || process.platform==='linux') return
+      companionWindow.setIgnoreMouseEvents(ignore, {forward:true})
+    })
+    ipcMain.handle('codic:companion-configure', (event, input:unknown) => {
+      assertTrustedSender(event)
+      if (event.sender!==mainWindow?.webContents) throw new Error('Use the main window to edit pets.')
+      const previous = petLibrary
+      petLibrary = validateLibrary(input)
+      if (!saveCompanionPreferences()) {
+        petLibrary = previous
+        throw new Error('Unable to save the pet library.')
+      }
+      return publishCompanionState()
     })
     ipcMain.handle('codic:companion-get-activity', (event) => {
       assertTrustedSender(event)
@@ -1509,17 +1861,7 @@ if (!protocolLock) {
       if (companionEnabled) {
         disableCompanion()
       } else {
-        companionEnabled = true
-        saveCompanionPreferences()
-        try {
-          await createCompanionWindow()
-          publishCompanionState()
-        } catch (error) {
-          companionEnabled = false
-          saveCompanionPreferences()
-          publishCompanionState()
-          throw error
-        }
+        await showPet()
       }
       return { enabled: companionEnabled }
     })
@@ -1573,6 +1915,30 @@ if (!protocolLock) {
       const window = BrowserWindow.fromWebContents(event.sender)
       if (!window || typeof value !== 'number' || !Number.isFinite(value)) return
       window.webContents.setZoomFactor(Math.min(1.5, Math.max(0.75, value)))
+    })
+    ipcMain.handle('codic:chat-action',async(event,id:unknown,action:unknown)=>{
+      assertSignedInSender(event)
+      if(typeof id!=='string' || !/^[0-9a-f-]{36}$/i.test(id) || !desktopIntegration?.engine) throw new Error('Choose a Codic chat.')
+      const {thread} = await desktopIntegration.engine.request('thread/read',{threadId:id}) as {thread:{turns:Array<{items:Array<{type:string;text?:string;content?:Array<{type:string;text?:string}>}>}>}}
+      if(action==='open') {
+        await createWindow(undefined,{makeMain:false,chat:id})
+        return true
+      }
+      if(action!=='save') throw new Error('Unknown chat action.')
+      // Include conversation text only. Tool transcripts, paths and attachments stay out of the shared file.
+      const content = thread.turns.flatMap(turn=>turn.items.flatMap(item=>{
+        if(item.type==='userMessage') return ['## You',item.content?.filter(c=>c.type==='text').map(c=>c.text).join(' ') ?? '']
+        if(item.type==='agentMessage') return ['## Codic',item.text ?? '']
+        return []
+      })).join('\n\n')
+      if(!content) throw new Error('There are no messages to share yet.')
+      const owner = BrowserWindow.fromWebContents(event.sender)
+      if(!owner) throw new Error('Open the chat to export it.')
+      const file = await dialog.showSaveDialog(owner,{title:'Save chat to share',defaultPath:'Codic chat.md',filters:[{name:'Markdown',extensions:['md']}]})
+      if(file.canceled || !file.filePath) return false
+      if(path.extname(file.filePath).toLowerCase()!=='.md') throw new Error('Save the conversation as a Markdown file.')
+      await writeFile(file.filePath,content,{encoding:'utf8',mode:0o600})
+      return true
     })
     ipcMain.handle('codic:open-thread-window', async (event, request: unknown) => {
       assertSignedInSender(event)
@@ -1633,6 +1999,22 @@ if (!protocolLock) {
               messages: [{ role: 'user', content: claimed.prompt }],
               taskId,
             }, reservationId)
+            // Only newly opted-in hooks send requests. Old simulation-only configurations stay inactive.
+            try {
+              const hooks = desktopIntegration?.settings.get<Record<string, string>>('scheduled-task-webhooks') ?? {}
+              const raw = hooks[projectPath] ?? hooks[due.workspacePath]
+              if (raw) {
+                const cfg = JSON.parse(raw) as { url?: string; secretEnv?: string; delivery?:boolean }
+                const key = hooks[projectPath] ? projectPath : due.workspacePath
+                if (cfg?.delivery === true && cfg.url && cfg.secretEnv) void deliverSignedWebhook({ url: cfg.url, secretEnv: cfg.secretEnv }, { taskId, scheduleId: claimed.id, title: claimed.title, firedAt: new Date().toISOString() })
+                  .then(result => {
+                    const current = desktopIntegration?.settings.get<Record<string,string>>('scheduled-task-webhooks')
+                    if (current?.[key] !== raw) return
+                    const last = (result.delivered ? 'Delivered' : 'Failed') + ' · ' + result.reason + ' · ' + new Date().toISOString()
+                    desktopIntegration?.settings.set('scheduled-task-webhooks',{...current,[key]:JSON.stringify({...cfg,last})})
+                  }).catch(()=>{})
+              }
+            } catch { /* A malformed webhook config never blocks the scheduled run. */ }
           } catch (error) {
             if (!claimed) continue
             const message = error instanceof Error ? String(redactHistoryValue(error.message)) : 'The scheduled task could not be started.'
@@ -1654,14 +2036,70 @@ if (!protocolLock) {
     schedulePollTimer = setInterval(() => { void pollScheduledTasks() }, 15_000)
     void pollScheduledTasks()
 
-    const initialUrl = findCodicAuthCallback(process.argv)
-    if (initialUrl) handleDeepLink(initialUrl)
+    desktopIntegration = setupDesktopIntegration({
+      assertTrustedSender: (event) => assertTrustedSender(event),
+      getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+      showMainWindow: () => {
+        const target = mainWindow && !mainWindow.isDestroyed() ? mainWindow : BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
+        if (!target) { void createWindow(); return }
+        if (target.isMinimized()) target.restore()
+        target.show()
+        target.focus()
+      },
+      readAccessToken: () => readAccessToken(),
+      apiBase,
+      checkForUpdates: () => { void checkForCodicUpdates() },
+      createEngine: (emit) => new LocalEngine({
+        providers,
+        emit,
+        readGoal: id => desktopIntegration?.settings.get<Record<string, string>>('thread-goals')?.[id],
+        skillsRoot: path.join(process.env.CYBERCODER_HOME || path.join(app.getPath('home'), '.cybercoder'), 'skills'),
+        stateFile: path.join(app.getPath('userData'), 'codic-engine.json'),
+        runtime: {
+          startTask: (request) => {
+            if (!runtimeBridge) throw new Error('The local runtime is not ready yet.')
+            return runtimeBridge.startTask(request)
+          },
+          cancelTask: (taskId) => runtimeBridge?.cancelTask(taskId),
+          cancelSubagent: (taskId, agentId) => runtimeBridge?.cancelSubagent(taskId, agentId) ?? false,
+          resolveApproval: (request) => runtimeBridge?.resolveApproval(request) ?? false,
+          listCheckpoints: (taskId, workspacePath) => runtimeBridge?.listCheckpoints(taskId, workspacePath) ?? [],
+          restoreCheckpoint: (taskId, workspacePath, seq) => {
+            if (!runtimeBridge) throw new Error('The local runtime is not ready yet.')
+            return runtimeBridge.restoreCheckpoint(taskId, workspacePath, seq)
+          },
+        },
+        loadModels: () => requestJson<CodicModelCatalog>('codic/models', 'GET'),
+        loadAccount: () => requestJson<Record<string, any>>('coder/account', 'GET'),
+        isAllowedPath: (target) => {
+          const resolved = path.resolve(target)
+          return (localStore?.listProjects() ?? []).some((project) => {
+            const relative = path.relative(path.resolve(project.path), resolved)
+            return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+          })
+        },
+      }),
+    })
     await createWindow()
+    for (const shortcut of ['Alt+Super+P', 'Alt+Super+Shift+P', 'Control+Alt+Shift+P']) {
+      try {
+        if (globalShortcut.register(shortcut, ()=>{ void showPet(true).catch(()=>undefined) })) {
+          petShortcut = shortcut
+          break
+        }
+      } catch { /* Try another combination if the OS reserves this one. */ }
+    }
     if (companionEnabled) await createCompanionWindow()
     publishCompanionState()
     if (process.platform === 'win32' && app.isPackaged) {
-      const startupUpdateTimer = setTimeout(() => { void checkForCodicUpdates() }, 4_000)
-      startupUpdateTimer.unref()
+      configureUpdateSchedule()
+      desktopIntegration.settings.subscribe(changed => {
+        if ('automaticUpdateChecks' in changed) configureUpdateSchedule()
+      })
+      if (codicUpdateState.canAutoUpdate) {
+        idleInstallTimer = setInterval(checkIdleInstall, 60_000)
+        idleInstallTimer.unref()
+      }
     }
   })
 
@@ -1671,6 +2109,9 @@ if (!protocolLock) {
 
   app.on('before-quit', () => {
     appIsQuitting = true
+    if (petShortcut) globalShortcut.unregister(petShortcut)
+    stopUpdateSchedule?.()
+    if (idleInstallTimer) clearInterval(idleInstallTimer)
     clearUpdateRetry()
     if (companionMoveTimer) clearTimeout(companionMoveTimer)
     companionMoveTimer = null
@@ -1679,6 +2120,8 @@ if (!protocolLock) {
     if (schedulePollTimer) clearInterval(schedulePollTimer)
     schedulePollTimer = null
     runtimeBridge?.cancelAll()
+    desktopIntegration?.dispose()
+    desktopIntegration = null
     for (const session of terminalSessions.values()) session.terminal.kill()
     terminalSessions.clear()
     if (browserWindow && !browserWindow.isDestroyed()) browserWindow.close()

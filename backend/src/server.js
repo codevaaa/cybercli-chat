@@ -55,6 +55,8 @@ import huntRoutes from './routes/hunt.routes.js'
 import compareRoutes from './routes/compare.routes.js'
 import brahmaRoutes from './routes/brahma.routes.js'
 import codicRoutes from './routes/codic.routes.js'
+import coderRoutes from './routes/coder.routes.js'
+import writingRoutes from './routes/writing.routes.js'
 import http from 'http'
 import ApiKey from './models/ApiKey.js'
 import Feedback from './models/Feedback.js'
@@ -67,10 +69,6 @@ import { PLANS } from './config/plans.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
-
-console.log('Supabase URL:', process.env.SUPABASE_URL ? 'SET' : 'NOT SET')
-console.log('Supabase Key:', process.env.SUPABASE_SERVICE_KEY ? 'SET' : 'NOT SET')
-console.log('MongoDB URI:', process.env.MONGODB_URI ? 'SET' : 'NOT SET')
 
 const app = express()
 app.set('trust proxy', 1) // Trust first proxy (Render/Vercel) to fix express-rate-limit X-Forwarded-For issue
@@ -103,7 +101,7 @@ app.use(helmet({
 
 app.use(cors({
   origin: (origin, callback) => {
-    const whitelist = process.env.FRONTEND_URL?.split(',') || []
+    const whitelist = process.env.FRONTEND_URL?.split(',').map(value => value.trim()) || []
     const defaults = [
       'http://localhost:5173',
       'http://localhost:3000',
@@ -115,11 +113,13 @@ app.use(cors({
       'https://cybermindcli.info',
       'https://www.cybermindcli.info'
     ]
-    const isChromeExtension = typeof origin === 'string' && origin.startsWith('chrome-extension://')
-    if (!origin || whitelist.includes(origin) || defaults.includes(origin) || origin === 'https://codeva-chat.vercel.app' || origin === 'https://codeva.vercel.app' || isChromeExtension) {
+    const extensionId = /^chrome-extension:\/\/([a-p]{32})$/.exec(origin || '')?.[1]
+    const allowedIds = process.env.CHROME_EXTENSION_IDS?.split(',').map(id => id.trim()).filter(Boolean)
+    const isChromeExtension = extensionId && (!allowedIds?.length || allowedIds.includes(extensionId))
+    if (!origin || whitelist.includes(origin) || defaults.includes(origin) || isChromeExtension) {
       callback(null, true)
     } else {
-      callback(new Error('Not allowed by CORS'))
+      callback(Object.assign(new Error('Not allowed by CORS'), { status: 403 }))
     }
   },
   credentials: true,
@@ -239,6 +239,8 @@ app.use('/api/v1/hunt', huntRoutes)
 app.use('/api/v1/compare', compareRoutes)
 app.use('/api/v1/brahma', brahmaRoutes)
 app.use('/api/v1/codic', codicRoutes)
+app.use('/api/v1/coder', coderRoutes)
+app.use('/api/v1/writing', writingRoutes)
 app.use('/v1', v1Routes)
 
 
@@ -250,10 +252,11 @@ app.use((req, res) => {
 // Error handler
 app.use(errorHandler)
 
-// Connect to MongoDB then listen
-const server = http.createServer(app)
-
-connectMongoDB().then(async () => {
+// Loading the app for a build check must not seed data, fork a worker or bind
+// a public port. The normal node src/server.js entry point performs startup.
+async function startServer() {
+  const server = http.createServer(app)
+  await connectMongoDB()
   // Seed feedback testimonials if none exist
   try {
     const feedbackCount = await Feedback.countDocuments()
@@ -329,7 +332,6 @@ connectMongoDB().then(async () => {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Codeva API server running on port ${PORT}`)
-    console.log(`Environment: ${process.env.NODE_ENV || 'development'}`)
     if (!useFallbackMode() && process.env.DOSSIER_WORKER_ENABLED !== 'false') {
       const worker = fork(fileURLToPath(new URL('./services/dossier/worker.js', import.meta.url)), [], { stdio: 'inherit', windowsHide: true })
       worker.on('error', () => console.error('Dossier worker could not start'))
@@ -346,6 +348,13 @@ connectMongoDB().then(async () => {
       }, 10 * 60 * 1000) // every 10 minutes
     }
   })
-})
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  startServer().catch(() => {
+    console.error('API server startup failed.')
+    process.exitCode = 1
+  })
+}
 
 export default app

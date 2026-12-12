@@ -1,3 +1,4 @@
+import AuthScene from '../auth/AuthScene'
 import { useState, useEffect } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -14,12 +15,12 @@ export default function CliLoginPage() {
   const isDesktop = redirect === 'desktop'
 
   const { user, session, signInWithEmail, loading: authLoading, error: authError } = useAuthStore()
-  
+
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [localError, setLocalError] = useState(null)
-  
+
   // Authorization status
   const [authStatus, setAuthStatus] = useState('idle') // 'idle' | 'authorizing' | 'success' | 'manual'
   const [generatedKey, setGeneratedKey] = useState('')
@@ -107,11 +108,11 @@ export default function CliLoginPage() {
       // Send key to local HTTP server by redirecting the browser directly
       // This bypasses HTTPS to HTTP Mixed Content blocking
       window.location.href = `http://127.0.0.1:${port}/auth?token=${encodeURIComponent(apiKey)}`
-      
+
       // Show success in case they navigate back
       setAuthStatus('success')
     } catch (err) {
-      console.error('Failed to automatically authorize CLI:', err)
+
       const errorMsg = err.response?.data?.error || err.response?.data?.reason || err.message
       setLocalError('Authorization failed: ' + errorMsg)
       setAuthStatus('manual')
@@ -125,28 +126,8 @@ export default function CliLoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0A0A0F] flex flex-col items-center justify-center px-4 relative overflow-hidden">
-      {/* Dynamic background glow */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden select-none">
-        <div className="absolute top-[-10%] left-[50%] -translate-x-1/2 w-[600px] h-[600px] bg-[#7C3AED]/5 rounded-full blur-[120px] opacity-40" />
-      </div>
-
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="max-w-md w-full relative z-10"
-      >
-        {/* Logo */}
-        <div className="flex justify-center mb-8">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-6 h-6 text-[#D97736]" />
-            <span className="text-white text-xl font-semibold">Codeva</span>
-          </div>
-        </div>
-
-        {/* Card */}
-        <div className="bg-[#13131A] border border-white/[0.06] rounded-2xl p-8 shadow-2xl">
+    <AuthScene legacy>
+        <div className="auth-cli">
           <AnimatePresence>
             {(localError || authError) && (
               <motion.div
@@ -213,7 +194,7 @@ export default function CliLoginPage() {
                   <p className="text-red-400 text-sm">
                     Could not connect automatically to local CLI server. Please copy this API Key and paste it into the CLI manually.
                   </p>
-                  
+
                   {generatedKey ? (
                     <div className="space-y-3">
                       <div className="flex items-center gap-2 bg-[#1A1A24] border border-white/[0.08] p-3 rounded-lg relative group">
@@ -341,7 +322,6 @@ export default function CliLoginPage() {
             Back to home
           </Link>
         </div>
-      </motion.div>
-    </div>
+    </AuthScene>
   )
 }

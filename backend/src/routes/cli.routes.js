@@ -3,31 +3,32 @@ import { randomUUID as uuidv4 } from 'node:crypto'
 import CLISession from '../models/CLISession.js'
 import KnowledgeGraph from '../models/KnowledgeGraph.js'
 import UsageAnalytics from '../models/UsageAnalytics.js'
-import ApiKey from '../models/ApiKey.js'
-import { SwarmOrchestrator } from '../services/swarmOrchestrator.js'
-import { authenticateCLI } from '../middleware/auth.js'
-import { createClient } from '@supabase/supabase-js'
+import { serveTurn, codicTurnLimiter } from '../services/coder/chatTurn.js'
+import { getCoderCatalog, checkQuota, estimateTokens } from '../services/coder/turnCore.js'
+import { activeApiKey, authenticateCLI, isUserBanned } from '../middleware/auth.js'
+import supabase from '../config/supabase.js'
+import { getPlan } from '../config/plans.js'
 
 const router = Router()
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_KEY
-)
 
 // CLI Authentication - Exchange API key for session token
 router.post('/auth', async (req, res, next) => {
   try {
-    const { api_key, machine_id, machine_name, os, shell, cwd } = req.body
+    const { api_key, machine_id, machine_name, os, shell, cwd } = req.body || {}
 
-    if (!api_key || !machine_id) {
+    if (typeof api_key !== 'string' || !api_key || api_key.length > 1024 ||
+        typeof machine_id !== 'string' || !machine_id || machine_id.length > 256 ||
+        [machine_name, os, shell, cwd].some(value => value != null && (typeof value !== 'string' || value.length > 4096))) {
       return res.status(400).json({ error: 'API key and machine ID are required' })
     }
 
     // Validate API key
-    const apiKeyDoc = await ApiKey.findOne({ key_hash: ApiKey.hashKey(api_key), is_active: true })
+    const apiKeyDoc = await activeApiKey(api_key)
     if (!apiKeyDoc) {
       return res.status(401).json({ error: 'Invalid or revoked API key' })
     }
+
+    if (await isUserBanned(apiKeyDoc.user_id)) return res.status(403).json({ error: 'Account suspended' })
 
     // Update API key usage
     apiKeyDoc.last_used_at = new Date()
@@ -60,18 +61,14 @@ router.post('/auth', async (req, res, next) => {
     await session.save()
 
     // Get user info from Supabase
-    const { data: user, error: userError } = await supabase
+    const { data: user } = supabase ? await supabase
       .from('users')
       .select('id, email, name, plan')
       .eq('id', apiKeyDoc.user_id)
-      .single()
-
-    if (userError) {
-      console.error('Error fetching user:', userError)
-    }
+      .single() : { data: null }
 
     // Get or create usage analytics
-    const analytics = await UsageAnalytics.getOrCreate(apiKeyDoc.user_id)
+    const analytics = await UsageAnalytics.getOrCreate(apiKeyDoc.user_id, user?.plan)
 
     res.json({
       success: true,
@@ -83,7 +80,7 @@ router.post('/auth', async (req, res, next) => {
         plan: user?.plan || 'free'
       },
       quota: analytics.quota,
-      expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000) // 24 hours
+      expires_at: session.expires_at
     })
   } catch (error) {
     next(error)
@@ -96,6 +93,7 @@ router.post('/auth/refresh', authenticateCLI, async (req, res, next) => {
     const { session } = req
     
     session.last_activity_at = new Date()
+    session.expires_at = new Date(Date.now() + 24 * 60 * 60 * 1000)
     await session.save()
 
     // Get fresh quota info
@@ -105,7 +103,7 @@ router.post('/auth/refresh', authenticateCLI, async (req, res, next) => {
       success: true,
       session_id: session.session_id,
       quota: analytics.quota,
-      expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000)
+      expires_at: session.expires_at
     })
   } catch (error) {
     next(error)
@@ -213,188 +211,61 @@ router.post('/context/update', authenticateCLI, async (req, res, next) => {
   }
 })
 
-// AI completion endpoint
-router.post('/complete', authenticateCLI, async (req, res, next) => {
+// Legacy CLI and VS Code use a different SSE envelope around the same
+// model and tool protocol as Codic. Share validation, quotas and cancellation.
+router.post('/complete', authenticateCLI, codicTurnLimiter, async (req, res, next) => {
   try {
-    const { session } = req
-    const {
-      prompt,
-      messages,
-      model,
-      temperature,
-      max_tokens,
-      stream = false,
-      system,
-      tools
-    } = req.body
-
-    if (!prompt && !messages) {
-      return res.status(400).json({ error: 'Prompt or messages are required' })
+    const { prompt, messages, model = 'auto', system, ...options } = req.body || {}
+    if ((messages == null && (typeof prompt !== 'string' || !prompt.trim())) || typeof model !== 'string') {
+      return res.status(400).json({ error: 'Provide a prompt or conversation and a valid model.' })
     }
-
-    // Check quota
-    const analytics = await UsageAnalytics.getOrCreate(session.user_id)
-    if (analytics.quota.remaining <= 0) {
-      return res.status(429).json({
-        error: 'Quota exceeded',
-        quota: analytics.quota,
-        upgrade_url: `${process.env.FRONTEND_URL}/pricing`
-      })
-    }
-
-    // Check plan for premium models
-    const { data: user } = await supabase
-      .from('users')
-      .select('plan')
-      .eq('id', session.user_id)
-      .single()
-
-    const plan = (user?.plan || 'free').toLowerCase()
-    if (plan === 'free' && ['madhav', 'abhimanyu'].includes((model || '').toLowerCase())) {
-      return res.status(403).json({ error: 'Access Denied: The requested model is only available on PRO tiers. Please upgrade at https://opencode.ai/zen' })
-    }
-
-    // Get user context
-    const knowledgeGraph = await KnowledgeGraph.findOne({ user_id: session.user_id })
-    const context = knowledgeGraph?.getContextForPrompt(prompt || messages?.[messages.length - 1]?.content || '')
-
-    // Enhance system prompt with context
-    const enhancedSystem = system || buildSystemPrompt(context)
-
-    const startTime = Date.now()
-
-      if (stream) {
-        // Streaming response for CLI and VS Code
-        res.setHeader('Content-Type', 'text/event-stream')
-        res.setHeader('Cache-Control', 'no-cache')
-        res.setHeader('Connection', 'keep-alive')
-
-        const onEvent = (event) => {
-          // Send status events to the client (e.g. "Kimi is reading files...")
-          res.write(`data: ${JSON.stringify({ type: 'status', content: event.message })}\n\n`)
-        };
-
-        try {
-          const finalOutput = await SwarmOrchestrator.processRequest(model || 'madhav', session.session_id, prompt || messages[messages.length - 1]?.content, analytics, onEvent, { messages, tools });
-
-          if (finalOutput && finalOutput.tool_calls) {
-            res.write(`data: ${JSON.stringify({ type: 'tool_calls', toolCalls: finalOutput.tool_calls })}\n\n`);
-          } else {
-            const outputText = typeof finalOutput === 'string' ? finalOutput : (finalOutput?.textOutput || '');
-            if (!outputText && !(finalOutput && finalOutput.tool_calls)) {
-              res.write(`data: ${JSON.stringify({ type: 'token', content: '[Agent returned an empty response. Please try again.]' })}\n\n`);
-            } else {
-              const chunkSize = 15;
-              for (let i = 0; i < outputText.length; i += chunkSize) {
-                const chunk = outputText.slice(i, i + chunkSize);
-                res.write(`data: ${JSON.stringify({ type: 'token', content: chunk })}\n\n`);
-                await new Promise(r => setTimeout(r, 10));
-              }
-            }
-          }
-        } catch (orchestratorError) {
-          console.error('SwarmOrchestrator error:', orchestratorError);
-          res.write(`data: ${JSON.stringify({ type: 'token', content: `[Agent Error: ${orchestratorError.message}]` })}\n\n`);
-        }
-
-        // Send usage event to CLI
-        if (finalOutput && finalOutput.tokens) {
-          res.write(`data: ${JSON.stringify({ 
-            type: 'usage', 
-            inputTokens: finalOutput.tokens.input || 0, 
-            outputTokens: finalOutput.tokens.output || 0,
-            cost: finalOutput.cost || 0
-          })}\n\n`);
-        }
-
-        // Track usage for old legacy sessions (orchestrator handles this internally via tracking now)
-        const duration = Date.now() - startTime
-        await session.addAIInteraction(
-          'chat',
-          prompt,
-          model || 'auto',
-          finalOutput?.tokens?.input || Math.ceil((prompt || '').length / 4),
-          finalOutput?.tokens?.output || Math.ceil((finalOutput?.textOutput || '').length / 4),
-          finalOutput?.cost || 0.00001,
-          duration
-        )
-
-        res.write('data: [DONE]\n\n')
-        res.end()
-      } else {
-        const finalOutput = await SwarmOrchestrator.processRequest(model || 'madhav', session.session_id, prompt || messages[messages.length - 1]?.content, analytics, () => {}, { messages, tools });
-
-        const usageData = await analytics.getAnalytics(session.user_id);
-        res.json({
-          complexity: 'high'
-        })
-      }
+    const normalized = model.toLowerCase()
+    const alias = getCoderCatalog().find(item => item.id === `codeva/${normalized}`)
+    req.body = { ...options, model: alias?.id || model, messages: messages ?? [{ role: 'user', content: prompt }], system }
+    return await serveTurn(req, res, next, { cli: true })
   } catch (error) {
-    next(error)
+    return next(error)
   }
 })
 
 // Multi-model consensus
-router.post('/consensus', authenticateCLI, async (req, res, next) => {
+router.post('/consensus', authenticateCLI, codicTurnLimiter, async (req, res, next) => {
   try {
-    const { session } = req
-    const { prompt, models, strategy = 'weighted' } = req.body
-
-    if (!prompt) {
-      return res.status(400).json({ error: 'Prompt is required' })
+    const plan = getPlan(req.user.plan)
+    if (!plan.features.council) return res.status(403).json({ error: 'Council requires a paid plan.' })
+    const { prompt } = req.body || {}
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 24_000) {
+      return res.status(400).json({ error: 'Provide a prompt of up to 24000 characters.' })
     }
-
-    const result = await orchestrator.consensusQuery(prompt, models, strategy)
-
-    if (result.error) {
-      return res.status(500).json({ error: result.error })
-    }
-
-    // Track usage for all responses
-    const analytics = await UsageAnalytics.getOrCreate(session.user_id)
-    for (const response of result.responses || [result]) {
-      await analytics.trackUsage(
-        response.model,
-        response.provider,
-        response.tokens?.input || 0,
-        response.tokens?.output || 0,
-        response.cost || 0,
-        response.duration_ms || 0
-      )
-    }
-
-    res.json({
-      consensus: result.consensus,
-      responses: result.responses || [{ content: result.content, model: result.model }],
-      aggregated: result.aggregated,
-      total_cost: result.aggregated?.totalCost || result.cost
+    const messages = [{ role: 'user', content: prompt }]
+    const analytics = await UsageAnalytics.getOrCreate(req.user.id, plan.id)
+    const input = estimateTokens(messages)
+    if (!checkQuota(analytics, input).ok) return res.status(429).json({ error: 'Quota exceeded.' })
+    const { runCouncilNonStream } = await import('../services/llm/councilEngine.js')
+    const start = Date.now()
+    const content = await runCouncilNonStream(messages)
+    if (!content) return res.status(502).json({ error: 'Consensus is temporarily unavailable.' })
+    const output = Math.ceil(content.length / 4)
+    await analytics.trackUsage('council', 'gateway', input, output, 0, Date.now() - start)
+    return res.json({
+      consensus: content,
+      responses: [{ content, model: 'council' }],
+      aggregated: { combinedContent: content, totalTokens: input + output, estimated: true },
     })
   } catch (error) {
-    next(error)
+    return next(error)
   }
 })
 
 // Get available models
 router.get('/models', authenticateCLI, async (req, res, next) => {
   try {
-    const { session } = req
-    
-    // Get user plan
-    const { data: user } = await supabase
-      .from('users')
-      .select('plan')
-      .eq('id', session.user_id)
-      .single()
-
-    const { getPlan, MODEL_TIER_MAP } = await import('../config/plans.js')
-    const plan = getPlan(user?.plan || 'free')
-    const models = Object.entries(MODEL_TIER_MAP)
-      .filter(([, tier]) => plan.allowedTiers.includes(tier))
-      .map(([id, tier]) => ({ id, name: id, tier }))
+    const plan = getPlan(req.user.plan)
+    const models = getCoderCatalog().filter(model => model.id === 'auto' || plan.allowedTiers.includes(model.tier))
 
     res.json({
       models,
-      plan: user?.plan || 'free'
+      plan: plan.id
     })
   } catch (error) {
     next(error)
@@ -515,25 +386,6 @@ router.get('/health', (req, res) => {
   })
 })
 
-// Build system prompt with context
-function buildSystemPrompt(context) {
-  const parts = ['You are CyberCoder, an AI coding assistant integrated into a CLI environment.']
-  
-  if (context?.preferredLanguages?.length) {
-    parts.push(`The user prefers these languages: ${context.preferredLanguages.join(', ')}.`)
-  }
-  
-  if (context?.technologies?.length) {
-    parts.push(`They have experience with: ${context.technologies.join(', ')}.`)
-  }
-  
-  if (context?.codingStyle) {
-    parts.push(`They typically use a ${context.codingStyle} architecture style.`)
-  }
 
-  parts.push('Provide concise, practical code solutions. Prefer modern best practices.')
-  
-  return parts.join(' ')
-}
 
 export default router

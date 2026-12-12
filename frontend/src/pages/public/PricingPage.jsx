@@ -150,7 +150,7 @@ export default function PricingPage() {
   const planHref = (p) => p.id === 'free' ? (isAuth ? '/chat' : '/auth/signup') : '/upgrade'
 
   return (
-    <div className="pt-32 pb-20 bg-[#0a0a0c] relative overflow-hidden">
+    <div className="cv-catalog pt-32 pb-20 bg-[#161615] relative overflow-hidden">
       <SEOHead
         title="Pricing — Free, Pro & Max"
         description="Codeva pricing: start free with 30+ AI models, upgrade to Pro for reasoning models and Council Mode, or Max for premium models and the highest limits."
@@ -165,12 +165,12 @@ export default function PricingPage() {
       <div className="max-w-5xl mx-auto px-6 text-center mb-14 relative z-10">
         <ScrollReveal>
           <h1 className="text-4xl md:text-5xl font-serif font-normal tracking-tight text-white mb-4" style={{ fontFamily: "'Instrument Serif', serif" }}>
-            Pricing
+            Choose a <em className="text-accent">plan.</em>
           </h1>
         </ScrollReveal>
         <ScrollReveal delay={0.1}>
           <p className="text-base text-gray-400 max-w-xl mx-auto leading-relaxed">
-            Start free. Upgrade when you need more power. Your plan decides which models and features you unlock.
+            Compare messages, model access and tools. Start on Free or choose a monthly plan.
           </p>
         </ScrollReveal>
       </div>
@@ -180,10 +180,10 @@ export default function PricingPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
           {PLANS.map((p, i) => (
             <ScrollReveal key={p.id} delay={i * 0.06}>
-              <div className={`relative p-7 rounded-2xl flex flex-col h-full ${
+              <div className={`cv-plan relative p-7 rounded-2xl flex flex-col h-full ${
                 p.popular
-                  ? 'bg-[#14120f] border-2 border-orange-500/40'
-                  : 'bg-[#0e0e12] border border-white/[0.06]'
+                  ? 'bg-[#30211b] border-2 border-orange-500/40'
+                  : 'bg-[#201f1e] border border-white/[0.06]'
               }`}>
                 {p.popular && (
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-orange-600 text-white text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">

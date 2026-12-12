@@ -9,7 +9,8 @@
       "@cybermind/core": ["../../cybercoder/packages/core/src/index.ts"],
       "@cybermind/shared": ["../../cybercoder/packages/codic-runtime/src/shared-bridge.ts"],
       "@cybermind/tools": ["../../cybercoder/packages/tools/src/index.ts"],
-      "@cybermind/providers": ["../../cybercoder/packages/providers/src/index.ts"]
+      "@cybermind/providers": ["../../cybercoder/packages/providers/src/index.ts"],
+      "zod": ["./node_modules/zod"]
     },
     "strict": true,
     "skipLibCheck": true,

@@ -1,17 +1,10 @@
-import { useEffect } from 'react'
-import { useNavigate, Navigate, useLocation } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
+import { authPagePath } from '../../lib/authFlow.js'
 import { useAuthStore } from '../../stores/authStore.js'
 
-export default function ProtectedRoute({ children }) {
-  const navigate = useNavigate()
+export default function ProtectedRoute({ children, returnTo }) {
   const location = useLocation()
   const { user, loading, accountReady, error, initialize, signOut } = useAuthStore()
-
-  useEffect(() => {
-    if (!loading && !user) {
-      navigate('/auth/login')
-    }
-  }, [user, loading, navigate])
 
   if (loading) {
     return (
@@ -22,7 +15,7 @@ export default function ProtectedRoute({ children }) {
   }
 
   if (!user) {
-    return <Navigate to="/auth/login" state={{ from: location }} replace />
+    return <Navigate to={authPagePath('login', { next: returnTo || location.pathname })} state={{ from: location }} replace />
   }
 
   if (!accountReady) {

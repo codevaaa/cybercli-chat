@@ -79,34 +79,24 @@ export async function generateGeminiTTS(text, voiceId = 'gemini_flash', speed = 
     throw new Error('Gemini API key not configured')
   }
 
-  const genAI = new GoogleGenAI({ apiKey: activeKey })
+  const genAI = new GoogleGenAI({ apiKey: activeKey, httpOptions: { timeout: 25_000 } })
   const voiceName = VOICE_MAP[voiceId] || VOICE_MAP[voiceId.toLowerCase()] || 'Aoede'
 
-  try {
-    const response = await genAI.models.generateContent({
-      model: 'gemini-2.5-flash-preview-tts',
-      contents: [{ parts: [{ text }] }],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName },
-          },
-          // Gemini 2.5 flash TTS supports speaking rate
-          ...(speed !== 1.0 ? { speakingRate: Math.max(0.25, Math.min(4.0, speed)) } : {}),
+  const response = await genAI.models.generateContent({
+    model: 'gemini-2.5-flash-preview-tts',
+    contents: [{ parts: [{ text }] }],
+    config: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName },
         },
+        ...(speed !== 1.0 ? { speakingRate: Math.max(0.25, Math.min(4.0, speed)) } : {}),
       },
-    })
+    },
+  })
 
-    const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData
-    if (!inlineData?.data) {
-      throw new Error('No audio data received from Gemini TTS')
-    }
-
-    const pcmBuffer = Buffer.from(inlineData.data, 'base64')
-    return createWavBuffer(pcmBuffer)
-  } catch (error) {
-    console.error('Gemini TTS error:', error.message)
-    throw error
-  }
+  const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData
+  if (!inlineData?.data) throw new Error('No audio data received from Gemini TTS')
+  return createWavBuffer(Buffer.from(inlineData.data, 'base64'))
 }
