@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react'
+import './workspaceSettings.css'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate, Link, useLocation } from 'react-router-dom'
 import useSettingsStore from '../../stores/settingsStore.js'
 import {
@@ -45,7 +46,7 @@ function SectionHeading({ children }) {
 
 function FieldRow({ label, hint, children }) {
   return (
-    <div className="flex items-start justify-between gap-6 py-4 border-b border-border-subtle last:border-0">
+    <div className="cv-setting-row flex items-start justify-between gap-6 py-4 border-b border-border-subtle last:border-0">
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-foreground-primary">{label}</p>
         {hint && <p className="text-xs text-foreground-muted mt-0.5">{hint}</p>}
@@ -319,13 +320,11 @@ function AccountTab({ settings, onUpdate, onChangePassword, onDeleteAccount }) {
   return (
     <div>
       <SectionHeading>Account</SectionHeading>
-      <FieldRow label="Email address" hint="The email associated with your account (managed via Supabase)">
-        <TextInput
-          value={settings.email || ''}
-          onChange={() => {}}
-          placeholder="you@example.com"
-          className="w-56 opacity-60 cursor-not-allowed"
-        />
+      <FieldRow label="Email address" hint="Your sign-in email">
+        <span className="text-sm">{settings.email || 'Unavailable'}</span>
+      </FieldRow>
+      <FieldRow label="Codic desktop" hint="Manage linked devices and pending sign-ins">
+        <Link className="text-accent" to="/codic/account">Codic account →</Link>
       </FieldRow>
       <FieldRow label="Password" hint="Change your account password">
         <button
@@ -335,10 +334,7 @@ function AccountTab({ settings, onUpdate, onChangePassword, onDeleteAccount }) {
           Change password →
         </button>
       </FieldRow>
-      <FieldRow label="Two-factor authentication" hint="Add an extra layer of security">
-        <Toggle checked={settings.two_factor || false} onChange={v => onUpdate('two_factor', v)} />
-      </FieldRow>
-      <FieldRow label="Delete account" hint="Permanently remove your account and all data">
+      <FieldRow label="Delete account" hint="Remove your login and saved chats. Manage any paid subscriptions before deleting.">
         <button
           onClick={onDeleteAccount}
           className="text-sm font-medium text-red-500 hover:text-red-400 transition-colors cursor-pointer"
@@ -492,8 +488,9 @@ function ConnectorsTab() {
 }
 
 function UsageTab() {
-  const { data: history = [], isLoading: loading } = useQuery({
-    queryKey: ['usageHistory'],
+  const userId = useAuthStore(s => s.user?.id)
+  const { data: history = [], isLoading: loading, isError, refetch } = useQuery({
+    queryKey: ['usageHistory', userId, 'all'],
     queryFn: async () => {
       const { data } = await api.get('/usage/history')
       return data.history || []
@@ -504,7 +501,7 @@ function UsageTab() {
     <div className="space-y-6">
       <SectionHeading>Model Analytics</SectionHeading>
       <p className="text-sm text-foreground-muted mb-4 leading-relaxed">
-        Track your inference usage across the Codeva multi-provider AI network.
+        Saved replies by day and model. <Link to="/usage" className="text-accent underline">Explore chat usage</Link>
       </p>
 
       {loading ? (
@@ -519,7 +516,7 @@ function UsageTab() {
             </div>
           ))}
         </div>
-      ) : history.length === 0 ? (
+      ) : isError ? <button onClick={() => refetch()}>Could not load usage. Retry</button> : history.length === 0 ? (
         <div className="p-6 text-center border border-border-subtle rounded-2xl" style={{ background: 'var(--bg-secondary)' }}>
           <Activity className="w-8 h-8 mx-auto text-foreground-muted mb-3 opacity-50" />
           <p className="text-sm text-foreground-muted">No usage data found.</p>
@@ -542,7 +539,7 @@ function UsageTab() {
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-bold text-orange-400 uppercase tracking-widest px-2.5 py-1 rounded-full bg-orange-500/10 border border-orange-500/20">
-                  {row.requests} requests
+                  {row.requests} replies
                 </span>
               </div>
             </div>
@@ -554,17 +551,19 @@ function UsageTab() {
 }
 
 function DeveloperTab() {
+  const userId = useAuthStore(s => s.user?.id)
   const queryClient = useQueryClient()
   const [keyName, setKeyName] = useState('')
   const [newKey, setNewKey] = useState(null)
   const [error, setError] = useState(null)
   const [copySuccess, setCopySuccess] = useState(false)
 
-  const { data: keys = [], isLoading: loading } = useQuery({
-    queryKey: ['apiKeys'],
+  const { data: keys = [], isLoading: loading, isError: keysFailed, refetch: reloadKeys } = useQuery({
+    queryKey: ['apiKeys', userId],
     queryFn: async () => {
       const { data } = await api.get('/api-keys')
-      return data || []
+      if (!Array.isArray(data)) throw new Error('Invalid key list')
+      return data
     }
   })
 
@@ -576,14 +575,14 @@ function DeveloperTab() {
     onSuccess: (data) => {
       setNewKey(data.key)
       setKeyName('')
-      queryClient.invalidateQueries({ queryKey: ['apiKeys'] })
+      queryClient.invalidateQueries({ queryKey: ['apiKeys', userId] })
     },
     onError: (err) => setError(err.response?.data?.error || 'Failed to create API key.')
   })
 
   const revokeMutation = useMutation({
     mutationFn: async (id) => await api.delete(`/api-keys/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['apiKeys'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['apiKeys', userId] }),
     onError: () => setError('Failed to revoke API key.')
   })
 
@@ -698,7 +697,7 @@ function DeveloperTab() {
               </div>
             ))}
           </div>
-        ) : keys.length === 0 ? (
+        ) : keysFailed ? <button onClick={() => reloadKeys()}>Could not load keys. Retry</button> : keys.length === 0 ? (
           <p className="text-sm text-foreground-muted italic">No active API keys found.</p>
         ) : (
           <div className="space-y-2">
@@ -981,6 +980,7 @@ export default function SettingsPage() {
   const toBackendSettings = (frontendSettings) => {
     const mapped = {};
     if (frontendSettings.full_name !== undefined) mapped.display_name = frontendSettings.full_name;
+    if (frontendSettings.language !== undefined) mapped.language = frontendSettings.language.toLowerCase()
     if (frontendSettings.nickname !== undefined) mapped.nickname = frontendSettings.nickname;
     if (frontendSettings.avatar_url !== undefined) mapped.avatar_url = frontendSettings.avatar_url;
     if (frontendSettings.instructions !== undefined) mapped.custom_instructions = frontendSettings.instructions;
@@ -1026,6 +1026,7 @@ export default function SettingsPage() {
   const toFrontendSettings = (backendSettings) => {
     const mapped = {};
     if (backendSettings.display_name !== undefined) mapped.full_name = backendSettings.display_name;
+    if (backendSettings.language) mapped.language = backendSettings.language.toUpperCase()
     if (backendSettings.nickname !== undefined) mapped.nickname = backendSettings.nickname;
     if (backendSettings.avatar_url !== undefined) mapped.avatar_url = backendSettings.avatar_url;
     if (backendSettings.custom_instructions !== undefined) mapped.instructions = backendSettings.custom_instructions;
@@ -1081,6 +1082,7 @@ export default function SettingsPage() {
     try {
       const { data } = await api.get('/settings')
       const frontendForm = toFrontendSettings(data)
+      if (!frontendForm.full_name) delete frontendForm.full_name
       setSettings(prev => ({ ...prev, ...frontendForm }))
       if (data.display_name) {
         localStorage.setItem('user_name', data.display_name)
@@ -1102,7 +1104,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (user?.email) {
-      setSettings(prev => ({ ...prev, email: user.email }))
+      setSettings(prev => ({ ...prev, email: user.email, full_name: prev.full_name || user.user_metadata?.name || '' }))
     }
   }, [user])
 
@@ -1114,7 +1116,7 @@ export default function SettingsPage() {
     })
     localStorage.setItem('setting_theme', themeVal)
     // Sync to global settings store for cross-component reactivity
-    useSettingsStore.getState().setTheme(themeVal)
+    useSettingsStore.getState().setTheme(themeVal, false)
   }, [settings.theme])
 
   useEffect(() => {
@@ -1130,9 +1132,12 @@ export default function SettingsPage() {
       root.classList.add('font-sans')
     }
     // Sync to global store
-    useSettingsStore.getState().setChatFont(settings.chat_font)
+    useSettingsStore.getState().setChatFont(settings.chat_font, false)
   }, [settings.chat_font])
 
+  const pendingWrites = useRef(Promise.resolve())
+  const saveTimer = useRef()
+  useEffect(() => () => clearTimeout(saveTimer.current), [])
   const handleUpdate = useCallback(async (key, value) => {
     setSettings(prev => ({ ...prev, [key]: value }))
     localStorage.setItem(`setting_${key}`, value)
@@ -1143,32 +1148,43 @@ export default function SettingsPage() {
     // Synchronize Voice & Voice Speed changes with local storage for useTTS
     if (key === 'voice') {
       localStorage.setItem('tts_voice', value.toLowerCase())
-      useSettingsStore.getState().setVoice(value)
+      useSettingsStore.getState().setVoice(value, false)
     } else if (key === 'voice_speed') {
       const speedMap = { slow: '0.85', normal: '1.0', fast: '1.25' }
       const floatStr = speedMap[value.toLowerCase()] || '1.0'
       localStorage.setItem('tts_speed', floatStr)
-      useSettingsStore.getState().setVoiceSpeed(value)
+      useSettingsStore.getState().setVoiceSpeed(value, false)
     }
 
     // Sync language changes to global store
     if (key === 'language') {
       const code = value.toUpperCase()
       const LANG_NAMES = { EN: 'English (United States)', FR: 'Français (France)', DE: 'Deutsch (Deutschland)', HI: 'हिन्दी (भारत)', ES: 'Español (Latinoamérica)', IT: 'Italiano (Italia)', JA: '日本語 (日本)', KO: '한국어 (대한민국)', PT: 'Português (Brasil)', ID: 'Indonesia (Indonesia)', UR: 'اردو (Urdu)' }
-      useSettingsStore.getState().setLanguage(code, LANG_NAMES[code] || code)
+      useSettingsStore.getState().setLanguage(code, LANG_NAMES[code] || code, false)
     }
 
+    clearTimeout(saveTimer.current)
     setSaving(true)
     setSaved(false)
+    setError(null)
+    const patch = toBackendSettings({ [key]: value })
+    const owner = useAuthStore.getState().user?.id
+    const write = pendingWrites.current.then(() => {
+      if (!owner || useAuthStore.getState().user?.id !== owner) throw new Error('Account changed')
+      return api.patch('/settings', patch)
+    })
+    const settled = write.catch(() => {})
+    pendingWrites.current = settled
     try {
-      const patchData = toBackendSettings({ [key]: value })
-      await api.patch('/settings', patchData)
+      await write
+      if (pendingWrites.current !== settled) return
       setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
+      saveTimer.current = setTimeout(() => setSaved(false), 2000)
     } catch (err) {
-      // Silently fail — changes are saved locally
+      if (pendingWrites.current !== settled) return
+      setError("This change is saved locally. Account sync failed. Please try again.")
     } finally {
-      setSaving(false)
+      if (pendingWrites.current === settled) setSaving(false)
     }
   }, [])
 
@@ -1192,27 +1208,22 @@ export default function SettingsPage() {
     }
   }
 
-  const handleDeleteAccount = () => {
-    if (confirm('WARNING: Are you sure you want to delete your account? This will permanently delete all your chats, settings, and billing information. This action is irreversible.')) {
-      const confirmStr = prompt('Please type DELETE to confirm account deletion:')
-      if (confirmStr === 'DELETE') {
-        alert('Your account deletion request has been submitted. You will be signed out.')
-        useAuthStore.getState().signOut().then(() => {
-          navigate('/')
-        })
-      }
+  const handleDeleteAccount = async () => {
+    if (!confirm('Permanently delete your account and saved chats? This cannot be undone.')) return
+    if (prompt('Type DELETE to confirm account deletion.') !== 'DELETE') return
+    try {
+      await pendingWrites.current
+      const {data} = await api.delete('/auth/delete-account')
+      if (data?.success !== true) throw new Error('Deletion not confirmed')
+    } catch {
+      setError('Could not confirm deletion. Check your account status before retrying.')
+      return
     }
+    await useAuthStore.getState().signOut()
+    navigate('/', {replace:true})
   }
 
-  const handleChangePassword = () => {
-    if (confirm('Would you like to request a password reset email?')) {
-      api.post('/auth/forgot-password', { email: settings.email }).then(() => {
-        alert('Password reset email sent!')
-      }).catch(err => {
-        alert('Failed to send reset link: ' + (err.response?.data?.error || err.message))
-      })
-    }
-  }
+  const handleChangePassword = () => navigate('/auth/forgot-password')
 
   const handleUpgradeToPro = async (plan = 'pro') => {
     try {
@@ -1254,7 +1265,7 @@ export default function SettingsPage() {
 
   return (
     <div
-      className="min-h-screen flex items-start justify-center py-10 px-4"
+      className="cv-settings min-h-screen flex items-start justify-center py-10 px-4"
       style={{ background: 'var(--bg-primary)' }}
     >
       {/* Modal card */}
@@ -1262,18 +1273,19 @@ export default function SettingsPage() {
         initial={{ opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-4xl rounded-2xl border border-border-subtle overflow-hidden"
+        className="w-full max-w-5xl rounded-2xl border border-border-subtle overflow-hidden"
         style={{ background: 'var(--bg-elevated)', minHeight: '600px' }}
       >
-        <div className="flex h-full min-h-[600px]">
+        <div className="cv-settings-layout flex h-full min-h-[600px]">
           {/* Left sidebar nav */}
           <div
-            className="w-52 flex-shrink-0 border-r border-border-subtle flex flex-col"
+            className="cv-settings-menu w-52 flex-shrink-0 border-r border-border-subtle flex flex-col"
             style={{ background: 'var(--bg-secondary)' }}
           >
             {/* Header */}
             <div className="flex items-center gap-2.5 px-4 py-5 border-b border-border-subtle">
               <button
+                aria-label="Back to chat"
                 onClick={() => navigate('/chat')}
                 className="p-1 rounded-lg text-foreground-muted hover:text-foreground-primary hover:bg-background-tertiary transition-colors"
               >
@@ -1282,11 +1294,15 @@ export default function SettingsPage() {
               <span className="text-sm font-semibold text-foreground-primary">Settings</span>
             </div>
 
+            <select aria-label="Settings section" value={activeTab} onChange={e=>handleTabChange(e.target.value)}>
+              {TABS.map(tab=><option key={tab.id} value={tab.id}>{tab.label}</option>)}
+            </select>
             {/* Nav items */}
             <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto">
               {TABS.map(tab => (
                 <button
                   key={tab.id}
+                  aria-current={activeTab===tab.id ? "page" : undefined}
                   onClick={() => handleTabChange(tab.id)}
                   className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-left transition-colors ${
                     activeTab === tab.id
@@ -1301,7 +1317,7 @@ export default function SettingsPage() {
             </nav>
 
             {/* Save status */}
-            <div className="p-3 border-t border-border-subtle">
+            <div className="cv-save-status" role="status">
               <AnimatePresence>
                 {saved && (
                   <motion.div
@@ -1319,7 +1335,7 @@ export default function SettingsPage() {
           </div>
 
           {/* Right panel */}
-          <div className="flex-1 overflow-y-auto">
+          <div className="cv-settings-panel flex-1 min-w-0">
             <div className="p-8">
               {/* Tab heading */}
               <div className="flex items-center justify-between mb-6">

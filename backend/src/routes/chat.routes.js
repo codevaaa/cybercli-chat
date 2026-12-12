@@ -577,11 +577,12 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
       const { runCouncilStream } = await import('../services/llm/councilEngine.js')
       generator = runCouncilStream(history)
     } else {
-      generator = await llmGateway.complete({ messages: history, model: model || thread.model_id, temperature, effort, thinking, isKaliKal, signal: lifetime.signal })
+      generator = await llmGateway.complete({ messages: history, model: model || thread.model_id, temperature, effort, thinking, isKaliKal, wantMeta: true, signal: lifetime.signal })
     }
     
     let assistantReply = ''
     let chosenProvider = ''
+    let reportedUsage = {}
     let chosenModel = ''
     let isExecuting = false
 
@@ -599,6 +600,13 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
         if (chunk.provider) chosenProvider = chunk.provider
         if (chunk.model) chosenModel = chunk.model
         res.write(`data: ${JSON.stringify({ type: 'info', content: chunk.content })}\n\n`)
+      } else if (chunk.type === 'usage') {
+        const { inputTokens, outputTokens } = chunk.usage || {}
+        if ([inputTokens, outputTokens].every(n => Number.isSafeInteger(n) && n >= 0)) {
+          reportedUsage = { tokens_in: inputTokens, tokens_out: outputTokens }
+          chosenProvider = chunk.provider || chosenProvider
+          chosenModel = chunk.model || chosenModel
+        }
       } else if (chunk.type === 'council_responses') {
         // Forward council individual responses for visualization
         res.write(`data: ${JSON.stringify({ type: 'council_responses', content: chunk.content })}\n\n`)
@@ -612,6 +620,7 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
           content: assistantReply,
           model: chosenModel || model || thread.model_id,
           provider: chosenProvider,
+          ...reportedUsage,
         })
         await assistantMsg.save()
 

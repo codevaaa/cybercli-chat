@@ -37,14 +37,24 @@ router.get('/', requireAuth, async (req, res) => {
       rate_limit_total: limitTotal,
     })
   } catch (error) {
-    res.status(500).json({ error: error.message })
+    res.status(500).json({ error: 'Could not load usage.' })
   }
 })
 
 router.get('/history', requireAuth, async (req, res) => {
   try {
+    const match = { user_id: req.user.id, role: 'assistant' }
+    if (req.query.days !== undefined) {
+      if (!['7', '28', '90'].includes(req.query.days)) {
+        return res.status(400).json({ error: 'Choose 7, 28 or 90 days.' })
+      }
+      const start = new Date()
+      start.setUTCHours(0, 0, 0, 0)
+      start.setUTCDate(start.getUTCDate() - Number(req.query.days) + 1)
+      match.createdAt = { $gte: start }
+    }
     const pipeline = [
-      { $match: { user_id: req.user.id, role: 'assistant' } },
+      { $match: match },
       { 
         $group: {
           _id: {
@@ -52,6 +62,7 @@ router.get('/history', requireAuth, async (req, res) => {
             model: "$model"
           },
           requests: { $sum: 1 },
+          measured: { $sum: { $cond: [{ $or: [{ $gt: ['$tokens_in', 0] }, { $gt: ['$tokens_out', 0] }] }, 1, 0] } },
           tokens_in: { $sum: "$tokens_in" },
           tokens_out: { $sum: "$tokens_out" }
         }
@@ -64,13 +75,14 @@ router.get('/history', requireAuth, async (req, res) => {
       date: r._id.date,
       model: r._id.model || 'Unknown',
       requests: r.requests,
+      measured: r.measured,
       tokens_in: r.tokens_in || 0,
       tokens_out: r.tokens_out || 0
     }))
     
     res.json({ history: formatted })
   } catch (error) {
-    res.status(500).json({ error: error.message })
+    res.status(500).json({ error: 'Could not load usage.' })
   }
 })
 
