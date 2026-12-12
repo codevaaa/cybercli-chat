@@ -6,6 +6,7 @@ import { llmGateway } from '../services/llm/gateway.js'
 import { streamLifetime } from '../services/llm/streamLifetime.js'
 import { getPersonaById } from '../services/agents/registry.js'
 import { assistantPreferenceInstructions } from '../services/chat/assistantPreferences.js'
+import Project from '../models/Project.js'
 import Thread from '../models/Thread.js'
 import Message from '../models/Message.js'
 import { useFallbackMode } from '../utils/fallbackDb.js'
@@ -14,6 +15,10 @@ const isValidId = (id) => mongoose.Types.ObjectId.isValid(id) || useFallbackMode
 
 
 const router = Router()
+
+async function ownsProject(id, user_id) {
+  return typeof id === 'string' && isValidId(id) && Boolean(await Project.exists({_id:id,user_id}))
+}
 
 // Create a new chat thread
 router.post('/', requireAuth, async (req, res) => {
@@ -30,6 +35,9 @@ router.post('/', requireAuth, async (req, res) => {
       mode: z.enum(['standard', 'kalikal', 'kali_kal']).optional(),
     })
     const data = schema.parse(req.body)
+    if (data.project_id && !await ownsProject(data.project_id,req.user.id)) {
+      return res.status(404).json({error:'Project not found'})
+    }
     const thread = new Thread({
       user_id: req.user.id,
       title: data.title || 'New Chat',
@@ -86,6 +94,9 @@ router.patch('/:id', requireAuth, async (req, res) => {
       if (req.body[key] !== undefined) {
         updateData[key] = req.body[key]
       }
+    }
+    if (updateData.project_id != null && !await ownsProject(updateData.project_id,req.user.id)) {
+      return res.status(404).json({error:'Project not found'})
     }
     const thread = await Thread.findOneAndUpdate(
       { _id: req.params.id, user_id: req.user.id },
@@ -422,8 +433,7 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
 
       // Fetch Project Instructions
       if (thread.project_id) {
-        const Project = (await import('../models/Project.js')).default
-        const project = await Project.findById(thread.project_id)
+        const project = await Project.findOne({_id:thread.project_id,user_id:req.user.id})
         if (project && project.custom_instructions) {
           extraSystemContent += `\n\n[PROJECT CONTEXT: ${project.name}]\n${project.custom_instructions}`
         }

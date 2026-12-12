@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { Router } from 'express'
 import { requireAuth } from '../middleware/auth.js'
 import Workflow from '../models/Workflow.js'
@@ -23,39 +24,35 @@ router.get('/', requireAuth, async (req, res, next) => {
   }
 })
 
-// Create new workflow
-router.post('/', requireAuth, async (req, res, next) => {
-  const { name, description, prompt, model } = req.body
-  if (!name || !prompt) {
-    return res.status(400).json({ error: 'Name and prompt template are required' })
-  }
-
-  try {
-    const workflow = new Workflow({
-      user_id: req.user.id,
-      name,
-      description: description || '',
-      prompt,
-      model: model || 'Madhav'
-    })
-    await workflow.save()
-    
-    res.status(201).json({
-      success: true,
-      workflow: {
-        id: workflow._id,
-        _id: workflow._id,
-        name: workflow.name,
-        description: workflow.description,
-        prompt: workflow.prompt,
-        model: workflow.model,
-        updatedAt: workflow.updatedAt
-      }
-    })
-  } catch (err) {
-    next(err)
-  }
+const template = z.object({
+  name: z.string().trim().min(1).max(100),
+  description: z.string().max(2000).default(''),
+  prompt: z.string().trim().min(1).max(20000),
+  model: z.string().trim().min(1).max(150).default('Madhav'),
 })
+
+router.get('/:id', requireAuth, async (req,res,next) => {
+  try {
+    const workflow = await Workflow.findOne({_id:req.params.id,user_id:req.user.id})
+    if (!workflow) return res.status(404).json({error:'Workflow not found'})
+    res.json({workflow})
+  } catch (err) { next(err) }
+})
+
+async function saveWorkflow(req,res,next) {
+  const parsed = template.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json({error:'Check the workflow name, model and prompt.'})
+  try {
+    const workflow = req.params.id
+      ? await Workflow.findOneAndUpdate({_id:req.params.id,user_id:req.user.id},{$set:parsed.data},{returnDocument:'after'})
+      : await Workflow.create({...parsed.data,user_id:req.user.id})
+    if (!workflow) return res.status(404).json({error:'Workflow not found'})
+    res.status(req.params.id ? 200 : 201).json({success:true,workflow:{...workflow.toObject(),id:workflow.id}})
+  } catch (err) { next(err) }
+}
+
+router.post('/',requireAuth,saveWorkflow)
+router.put('/:id',requireAuth,saveWorkflow)
 
 // Delete a workflow
 router.delete('/:id', requireAuth, async (req, res, next) => {
@@ -68,6 +65,11 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
   } catch (err) {
     next(err)
   }
+})
+
+router.use((err,req,res,next)=>{
+  if (err.name === 'CastError') return res.status(400).json({error:'Invalid workflow ID'})
+  next(err)
 })
 
 export default router

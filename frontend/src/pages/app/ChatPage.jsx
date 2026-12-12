@@ -38,13 +38,7 @@ const ImageGeneratorWidget = lazy(() => import('../../components/chat/ImageGener
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
-const MODELS = [
-  { id: 'codeva/abhimanyu',                    name: 'Abhimanyu (Default)',  tag: 'Abhimanyu', color: '#EC4899', desc: 'The All-Rounder Prodigy (Cloudflare 70B + FLUX)', kali: false, caps: ['code', 'vision'] },
-  { id: 'codeva-ravan-v1',                     name: 'Ravan',                tag: 'Ravan',     color: '#EF4444', desc: 'God-Tier brute force coder. Unimaginable coding power and elite intelligence.', kali: false, caps: ['code'] },
-  { id: 'opencode/deepseek-v4-pro',            name: 'Madhav',               tag: 'Madhav',    color: '#F59E0B', desc: 'The supreme intelligence. Unrivalled reasoning, deep analysis, and creative mastery.', kali: false, caps: ['research', 'code'] },
-  { id: 'groq/llama-3.1-8b',                   name: 'Arjun',                tag: 'Arjun',     color: '#10B981', desc: 'The swift warrior. Blazing fast responses, lightweight and razor-precise.', kali: false, caps: ['speed'] },
-]
-
+import { MODELS, workspaceModel } from './workspaceModels'
 const EXTRA_MODELS = [
   { id: 'huggingface/thecnical/cybermindcli',  name: 'Codeva',            tag: 'Codeva', color: '#7C3AED', desc: 'The proprietary flagship model of Codeva. Unmatched reasoning, security analysis, and specialized technical operations.', kali: false, caps: ['code', 'research'] },
   { id: 'opencode/deepseek-v4-flash',          name: 'Vyas',                  tag: 'Vyas',     color: '#0D9488', desc: 'The omniscient researcher. Deeply searches the web to compile definitive answers.', kali: false, caps: ['research'] },
@@ -85,7 +79,12 @@ const EXTRA_MODELS = [
 const NAV_ITEMS = [
   { id: 'search',         label: 'Search',         icon: Search        },
   { id: 'chats',          label: 'Chats',           icon: MessageSquare },
-  { id: 'projects',       label: 'Projects',        icon: FolderOpen    },
+  { id: 'projects',       label: 'Chat folders',    icon: Folder    },
+  { id: 'workspaceProjects', label:'Projects', path:'/projects', icon:FolderOpen },
+  { id: 'workflows', label:'Workflows', path:'/workflows', icon:GitBranch },
+  { id: 'discover', label:'Discover', path:'/discover', icon:Sparkles },
+  { id: 'library', label:'Library', path:'/library', icon:BookOpen },
+  { id: 'agents', label:'Agents', path:'/agents', icon:Brain },
   { id: 'artifacts',      label: 'Artifacts',       icon: Layers        },
   { id: 'kali_kal',       label: 'Kali_Kal',        icon: Terminal      },
   { id: 'voice',          label: 'Voice',           icon: Radio         },
@@ -2043,7 +2042,7 @@ function HeroState({ userName }) {
 
 // ─── Projects Sub-View Component ───────────────────────────────────────────────
 
-function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
+function FoldersView({ threads, navigate, setActiveNav, handleCreateThread }) {
   const [folders, setFolders] = useState([])
   const [loading, setLoading] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
@@ -2082,7 +2081,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
 
   const handleDelete = async (id, e) => {
     e.stopPropagation()
-    if (!confirm('Delete this project? Chats inside will remain but will be unlinked.')) return
+    if (!confirm('Delete this folder? Chats inside will remain but will be unlinked.')) return
     try {
       await api.delete(`/folders/${id}`)
       loadFolders()
@@ -2100,7 +2099,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
           onClick={() => setSelectedFolder(null)}
           className="text-xs text-foreground-muted hover:text-foreground-primary mb-4 flex items-center gap-1"
         >
-          ← Back to Projects
+          ← Back to Folders
         </button>
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
@@ -2111,7 +2110,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
             onClick={() => handleCreateThread('New Chat', selectedFolder._id).then(() => setActiveNav('chats'))}
             className="px-4 py-2 bg-accent hover:bg-accent-light text-white text-xs font-semibold rounded-xl transition-all shadow-md"
           >
-            + New Chat in Project
+            + New Chat in Folder
           </button>
         </div>
 
@@ -2133,7 +2132,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
           ))}
           {folderChats.length === 0 && (
             <div className="text-center py-12 text-foreground-muted text-sm border border-dashed border-border-subtle rounded-2xl bg-background-secondary">
-              No chats in this project yet. Start a new one above!
+              No chats in this folder yet. Start a new one above!
             </div>
           )}
         </div>
@@ -2145,23 +2144,23 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
     <div className="p-6 max-w-5xl mx-auto w-full">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-2xl font-serif font-bold text-foreground-primary">Projects</h2>
+          <h2 className="text-2xl font-serif font-bold text-foreground-primary">Folders</h2>
           <p className="text-xs text-foreground-muted">Group your chats and files into local security directories.</p>
         </div>
         <button
           onClick={() => setShowCreate(true)}
           className="px-4 py-2 bg-accent hover:bg-accent-light text-white text-xs font-semibold rounded-xl transition-all shadow-md"
         >
-          + Create Project
+          + Create Folder
         </button>
       </div>
 
       {showCreate && (
         <form onSubmit={handleCreate} className="mb-6 p-4 rounded-2xl border border-border-subtle bg-background-secondary space-y-4">
-          <h3 className="text-sm font-bold text-foreground-primary">Create New Project</h3>
+          <h3 className="text-sm font-bold text-foreground-primary">Create New Folder</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-foreground-muted mb-1.5">Project Name</label>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-foreground-muted mb-1.5">Folder Name</label>
               <input
                 type="text"
                 value={name}
@@ -2197,7 +2196,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
               type="submit"
               className="px-4 py-2 bg-accent hover:bg-accent-light text-white text-xs font-semibold rounded-xl transition-all"
             >
-              Save Project
+              Save Folder
             </button>
           </div>
         </form>
@@ -2237,7 +2236,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
           })}
           {folders.length === 0 && (
             <div className="col-span-full text-center py-16 text-foreground-muted text-sm border border-dashed border-border-subtle rounded-3xl bg-background-secondary/50">
-              No projects created yet. Let's build your first security environment folder!
+              Create a folder to organize your chats.
             </div>
           )}
         </div>
@@ -3400,7 +3399,32 @@ export default function ChatPage() {
   const [activeProject, setActiveProject] = useState(null)
   const [activeStyle, setActiveStyle] = useState(null)
   const [selectedModel, setSelectedModel] = useState('codeva/abhimanyu')
-  const expertId=useLocation().state?.expertId
+  const location = useLocation()
+  const expertId=location.state?.expertId
+  const [launch, setLaunch] = useState(null)
+  const [attempt, retryLaunch] = useState(0)
+  useEffect(()=>{
+    if (threadId) { setLaunch(null); setActiveProject(null); return }
+    const params = new URLSearchParams(location.search)
+    const project = params.get('project')
+    const id = project || params.get('workflow')
+    if (!id) { setLaunch(null); setActiveProject(null); return }
+    const controller = new AbortController()
+    setLaunch({pending:true})
+    const path = project ? '/projects/' : '/workflows/'
+    api.get(path+encodeURIComponent(id),{signal:controller.signal}).then(({data})=>{
+      if (controller.signal.aborted) return
+      const item=project ? data : data.workflow
+      if (!item || item._id!==id || (!project && !item.prompt)) throw new Error('Missing record')
+      setSelectedModel(workspaceModel(item.model).id)
+      setActiveProject(project ? item : null)
+      setInput(project ? '' : item.prompt)
+      setLaunch({label:(project?'Project · ':'Workflow · ')+item.name})
+    }).catch(()=>{
+      if (!controller.signal.aborted) setLaunch({failed:true})
+    })
+    return ()=>controller.abort()
+  },[location.search,threadId,attempt])
   const [selectedAgentId, setSelectedAgentId] = useState(()=>typeof expertId==='string'?expertId:null)
   const [effortLevel, setEffortLevel] = useState('low')
   const [thinkingEnabled, setThinkingEnabled] = useState(false)
@@ -4117,7 +4141,7 @@ export default function ChatPage() {
 
   const handleSend = useCallback(async (textOverride, modelOverride = null) => {
     const rawText = typeof textOverride === 'string' ? textOverride : input
-    if (!rawText.trim() || loading) return false
+    if (!rawText.trim() || loading || launch?.pending || launch?.failed) return false
     const userText = rawText.trim()
 
     // Handle /compare command — opens multi-model comparison view
@@ -4179,6 +4203,7 @@ export default function ChatPage() {
 
     // Incognito path — bypass DB entirely
     if (incognitoMode) {
+      if (activeProject?.custom_instructions) extraSystemMessages.push({role:'system',content:activeProject.custom_instructions})
       if (typeof textOverride !== 'string') setInput('')
       setLoading(true)
       setError(null)
@@ -4363,7 +4388,7 @@ export default function ChatPage() {
         if (!isCreatingThreadRef.current) {
           isCreatingThreadRef.current = true
           try {
-            const { data } = await api.post('/chat', { title: userText.substring(0, 50), model_id: activeModel })
+            const { data } = await api.post('/chat', { title: userText.substring(0, 50), model_id: activeModel, project_id: activeProject?._id || null })
             setThreads(prev => [data, ...prev])
             currentId = data._id
             activeThreadIdRef.current = currentId
@@ -4567,6 +4592,7 @@ export default function ChatPage() {
           break
         } catch (err) {
           lastErr = err
+          if (activeProject && err.response?.status===404) break
           retries--
           if (retries > 0) {
             console.warn(`Thread creation attempt failed (${retries} retries left):`, err.message)
@@ -4576,6 +4602,12 @@ export default function ChatPage() {
       }
       isCreatingThreadRef.current = false
       
+      if (lastErr && activeProject) {
+        setError('Could not start a project chat. Check your project and try again.')
+        setInput(userText)
+        setLoading(false)
+        return false
+      }
       if (lastErr) {
         console.warn('Thread creation failed after 3 retries. Falling back to guest mode.')
         // Graceful fallback: use completions endpoint (no thread persistence)
@@ -4734,7 +4766,7 @@ export default function ChatPage() {
         setLoading(false)
       }
     }
-  }, [input, loading, activeThreadId, messages, selectedModel, selectedAgentId, webSearchEnabled, deepResearchEnabled, codeExecutionEnabled, imageGenerationEnabled, memoryEnabled, speak, incognitoMode, currentVoice, customInstructions, userPlan, effortLevel, thinkingEnabled])
+  }, [input, loading, activeThreadId, activeProject, activeStyle, launch, messages, selectedModel, selectedAgentId, webSearchEnabled, deepResearchEnabled, codeExecutionEnabled, imageGenerationEnabled, memoryEnabled, speak, incognitoMode, currentVoice, customInstructions, userPlan, effortLevel, thinkingEnabled])
 
   // ── User info (from state & localStorage) ──
   const [userName, setUserName] = useState(() => localStorage.getItem('user_name') || 'User')
@@ -4927,7 +4959,9 @@ export default function ChatPage() {
                   aria-current={activeNav===item.id?"page":undefined}
                   onClick={() => {
                     if(isMobile) setSidebarOpen(false)
-                    if (item.id === 'api_keys') {
+                    if (item.path) {
+                      navigate(item.path)
+                    } else if (item.id === 'api_keys') {
                       navigate('/api-keys')
                     } else if (item.id === 'voice') {
                       setVoiceChatOpen(true)
@@ -5504,7 +5538,13 @@ export default function ChatPage() {
                 messages.length === 0 && !loading ? (
                   <div className="cv-blank chat-input-safe">
                     <HeroState userName={userName} />
-                    <div className="w-full mt-4">
+                    {(launch || activeProject) && <div className="flex flex-wrap justify-center items-center gap-3 mt-3 text-sm max-w-full">
+                      {launch?.pending ? <span role="status">Opening workspace…</span> :
+                        launch?.failed ? <><span role="alert">This item could not be opened.</span><button className="underline" onClick={()=>retryLaunch(n=>n+1)}>Retry</button></> :
+                        <span className="truncate">{activeProject ? 'Project · '+activeProject.name : launch?.label}</span>}
+                      <button className="underline" onClick={()=>{setActiveProject(null); setLaunch(null); navigate('/chat',{replace:true})}}>Detach</button>
+                    </div>}
+                    <div hidden={launch?.pending || launch?.failed} className="w-full mt-4">
                       <InputArea
                         textareaRef={inputRef}
                         userPlan={userPlan}
@@ -5643,7 +5683,7 @@ export default function ChatPage() {
                   description="Global search across all your chats, projects, and artifacts is currently being upgraded."
                 />
               ) : activeNav === 'projects' ? (
-                <ProjectsView
+                <FoldersView
                   threads={threads}
                   navigate={navigate}
                   setActiveNav={setActiveNav}
