@@ -6,36 +6,7 @@ import { API_BASE } from '../../lib/api.js'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Tooltip } from '../../components/ui/Tooltip.jsx'
 
-const VOICE_MODELS = [
-  { 
-    id: 'gemini_female',  
-    label: 'Saraswati', 
-    subtitle: 'Goddess of Knowledge',
-    desc: 'Warm, empathetic, divine feminine voice', 
-    color: '#4285F4', 
-    orbColors: ['#4285F4', '#1A73E8', '#74AAFF'],
-    geminiVoice: 'Aoede',
-  },
-  { 
-    id: 'gemini_female_2',  
-    label: 'Lakshmi', 
-    subtitle: 'Goddess of Prosperity',
-    desc: 'Firm, precise, nurturing voice', 
-    color: '#F59E0B', 
-    orbColors: ['#F59E0B', '#D97706', '#FCD34D'],
-    geminiVoice: 'Kore',
-  },
-  { 
-    id: 'gemini_male_1',  
-    label: 'Madhav', 
-    subtitle: 'The Omniscient',
-    desc: 'Deep, calm, authoritative divine voice', 
-    color: '#8B5CF6', 
-    orbColors: ['#8B5CF6', '#6D28D9', '#DDD6FE'],
-    geminiVoice: 'Charon',
-  },
-]
-
+import { VOICE_MODELS, savedVoiceIndex } from './voiceChoices'
 // Brain models — CONFIRMED WORKING via live provider test
 // Groq: llama-3.1-8b (228ms fastest), llama-3.3-70b (327ms, smartest)
 const VOICE_BRAINS = {
@@ -150,7 +121,10 @@ function VoiceSphere({ isActive, orbColors }) {
 
 export default function VoiceChatPage() {
   const [step, setStep] = useState('select')
-  const [voiceIndex, setVoiceIndex] = useState(0)
+  const [voiceIndex, setVoiceIndex] = useState(savedVoiceIndex)
+  const startAttempt = useRef(0)
+  const expiryTimer = useRef()
+  const [starting,setStarting] = useState(false)
   const [isListening, setIsListening] = useState(false)
   const [isProcessing, setIsProcessing] = useState(false)
   const [transcript, setTranscript] = useState('')
@@ -189,15 +163,6 @@ export default function VoiceChatPage() {
   useEffect(() => { stepRef.current = step }, [step])
   useEffect(() => { voiceIndexRef.current = voiceIndex }, [voiceIndex])
 
-  // ── Load saved voice index ───────────────────────────────────────────────
-  useEffect(() => {
-    const saved = localStorage.getItem('voice_page_index')
-    if (saved !== null) {
-      const idx = parseInt(saved, 10)
-      if (!isNaN(idx) && idx >= 0 && idx < VOICE_MODELS.length) setVoiceIndex(idx)
-    }
-  }, [])
-
   // ── Sync voice choice to TTS hook when session becomes active ────────────
   useEffect(() => {
     if (step === 'active') {
@@ -208,7 +173,7 @@ export default function VoiceChatPage() {
 
   // ── Core: send text to AI and stream back sentence-by-sentence ───────────
   const sendToAI = useCallback(async (text) => {
-    if (!text.trim() || isProcessingRef.current) return
+    if (!text.trim() || isProcessingRef.current || stepRef.current!=='active') return
     const userText = text.trim()
     setIsProcessing(true)
     isProcessingRef.current = true
@@ -217,6 +182,9 @@ export default function VoiceChatPage() {
 
     // Stop any ongoing recognition while AI thinks
     try { recognitionRef.current?.stop() } catch {}
+    recognitionRef.current=null
+    isListeningRef.current=false
+    setIsListening(false)
 
     const voiceId = VOICE_MODELS[voiceIndexRef.current]?.id || 'gemini_female'
     const brain = VOICE_BRAINS[voiceId] || VOICE_BRAINS.gemini_female
@@ -275,8 +243,7 @@ export default function VoiceChatPage() {
       })
 
       if (!res.ok) {
-        const errText = await res.text().catch(() => `HTTP ${res.status}`)
-        throw new Error(`API error ${res.status}: ${errText}`)
+        throw new Error('Voice request failed')
       }
 
       setStatusMsg('Speaking…')
@@ -304,6 +271,7 @@ export default function VoiceChatPage() {
         }
       }
 
+      if (!fullReply.trim()) throw new Error('Empty response')
       // Flush remaining text
       speakNextSentence(fullReply, true)
 
@@ -330,7 +298,7 @@ export default function VoiceChatPage() {
     }
 
     // If already running, don't create a new one
-    if (recognitionRef.current && isListeningRef.current) return
+    if (recognitionRef.current) return
 
     const rec = new SR()
     rec.continuous = true
@@ -352,13 +320,16 @@ export default function VoiceChatPage() {
     }
     rec.lang = lang
 
+    const current = () => recognitionRef.current === rec && stepRef.current === 'active'
     rec.onstart = () => {
+      if (!current()) { rec.stop(); return }
       setIsListening(true)
       isListeningRef.current = true
       setStatusMsg('Listening…')
     }
 
     rec.onresult = (event) => {
+      if (!current()) return
       // If AI is speaking or thinking, interrupt it INSTANTLY
       if (isPlayingRef.current || isProcessingRef.current) {
         abortControllerRef.current?.abort()
@@ -403,44 +374,44 @@ export default function VoiceChatPage() {
       setTranscript((finalTranscriptRef.current + interim).trim())
     }
 
-    rec.onerror = (e) => {
-      console.warn('Speech recognition error:', e.error)
-      isListeningRef.current = false
+    rec.onerror = event => {
+      if (!current() || event.error==='no-speech') return
+      recognitionRef.current=null
+      stepRef.current='select'
+      clearInterval(sessionTimerRef.current)
+      clearInterval(countdownRef.current)
+      clearTimeout(silenceTimerRef.current)
+      clearTimeout(expiryTimer.current)
+      abortControllerRef.current?.abort()
+      stop()
+      setStep('select')
       setIsListening(false)
-      // Auto-restart on recoverable errors
-      if (e.error === 'no-speech' || e.error === 'audio-capture') {
-        setTimeout(() => {
-          if (stepRef.current === 'active' && !isProcessingRef.current && !isPlayingRef.current) {
-            startRecognitionSafe()
-          }
-        }, 500)
-      }
+      isListeningRef.current=false
+      setIsProcessing(false)
+      isProcessingRef.current=false
+      setError(event.error==='not-allowed'?'Microphone access denied. Check your browser permissions.':'Voice input stopped. Check the microphone and try again.')
     }
-
     rec.onend = () => {
-      isListeningRef.current = false
+      if (!current()) return
+      recognitionRef.current=null
+      isListeningRef.current=false
       setIsListening(false)
-      // Auto-restart if session still active and AI not speaking/thinking
-      if (stepRef.current === 'active' && !isProcessingRef.current && !isPlayingRef.current) {
-        setTimeout(() => {
-          if (stepRef.current === 'active' && !isProcessingRef.current && !isPlayingRef.current) {
-            startRecognitionSafe()
-          }
-        }, 200)
-      }
+      setTimeout(()=>{
+        if (stepRef.current==='active' && !recognitionRef.current) startRecognitionSafe()
+      },500)
     }
 
     recognitionRef.current = rec
     try {
       rec.start()
     } catch (err) {
-      console.warn('Recognition start error:', err)
+      rec.onerror({error:'start'})
     }
   }, [sendToAI, stop])
 
   // Safe wrapper that doesn't create a new instance if already running
   const startRecognitionSafe = useCallback(() => {
-    if (isListeningRef.current) return
+    if (stepRef.current!=='active' || isListeningRef.current) return
     if (isProcessingRef.current || isPlayingRef.current) return
     startRecognition()
   }, [startRecognition])
@@ -456,7 +427,11 @@ export default function VoiceChatPage() {
   // ── Cleanup on unmount ───────────────────────────────────────────────────
   useEffect(() => {
     return () => {
+      stepRef.current = "select"
+      startAttempt.current++
+      clearTimeout(expiryTimer.current)
       try { recognitionRef.current?.stop() } catch {}
+      recognitionRef.current=null
       clearTimeout(silenceTimerRef.current)
       clearInterval(countdownRef.current)
       clearInterval(sessionTimerRef.current)
@@ -480,17 +455,29 @@ export default function VoiceChatPage() {
 
   const handleStartSession = async () => {
     setError(null)
-    // Request mic permission explicitly before entering active step
+    if (starting) return
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      setError('Speech recognition is unavailable in this browser.')
+      return
+    }
+    const attempt=++startAttempt.current
+    setStarting(true)
     try {
-      await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream=await navigator.mediaDevices.getUserMedia({ audio:true })
+      stream.getTracks().forEach(track=>track.stop())
+      if (attempt!==startAttempt.current) return
     } catch {
+      if (attempt!==startAttempt.current) return
       setError('Microphone access denied. Please allow mic access and try again.')
       return
+    } finally {
+      if (attempt===startAttempt.current) setStarting(false)
     }
     messagesRef.current = []
     setLastReply('')
     setTranscript('')
     finalTranscriptRef.current = ''
+    stepRef.current='active'
     setStep('active')
     
     // Start 40-minute session countdown
@@ -505,20 +492,23 @@ export default function VoiceChatPage() {
         // Session expired — end gracefully
         clearInterval(sessionTimerRef.current)
         speak("Our session time is up. Please come back tomorrow for more conversation.")
-        setTimeout(() => handleEndSession(), 4000)
+        expiryTimer.current=setTimeout(() => handleEndSession(), 4000)
       } else if (remaining === 120) {
         speak("Just a reminder — we have two minutes left in our session.")
       }
     }, 1000)
     
-    // Start recognition after short delay to let UI transition settle
-    setTimeout(() => startRecognition(), 400)
+    // The active-session effect starts recognition after permission is granted.
   }
 
   const handleEndSession = useCallback(() => {
+    stepRef.current = "select"
+    startAttempt.current++
+    clearTimeout(expiryTimer.current)
     abortControllerRef.current?.abort()
     stop()
     try { recognitionRef.current?.stop() } catch {}
+    recognitionRef.current=null
     clearTimeout(silenceTimerRef.current)
     clearInterval(countdownRef.current)
     clearInterval(sessionTimerRef.current)
@@ -556,7 +546,7 @@ export default function VoiceChatPage() {
         <div className="flex items-center gap-3">
           <Tooltip content="Return to Chat" position="right">
             <Link
-              to="/chat"
+              aria-label="Return to chat" to="/chat"
               onClick={handleEndSession}
               className="p-2 rounded-xl hover:bg-white/5 text-gray-400 hover:text-white transition-colors border border-transparent hover:border-white/5"
             >
@@ -575,7 +565,7 @@ export default function VoiceChatPage() {
         </div>
         <Tooltip content="Voice Settings" position="left">
           <Link
-            to="/voice-settings"
+            aria-label="Voice settings" to="/voice-settings"
             onClick={handleEndSession}
             className="p-2 rounded-xl hover:bg-white/5 text-gray-400 hover:text-white transition-colors border border-transparent hover:border-white/5"
           >
@@ -608,14 +598,14 @@ export default function VoiceChatPage() {
 
                 {/* Voice carousel */}
                 <div className="flex items-center justify-between w-full mt-4 select-none">
-                  <button onClick={handlePrev} className="flex items-center gap-1.5 opacity-30 hover:opacity-100 transition-opacity w-1/4 justify-end">
+                  <button aria-label="Previous voice" disabled={starting} onClick={handlePrev} className="flex items-center gap-1.5 opacity-30 hover:opacity-100 transition-opacity w-1/4 justify-end">
                     <ChevronLeft className="w-5 h-5 text-white" />
                     <div className="hidden sm:block overflow-hidden">
                       <div className="text-xs font-semibold text-white truncate">{prevVoice.label}</div>
                     </div>
                   </button>
 
-                  <div className="flex flex-col items-center justify-center w-2/4 relative group cursor-pointer" onClick={handleStartSession}>
+                  <button aria-label={"Start voice session with "+selectedVoice.label} disabled={starting} className="flex flex-col items-center justify-center w-2/4 relative group cursor-pointer" onClick={handleStartSession}>
                     <div className="absolute inset-0 bg-white/5 rounded-full blur-2xl scale-150 opacity-0 group-hover:opacity-100 transition-opacity" />
                     <div className="scale-[1.15] mb-2 hover:scale-[1.2] transition-transform">
                       <VoiceSphere isActive={true} orbColors={selectedVoice.orbColors} />
@@ -624,9 +614,9 @@ export default function VoiceChatPage() {
                       <h3 className="text-lg font-bold text-white">{selectedVoice.label}</h3>
                       <p className="text-xs text-white/50 mt-0.5">{selectedVoice.desc}</p>
                     </div>
-                  </div>
+                  </button>
 
-                  <button onClick={handleNext} className="flex items-center gap-1.5 opacity-30 hover:opacity-100 transition-opacity w-1/4 justify-start">
+                  <button aria-label="Next voice" disabled={starting} onClick={handleNext} className="flex items-center gap-1.5 opacity-30 hover:opacity-100 transition-opacity w-1/4 justify-start">
                     <div className="hidden sm:block overflow-hidden">
                       <div className="text-xs font-semibold text-white truncate">{nextVoice.label}</div>
                     </div>
@@ -740,8 +730,8 @@ export default function VoiceChatPage() {
 
       {/* Footer */}
       <footer className="pb-8 relative z-10 flex-shrink-0 text-center">
-        <p className="text-[10px] text-white/10 uppercase tracking-widest font-bold">
-          Codeva Secure Voice Channel
+        <p className="text-[10px] text-white/60 uppercase tracking-widest font-bold">
+          Codeva Voice
         </p>
       </footer>
     </div>

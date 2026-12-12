@@ -111,8 +111,63 @@ try {
   assert.deepEqual(errors,[])
   console.log('Playground passed')
   }
-  await verifyPlayground()
-  if(!process.argv.includes('--playground')) await verifyWorkspace()
+  if(!process.argv.includes('--voice')) await verifyPlayground()
+  if(!process.argv.includes('--playground') && !process.argv.includes('--voice')) await verifyWorkspace()
+  if(!process.argv.includes('--playground')) await verifyVoice()
+  async function verifyVoice(){
+    await page.addInitScript(()=>{
+      window.audioStats={released:0,started:0,ended:0}
+      Object.defineProperty(navigator,'mediaDevices',{value:{
+        async getUserMedia(){return {getTracks:()=>[{stop(){window.audioStats.released++}}]}}
+      }})
+      window.Audio=class {
+        play(){ setTimeout(()=>this.onended(),25);return Promise.resolve() }
+        pause(){}
+      }
+      window.SpeechRecognition=class {
+        start(){ window.audioStats.started++;window.recognizer=this;this.onstart() }
+        stop(){ window.audioStats.ended++;this.onend() }
+      }
+    })
+    const requests=[]
+    await page.route('**/api/v1/completions',route=>route.fulfill({
+      contentType:'text/event-stream',body:'data: {"type":"token","content":"Welcome back."}\n\ndata: [DONE]\n\n'
+    }))
+    await page.route('**/api/v1/tts',async route=>{
+      requests.push(route.request().postDataJSON())
+      await new Promise(resolve=>setTimeout(resolve,1000))
+      await route.fulfill({status:200,body:''}).catch(()=>{})
+    })
+    for(const width of [1360,390]){
+      await page.setViewportSize({width,height:900})
+      await page.goto(origin+'/voice')
+      await page.getByRole('button',{name:/Lakshmi/}).click()
+      await page.getByRole('slider').press('Home')
+      await page.screenshot({path:path.join(shots,'studio-'+width+'.png'),fullPage:true})
+      await page.getByRole('button',{name:'Preview voice'}).click()
+      await page.getByRole('button',{name:'Stop preview'}).click()
+      await page.getByText('Voice settings',{exact:true}).click()
+      await page.getByLabel('Reading voice').waitFor()
+      assert.equal(await page.getByLabel('Reading voice').inputValue(),'gemini_female_2')
+      await page.screenshot({path:path.join(shots,'voice-settings-'+width+'.png'),fullPage:true})
+      await page.getByRole('link',{name:'Open voice chat'}).click()
+      await page.getByRole('button',{name:'Start voice session with Lakshmi'}).click()
+      await page.getByText('Listening…',{exact:true}).first().waitFor()
+      await page.evaluate(()=>{
+        const result=Object.assign([{transcript:'Test greeting'}],{isFinal:true})
+        window.recognizer.onresult({resultIndex:0,results:[result]})
+      })
+      await page.waitForFunction(()=>window.audioStats.started===2)
+      await page.getByRole('button',{name:/End Session/i}).click()
+      await page.waitForTimeout(650)
+      assert.deepEqual(await page.evaluate(()=>window.audioStats),{released:1,started:2,ended:2})
+    }
+    assert.equal(requests.length,4)
+    assert.equal(requests[1].text,"Welcome back.")
+    for(const req of requests) assert.deepEqual([req.voice_id,req.speed],['gemini_female_2',0.5])
+    assert.deepEqual(errors,[])
+    console.log('Voice studio passed')
+  }
   async function verifyWorkspace(){
   await page.goto(origin+'/chat',{waitUntil:'domcontentloaded', timeout:45000})
   const message=page.getByLabel('Message Codeva',{exact:true})

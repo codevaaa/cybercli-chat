@@ -83,13 +83,7 @@ export function useTTS() {
   }, [])
 
   const getAvailableProviders = useCallback(() => tts.getProviders(), [])
-  const getAvailableVoices = useCallback((provider) => {
-    const originalProvider = tts.currentProvider
-    tts.setProvider(provider)
-    const voices = tts.getVoices()
-    tts.setProvider(originalProvider)
-    return voices
-  }, [])
+  const getAvailableVoices = useCallback(provider => tts.getVoices(provider), [])
 
   const updateVoiceSettings = useCallback((settings) => {
     if (settings.provider) updateProvider(settings.provider)
