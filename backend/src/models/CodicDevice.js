@@ -19,6 +19,7 @@ const codicDeviceSchema = new mongoose.Schema({
     match: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/,
   },
   display_name: { type: String, trim: true, maxlength: 80, default: '' },
+  alias: { type: String, trim: true, maxlength: 80 },
   last_seen_at: { type: Date, default: Date.now },
   revoked_at: { type: Date, default: null },
 }, {
@@ -27,5 +28,6 @@ const codicDeviceSchema = new mongoose.Schema({
 })
 
 codicDeviceSchema.index({ user_id: 1, device_id: 1 }, { unique: true })
+codicDeviceSchema.index({ user_id: 1, revoked_at: 1, last_seen_at: -1, device_id: 1 })
 
 export default mongoose.model('CodicDevice', codicDeviceSchema)

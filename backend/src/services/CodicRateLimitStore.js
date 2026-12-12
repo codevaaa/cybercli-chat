@@ -70,7 +70,7 @@ export class CodicRateLimitStore {
       },
     }]
     const filter = { _id: this.keyFor(key) }
-    const options = { upsert: true, new: true, returnDocument: 'after' }
+    const options = { upsert: true, updatePipeline: true, returnDocument: 'after' }
     let bucket
     try {
       bucket = await this.model.findOneAndUpdate(filter, update, options)
@@ -95,7 +95,7 @@ export class CodicRateLimitStore {
     await this.ensureIndex()
     await this.model.updateOne({ _id: this.keyFor(key) }, [{
       $set: { hit_count: { $max: [0, { $subtract: [{ $ifNull: ['$hit_count', 0] }, 1] }] } },
-    }])
+    }], { updatePipeline: true })
   }
 
   async resetKey(key) {

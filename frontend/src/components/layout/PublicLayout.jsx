@@ -30,6 +30,7 @@ export default function PublicLayout({ children }) {
 
   // Initialize Lenis
   useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     lenisRef.current = new Lenis({
       duration: 1.2,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
@@ -53,7 +54,7 @@ export default function PublicLayout({ children }) {
   }, [])
 
   return (
-    <div className="min-h-screen bg-background-primary text-foreground-primary">
+    <div data-kind={pathname === '/' ? 'home' : 'page'} className="cv-public min-h-screen bg-background-primary text-foreground-primary">
       {children}
     </div>
   )

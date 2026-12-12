@@ -208,7 +208,7 @@ export default function AboutPage() {
             <h2 className="text-4xl font-serif font-light text-foreground-primary mb-16">The mind behind Codeva</h2>
           </ScrollReveal>
 
-          <div className="grid lg:grid-cols-5 gap-12 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-5 overflow-x-clip gap-12 items-start">
             {/* Left — Photo Card */}
             <ScrollReveal direction="right" className="lg:col-span-2">
               <div className="card-glass p-8 text-center">
@@ -239,7 +239,7 @@ export default function AboutPage() {
             </ScrollReveal>
 
             {/* Right — Bio */}
-            <ScrollReveal direction="left" delay={0.1} className="lg:col-span-3">
+            <ScrollReveal direction="up" delay={0.1} className="lg:col-span-3">
               <div className="space-y-5 text-foreground-secondary leading-relaxed">
                 <p className="text-lg">
                   <strong className="text-foreground-primary">Chandan Pandey</strong> is a cybersecurity researcher, ethical hacker,
@@ -299,7 +299,7 @@ export default function AboutPage() {
             <h2 className="text-4xl font-serif font-light text-foreground-primary mb-16">The architect of scaling</h2>
           </ScrollReveal>
 
-          <div className="grid lg:grid-cols-5 gap-12 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-5 overflow-x-clip gap-12 items-start">
             {/* Left — Photo Card */}
             <ScrollReveal direction="right" className="lg:col-span-2">
               <div className="card-glass p-8 text-center">
@@ -325,7 +325,7 @@ export default function AboutPage() {
             </ScrollReveal>
 
             {/* Right — Bio */}
-            <ScrollReveal direction="left" delay={0.1} className="lg:col-span-3">
+            <ScrollReveal direction="up" delay={0.1} className="lg:col-span-3">
               <div className="space-y-5 text-foreground-secondary leading-relaxed">
                 <p className="text-lg">
                   <strong className="text-foreground-primary">Rishab Thakur</strong> is the Co-Founder, STO (Chief Strategy & Technology Officer),
@@ -373,7 +373,7 @@ export default function AboutPage() {
             <h2 className="text-4xl font-serif font-light text-foreground-primary mb-16">The guardian of cloud infrastructure</h2>
           </ScrollReveal>
 
-          <div className="grid lg:grid-cols-5 gap-12 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-5 overflow-x-clip gap-12 items-start">
             {/* Left — Photo Card */}
             <ScrollReveal direction="right" className="lg:col-span-2">
               <div className="card-glass p-8 text-center">
@@ -404,7 +404,7 @@ export default function AboutPage() {
             </ScrollReveal>
 
             {/* Right — Bio */}
-            <ScrollReveal direction="left" delay={0.1} className="lg:col-span-3">
+            <ScrollReveal direction="up" delay={0.1} className="lg:col-span-3">
               <div className="space-y-5 text-foreground-secondary leading-relaxed">
                 <p className="text-lg">
                   <strong className="text-foreground-primary">Manish Kumar Singh</strong> is a seasoned DevOps and Cloud Security Engineer

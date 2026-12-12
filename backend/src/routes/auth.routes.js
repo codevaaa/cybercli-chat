@@ -7,6 +7,8 @@ import { requireAuth } from '../middleware/auth.js'
 import supabase from '../config/supabase.js'
 import User from '../models/User.js'
 import UserSettings from '../models/UserSettings.js'
+import CodicProfile from '../models/CodicProfile.js'
+import CodicDirectUsage from '../models/CodicDirectUsage.js'
 import Thread from '../models/Thread.js'
 import Message from '../models/Message.js'
 import ApiKey from '../models/ApiKey.js'
@@ -149,6 +151,8 @@ router.delete('/delete-account', requireAuth, async (req, res, next) => {
     // 2. Wipe all associated data from MongoDB
     await Promise.all([
       UserSettings.deleteOne({ user_id: userId }),
+      CodicProfile.deleteOne({ _id: userId }),
+      CodicDirectUsage.deleteMany({user_id:userId}),
       Thread.deleteMany({ user_id: userId }),
       Message.deleteMany({ user_id: userId }),
       ApiKey.deleteMany({ user_id: userId }),

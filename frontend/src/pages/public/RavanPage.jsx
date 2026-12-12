@@ -48,7 +48,7 @@ export default function RavanPage() {
       {/* 1. Hero Section */}
       <section className="relative px-6 max-w-7xl mx-auto mb-32">
         <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-10 left-1/4 w-[600px] h-[400px] bg-red-600/10 rounded-full blur-[120px]" />
+          <div className="absolute top-10 left-1/4 w-[min(600px,75%)] h-[400px] bg-red-600/10 rounded-full blur-[120px]" />
         </div>
         
         <div className="relative z-10 text-center max-w-4xl mx-auto">

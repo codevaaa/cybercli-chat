@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { supabase } from '../lib/supabase.js'
 import { authCallbackUrl, authErrorMessage, checkAuthAvailability } from '../lib/authFlow.js'
-import { authApiBase, syncAccountSession } from '../lib/authSession.js'
+import { authApiBase, clearAccountSync, syncAccountSession } from '../lib/authSession.js'
 let initializing = null, authSubscription = null, desktopBound = false, sessionWork = null, authRevision = 0
 
 const dispatchAuthSync = (session) => {
@@ -27,6 +27,7 @@ const dispatchAuthSync = (session) => {
 }
 
 function cacheSession(session) {
+  if (!session?.access_token || localStorage.getItem('sb-access-token') !== session.access_token) clearAccountSync()
   if (session?.access_token) {
     localStorage.setItem('codeva-account-ready', 'false')
     localStorage.setItem('sb-access-token', session.access_token)
@@ -173,6 +174,7 @@ export const useAuthStore = create(
 
       signOut: async () => {
         authRevision++; sessionWork = null
+        clearAccountSync()
         set({ loading: true, accountReady: false })
 
         try {

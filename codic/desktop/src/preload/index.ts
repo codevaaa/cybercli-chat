@@ -1,10 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { CodicBridge, CodicCheckpointSummary, CodicDiagnostics, CodicModelCatalog, CodicRuntimeEvent, CodicTerminalEvent, CodicUpdateCheck, CompanionActivity, ReviewComment, ScheduledTask, TerminalCommandResult, ThreadHistory, ThreadSummary, WorkspaceDiff, WorkspaceInfo, ContextAttachmentSelection } from '../shared/contracts.js'
+import type { BrowserState, AppServerConnectionState, AppServerMessage, CodicBridge, CodicCheckpointSummary, CodicDiagnostics, CodicModelCatalog, CodicRuntimeEvent, CodicTerminalEvent, CodicUpdateCheck, CompanionActivity, ReviewComment, ScheduledTask, TerminalCommandResult, ThreadHistory, ThreadSummary, WorkspaceDiff, WorkspaceInfo, ContextAttachmentSelection, CodicAccountSummary, CodicDownloadCatalog, CodicEditorInfo, CodicSearchHit } from '../shared/contracts.js'
 
 const authCallbacks = new Set<(url: string) => void>()
 const signedOutCallbacks = new Set<() => void>()
 const terminalCallbacks = new Set<(event: CodicTerminalEvent) => void>()
-const companionStateCallbacks = new Set<(state: { enabled: boolean; activity: CompanionActivity }) => void>()
+import type { CompanionState } from '../shared/contracts.js'
+const companionStateCallbacks = new Set<(state: CompanionState) => void>()
 const companionActivityCallbacks = new Set<(activity: CompanionActivity) => void>()
 const companionPromptCallbacks = new Set<(prompt: string) => void>()
 let pendingAuthCallback: string | null = null
@@ -22,8 +23,8 @@ ipcRenderer.on('codic:window-state', (_event, state: { maximized: boolean }) => 
 ipcRenderer.on('codic:terminal-event', (_event, terminalEvent: CodicTerminalEvent) => {
   for (const callback of terminalCallbacks) callback(terminalEvent)
 })
-ipcRenderer.on('codic:companion-state', (_event, state: { enabled: boolean; activity: CompanionActivity }) => {
-  for (const callback of companionStateCallbacks) callback({ enabled: Boolean(state?.enabled), activity: state?.activity || 'idle' })
+ipcRenderer.on('codic:companion-state', (_event, state: CompanionState) => {
+  for (const callback of companionStateCallbacks) callback(state)
 })
 ipcRenderer.on('codic:companion-activity', (_event, activity: CompanionActivity) => {
   for (const callback of companionActivityCallbacks) callback(activity || 'idle')
@@ -35,7 +36,9 @@ ipcRenderer.on('codic:companion-prompt', (_event, prompt: string) => {
 
 const bridge: CodicBridge = {
   companion: {
-    getState: () => ipcRenderer.invoke('codic:companion-get-state') as Promise<{ enabled: boolean; activity: CompanionActivity }>,
+    getState: () => ipcRenderer.invoke('codic:companion-get-state') as Promise<CompanionState>,
+    configure: library => ipcRenderer.invoke('codic:companion-configure',library),
+    passthrough: ignore => ipcRenderer.send('codic:companion-passthrough',ignore),
     getActivity: () => ipcRenderer.invoke('codic:companion-get-activity') as Promise<CompanionActivity>,
     toggle: () => ipcRenderer.invoke('codic:companion-toggle') as Promise<{ enabled: boolean }>,
     focusApp: async () => { await ipcRenderer.invoke('codic:companion-focus') },
@@ -66,6 +69,7 @@ const bridge: CodicBridge = {
   workspace: {
     choose: () => ipcRenderer.invoke('codic:choose-workspace') as Promise<WorkspaceInfo | null>,
     chooseNewProject: () => ipcRenderer.invoke('codic:choose-new-project') as Promise<WorkspaceInfo | null>,
+    startScratch: () => ipcRenderer.invoke('codic:create-scratch-workspace') as Promise<WorkspaceInfo>,
     chooseContextFiles: () => ipcRenderer.invoke('codic:choose-context-files') as Promise<ContextAttachmentSelection>,
     chooseContextFolder: () => ipcRenderer.invoke('codic:choose-context-folder') as Promise<ContextAttachmentSelection>,
     removeContextAttachment: async (attachmentId) => { await ipcRenderer.invoke('codic:remove-context-attachment', attachmentId) },
@@ -104,12 +108,14 @@ const bridge: CodicBridge = {
     addComment: (comment) => ipcRenderer.invoke('codic:add-review-comment', comment) as Promise<ReviewComment>,
   },
   auth: {
+    isSignedIn: () => ipcRenderer.invoke('codic:auth-status') as Promise<boolean>,
     getLocalPreviewStatus: () => ipcRenderer.invoke('codic:local-preview-status') as Promise<{ available: boolean; enabled: boolean }>,
     continueLocally: async () => { await ipcRenderer.invoke('codic:local-preview-enable') },
     getItem: (key) => ipcRenderer.invoke('codic:auth-storage-get', key) as Promise<string | null>,
     setItem: async (key, value) => { await ipcRenderer.invoke('codic:auth-storage-set', key, value) },
     removeItem: async (key) => { await ipcRenderer.invoke('codic:auth-storage-remove', key) },
     beginCodevaSignIn: async () => { await ipcRenderer.invoke('codic:auth-begin-codeva-sign-in') },
+    pasteSignInLink: async () => { await ipcRenderer.invoke('codic:auth-paste-link') },
     redeemHandoff: (ticket) => ipcRenderer.invoke('codic:auth-redeem-handoff', ticket) as Promise<{ access_token: string; refresh_token: string }>,
     onCallback: (callback) => {
       authCallbacks.add(callback)
@@ -122,6 +128,7 @@ const bridge: CodicBridge = {
     onSignedOut: (callback) => { signedOutCallbacks.add(callback); return () => { signedOutCallbacks.delete(callback) } },
   },
   api: {
+    transcribe: (audio) => ipcRenderer.invoke('codic:transcribe', audio) as Promise<string>,
     getModels: () => ipcRenderer.invoke('codic:models') as Promise<CodicModelCatalog>,
     syncAccount: () => ipcRenderer.invoke('codic:sync-account'),
     registerDevice: async () => { await ipcRenderer.invoke('codic:register-device') },
@@ -151,8 +158,100 @@ const bridge: CodicBridge = {
     openBlank: async () => { await ipcRenderer.invoke('codic:open-blank-window') },
     editAction: async (action) => { await ipcRenderer.invoke('codic:edit-action', action) },
     openThread: async (workspacePath, threadId) => { await ipcRenderer.invoke('codic:open-thread-window', { workspacePath, threadId }) },
+    chatAction: (threadId,action) => ipcRenderer.invoke('codic:chat-action',threadId,action),
+    browserTab: (id, command) => ipcRenderer.invoke('codic:browser-tab', id, command),
+    browserGuide: (id, command) => ipcRenderer.invoke('codic:browser-guide', id, command),
+    onBrowserState: (callback) => {
+      const listener = (_e: Electron.IpcRendererEvent, state: BrowserState) => callback(state)
+      ipcRenderer.on('codic:browser-state', listener)
+      return () => { ipcRenderer.off('codic:browser-state', listener) }
+    },
+    onBrowserKey: (callback) => {
+      const listener = (_e: Electron.IpcRendererEvent, id: string, key: string) => callback(id, key)
+      ipcRenderer.on('codic:browser-key', listener)
+      return () => { ipcRenderer.off('codic:browser-key', listener) }
+    },
     openBrowser: async (url) => { await ipcRenderer.invoke('codic:browser-open', url) },
     browserAction: async (action) => { await ipcRenderer.invoke('codic:browser-action', action) },
+  },
+  settings: {
+    getAll: () => ipcRenderer.invoke('codic:settings-get-all') as Promise<Record<string, unknown>>,
+    set: (patch) => ipcRenderer.invoke('codic:settings-set', patch) as Promise<Record<string, unknown>>,
+    reset: (keys) => ipcRenderer.invoke('codic:settings-reset', keys) as Promise<Record<string, unknown>>,
+    onChange: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, value: { changed: Record<string, unknown>; all: Record<string, unknown> }) => callback(value)
+      ipcRenderer.on('codic:settings-changed', handler)
+      return () => ipcRenderer.removeListener('codic:settings-changed', handler)
+    },
+  },
+  appServer: {
+    request: <T = unknown>(method: string, params?: unknown) => ipcRenderer.invoke('codic:appserver-request', method, params) as Promise<T>,
+    respond: (id, method, result) => ipcRenderer.invoke('codic:appserver-respond', id, method, result) as Promise<boolean>,
+    status: () => ipcRenderer.invoke('codic:appserver-status') as Promise<{ state: AppServerConnectionState; home: string }>,
+    restart: async () => { await ipcRenderer.invoke('codic:appserver-restart') },
+    onMessage: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, message: AppServerMessage) => callback(message)
+      ipcRenderer.on('codic:appserver-message', handler)
+      return () => ipcRenderer.removeListener('codic:appserver-message', handler)
+    },
+    onConnectionChange: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, value: { state: AppServerConnectionState }) => callback(value.state)
+      ipcRenderer.on('codic:appserver-connection', handler)
+      return () => ipcRenderer.removeListener('codic:appserver-connection', handler)
+    },
+  },
+  commands: {
+    onCommand: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, id: string) => { if (typeof id === 'string') callback(id) }
+      ipcRenderer.on('codic:command', handler)
+      return () => ipcRenderer.removeListener('codic:command', handler)
+    },
+    run: async (commandId) => { await ipcRenderer.invoke('codic:command-send', commandId) },
+  },
+  project: {
+    listFiles: (workspacePath) => ipcRenderer.invoke('codic:project-list-files', workspacePath) as Promise<string[]>,
+    search: (workspacePath, query) => ipcRenderer.invoke('codic:project-search', workspacePath, query) as Promise<CodicSearchHit[]>,
+    probeEditors: () => ipcRenderer.invoke('codic:project-probe-editors') as Promise<CodicEditorInfo[]>,
+    openInEditor: async (request) => { await ipcRenderer.invoke('codic:project-open-in-editor', request) },
+    initGit: (workspacePath) => ipcRenderer.invoke('codic:project-init-git', workspacePath) as Promise<{ initialized: boolean }>,
+  },
+  account: {
+    devices: () => ipcRenderer.invoke('codic:devices'),
+    removeDevice: id => ipcRenderer.invoke('codic:remove-device', id),
+    privacy: patch => ipcRenderer.invoke('codic:privacy', patch),
+    getSummary: () => ipcRenderer.invoke('codic:account-summary') as Promise<CodicAccountSummary>,
+    profile: update => ipcRenderer.invoke('codic:account-profile', update),
+    listDownloads: () => ipcRenderer.invoke('codic:downloads-list') as Promise<CodicDownloadCatalog>,
+    getUsage: (days) => ipcRenderer.invoke('codic:account-usage', days),
+    getProviderStatus: () => ipcRenderer.invoke('codic:provider-status'),
+  },
+  git: {
+    status: (workspacePath) => ipcRenderer.invoke('codic:git-status', workspacePath),
+    changes: (workspacePath) => ipcRenderer.invoke('codic:git-changes', workspacePath),
+    branches: (workspacePath) => ipcRenderer.invoke('codic:git-branches', workspacePath),
+    createBranch: async (request) => { await ipcRenderer.invoke('codic:git-create-branch', request) },
+    checkout: async (request) => { await ipcRenderer.invoke('codic:git-checkout', request) },
+    commit: (request) => ipcRenderer.invoke('codic:git-commit', request),
+    push: (request) => ipcRenderer.invoke('codic:git-push', request),
+    listWorktrees: (workspacePath) => ipcRenderer.invoke('codic:git-worktrees', workspacePath),
+    createWorktree: (request) => ipcRenderer.invoke('codic:git-worktree-create', request),
+    removeWorktree: async (request) => { await ipcRenderer.invoke('codic:git-worktree-remove', request) },
+  },
+  github: {
+    getConnection: () => ipcRenderer.invoke('codic:github-connection'),
+    connect: (token) => ipcRenderer.invoke('codic:github-connect', token),
+    disconnect: async () => { await ipcRenderer.invoke('codic:github-disconnect') },
+    listPulls: (request) => ipcRenderer.invoke('codic:github-pulls', request),
+    getPull: (request) => ipcRenderer.invoke('codic:github-pull', request),
+  },
+  snapshots: {
+    capture: (rect, markdown) => ipcRenderer.invoke('codic:snapshot-save', rect, markdown),
+    list: () => ipcRenderer.invoke('codic:snapshot-list'),
+    show: name => ipcRenderer.invoke('codic:snapshot-show', name),
+  },
+  shell: {
+    open: (target) => ipcRenderer.invoke('codic:shell-open', target) as Promise<string | null>,
+    setKeepAwake: async (running) => { await ipcRenderer.invoke('codic:keep-awake', running) },
   },
 }
 

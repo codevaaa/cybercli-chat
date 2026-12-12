@@ -3,14 +3,15 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal as XTerm } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import type { WorkspaceInfo } from '../shared/contracts'
+import { canSplit, closePane, focusPane, initialSplit, splitPane, type SplitState } from './terminalSplit'
 
-type TerminalTab = { id: string; title: string }
+type TerminalTab = { id: string; title: string; split: SplitState }
 
 interface TerminalPanelProps {
   workspace: WorkspaceInfo
 }
 
-function TerminalSurface({ workspace, active }: { workspace: WorkspaceInfo; active: boolean }) {
+function TerminalSurface({ workspace, visible, focused }: { workspace: WorkspaceInfo; visible: boolean; focused: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<XTerm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -98,7 +99,7 @@ function TerminalSurface({ workspace, active }: { workspace: WorkspaceInfo; acti
   }, [workspace.path])
 
   useEffect(() => {
-    if (!active) return
+    if (!visible) return
     requestAnimationFrame(() => {
       const fit = fitRef.current
       const terminal = terminalRef.current
@@ -108,25 +109,26 @@ function TerminalSurface({ workspace, active }: { workspace: WorkspaceInfo; acti
         fit.fit()
         const sessionId = sessionIdRef.current
         if (sessionId) void window.codic.terminal.resize(sessionId, terminal.cols, terminal.rows).catch(() => undefined)
-        terminal.focus()
-      } catch { /* Wait until the active terminal pane has a measurable size. */ }
+        if (focused) terminal.focus()
+      } catch { /* Wait until the visible terminal pane has a measurable size. */ }
     })
-  }, [active])
+  }, [visible, focused])
 
-  return <div className="terminal-surface-wrap" hidden={!active}>
+  return <div className="terminal-surface-wrap" hidden={!visible}>
     <div className="terminal-surface" ref={containerRef} role="region" aria-label={`${workspace.name} terminal`} />
     <div className="terminal-surface-status"><span className="status-mini-dot" />{shellName}{error && <span className="terminal-surface-error">{error}</span>}</div>
   </div>
 }
 
 export default function TerminalPanel({ workspace }: TerminalPanelProps) {
-  const [tabs, setTabs] = useState<TerminalTab[]>([{ id: crypto.randomUUID(), title: 'Terminal 1' }])
+  const [tabs, setTabs] = useState<TerminalTab[]>(() => [{ id: crypto.randomUUID(), title: 'Terminal 1', split: initialSplit(crypto.randomUUID()) }])
   const [activeTabId, setActiveTabId] = useState(tabs[0].id)
   const activeTab = tabs.find((tab) => tab.id === activeTabId) || tabs[0]
+  const updateSplit = (tabId: string, fn: (s: SplitState) => SplitState) => setTabs((current) => current.map((t) => (t.id === tabId ? { ...t, split: fn(t.split) } : t)))
 
   const addTab = () => {
     if (tabs.length >= 5) return
-    const tab = { id: crypto.randomUUID(), title: `Terminal ${tabs.length + 1}` }
+    const tab = { id: crypto.randomUUID(), title: `Terminal ${tabs.length + 1}`, split: initialSplit(crypto.randomUUID()) }
     setTabs((current) => [...current, tab])
     setActiveTabId(tab.id)
   }
@@ -141,14 +143,24 @@ export default function TerminalPanel({ workspace }: TerminalPanelProps) {
   return <section className="terminal-panel" aria-label="Project terminals">
     <div className="terminal-tab-strip" role="tablist" aria-label="Terminal tabs">
       {tabs.map((tab) => <div className="terminal-tab-wrap" key={tab.id}>
-        <button type="button" role="tab" aria-selected={tab.id === activeTabId} className={`terminal-tab${tab.id === activeTabId ? ' active' : ''}`} onClick={() => setActiveTabId(tab.id)}>{tab.title}</button>
+        <button type="button" role="tab" aria-selected={tab.id === activeTabId} className={`terminal-tab${tab.id === activeTabId ? ' active' : ''}`} onClick={() => setActiveTabId(tab.id)}>{tab.title}{tab.split.panes.length > 1 ? ` (${tab.split.panes.length})` : ''}</button>
         {tabs.length > 1 && <button type="button" className="terminal-tab-close" onClick={() => closeTab(tab.id)} aria-label={`Close ${tab.title}`}>×</button>}
       </div>)}
       <button type="button" className="terminal-add" onClick={addTab} disabled={tabs.length >= 5} aria-label="Open terminal tab">+</button>
+      <button type="button" className="terminal-add" onClick={() => updateSplit(activeTab.id, (s) => splitPane(s, crypto.randomUUID()))} disabled={!canSplit(activeTab.split)} aria-label="Split terminal">⫿</button>
       <span className="terminal-tab-project">{workspace.name}</span>
     </div>
     <div className="terminal-surfaces">
-      {tabs.map((tab) => <TerminalSurface key={tab.id} workspace={workspace} active={tab.id === activeTab?.id} />)}
+      {tabs.map((tab) => (
+        <div key={tab.id} className="terminal-split-row" hidden={tab.id !== activeTab?.id} data-panes={tab.split.panes.length}>
+          {tab.split.panes.map((paneId) => (
+            <div key={paneId} className={`terminal-pane${tab.split.activeId === paneId ? ' active' : ''}`} onMouseDown={() => updateSplit(tab.id, (s) => focusPane(s, paneId))}>
+              {tab.split.panes.length > 1 && <button type="button" className="terminal-pane-close" aria-label="Close split pane" onClick={() => updateSplit(tab.id, (s) => closePane(s, paneId))}>×</button>}
+              <TerminalSurface workspace={workspace} visible={tab.id === activeTab?.id} focused={tab.split.activeId === paneId} />
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
     <p className="terminal-caption">Live shell in the selected project folder. Commands run on this device using the current user account.</p>
   </section>

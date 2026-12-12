@@ -1,5 +1,6 @@
+import './chatWorkspace.css'
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import {
   Plus, Search, MessageSquare, FolderOpen, Layers, Code2, Sliders,
   ChevronLeft, ChevronRight, ChevronDown, Mic, Paperclip, Radio,
@@ -80,14 +81,6 @@ const EXTRA_MODELS = [
 ]
 
 
-
-const QUICK_ACTIONS = [
-  { id: 'write', label: 'Write', value: 'Write a ', icon: Pencil },
-  { id: 'learn', label: 'Learn', value: 'Explain the concept of ', icon: GraduationCap },
-  { id: 'code', label: 'Code', value: 'Help me write code for ', icon: Code2 },
-  { id: 'life', label: 'Life stuff', value: 'Give me advice on ', icon: Coffee },
-  { id: 'choice', label: "Codeva's choice", value: "Give me a creative idea or recommendation ", icon: Lightbulb },
-]
 
 const NAV_ITEMS = [
   { id: 'search',         label: 'Search',         icon: Search        },
@@ -287,19 +280,19 @@ function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onF
   const [councilExpanded, setCouncilExpanded] = useState(false)
 
   return (
-    <div className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'} mb-8 group`}>
-      <div className={`flex max-w-[92%] md:max-w-[75%] ${isUser ? 'flex-row-reverse gap-3' : 'gap-4'} relative`}>
+    <div className={`cv-message flex w-full ${isUser ? 'justify-end' : 'justify-start'} mb-8 group`}>
+      <div className={`flex min-w-0 ${isUser ? "max-w-[86%]" : "w-full"} ${isUser ? 'flex-row-reverse gap-3' : 'gap-4'} relative`}>
         
         {/* Assistant Avatar */}
         {isAssistant && (
           <div className="flex-shrink-0 mt-0.5">
             <div className="w-8 h-8 rounded-[0.4rem] flex items-center justify-center bg-transparent shadow-sm border border-black/5 dark:border-white/5 overflow-hidden">
-              <img src="/icon.png" alt="Codeva Avatar" className="w-full h-full object-cover" />
+              <CodevaMark size={27} />
             </div>
           </div>
         )}
 
-        <div className={`flex flex-col w-full ${isUser ? 'items-end' : 'items-start'}`}>
+        <div className={`flex flex-col min-w-0 w-full ${isUser ? 'items-end' : 'items-start'}`}>
           {/* Content */}
           {isUser ? (
             <div className="flex items-center gap-2 group/user relative">
@@ -310,7 +303,7 @@ function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onF
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
-              <div className="px-5 py-3.5 rounded-3xl rounded-tr-md bg-[#f3f2eb] dark:bg-[#2C2C2C] text-foreground-primary text-[15px] leading-relaxed whitespace-pre-wrap break-words shadow-sm border border-black/5 dark:border-[#3E3E3E]">
+              <div className="cv-user-text px-5 py-3.5 rounded-3xl rounded-tr-md bg-[#f3f2eb] dark:bg-[#2C2C2C] text-foreground-primary text-[15px] leading-relaxed whitespace-pre-wrap break-words shadow-sm border border-black/5 dark:border-[#3E3E3E]">
                 {msg.content}
               </div>
             </div>
@@ -515,6 +508,8 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
   return (
     <div className="relative" ref={ref}>
       <button
+        aria-expanded={open}
+        aria-label={'Choose model, '+(isAdaptive ? 'Council' : selected.tag)}
         onClick={() => { setOpen(!open); setShowMore(false); setShowEffort(false) }}
         className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[13px] font-medium text-foreground-secondary hover:text-foreground-primary hover:bg-black/5 dark:hover:bg-white/5 transition-all"
       >
@@ -715,7 +710,7 @@ function AgentSelector({ selectedAgentId, onSelect }) {
 
   // Lazy-load the registry the first time the picker opens.
   useEffect(() => {
-    if (!open || agents.length > 0 || loading) return
+    if ((!open && !selectedAgentId) || agents.length > 0) return
     let cancelled = false
     setLoading(true)
     setError(null)
@@ -728,7 +723,7 @@ function AgentSelector({ selectedAgentId, onSelect }) {
       .catch(() => { if (!cancelled) setError('Could not load agents') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [open, agents.length, loading])
+  }, [open, agents.length, selectedAgentId])
 
   const selectedAgent = agents.find(a => a.id === selectedAgentId) || null
 
@@ -748,6 +743,8 @@ function AgentSelector({ selectedAgentId, onSelect }) {
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-label={selectedAgent ? 'Agent: '+selectedAgent.name : 'Choose an expert agent'}
         title={selectedAgent ? `Agent: ${selectedAgent.name}` : 'Choose an expert agent'}
         className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[13px] font-medium transition-all ${
           selectedAgent
@@ -755,7 +752,7 @@ function AgentSelector({ selectedAgentId, onSelect }) {
             : 'text-foreground-secondary hover:text-foreground-primary hover:bg-black/5 dark:hover:bg-white/5'
         }`}
       >
-        <span>{selectedAgent ? `${selectedAgent.emoji} ${selectedAgent.name}` : '🎭 Agent'}</span>
+        <span>{selectedAgent ? `${selectedAgent.emoji} ${selectedAgent.name}` : 'Agent'}</span>
         <ChevronDown className={`w-3.5 h-3.5 text-foreground-muted transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -952,7 +949,7 @@ function InputArea({
   }, [input])
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !loading) {
       e.preventDefault()
       onSend()
     }
@@ -962,7 +959,7 @@ function InputArea({
     <div className="w-full max-w-[768px] mx-auto flex flex-col gap-4 px-2 sm:px-0">
       {/* Input container card */}
       <div
-        className="rounded-2xl transition-all relative flex flex-row items-end p-1 sm:p-1.5 gap-1.5 sm:gap-2 bg-[#f4f4f0] dark:bg-[#2a2a2a] border border-[#e5e5e0] dark:border-[#3E3E3E] focus-within:border-[#D0D0D0] dark:focus-within:border-[#4E4E4E] shadow-sm"
+        className="cv-compose rounded-2xl transition-all relative flex flex-row items-end p-1 sm:p-1.5 gap-1.5 sm:gap-2 bg-[#f4f4f0] dark:bg-[#2a2a2a] border border-[#e5e5e0] dark:border-[#3E3E3E] focus-within:border-[#D0D0D0] dark:focus-within:border-[#4E4E4E] shadow-sm"
       >
         <div className="relative" ref={attachmentMenuRef}>
           <button 
@@ -1203,7 +1200,8 @@ function InputArea({
               }
             }
           }}
-          placeholder="Message Codeva..."
+          aria-label="Message Codeva"
+          placeholder="Ask a question, explore an idea, or attach a file…"
           rows={1}
           disabled={loading}
           className="flex-1 bg-transparent text-[14px] sm:text-[15px] text-foreground-primary placeholder:text-foreground-muted/70 resize-none focus:outline-none leading-relaxed py-2.5 min-h-[44px]"
@@ -1221,10 +1219,10 @@ function InputArea({
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 flex-shrink-0 mb-0.5 pr-0.5">
+        <div className="cv-tools flex items-center gap-1.5 flex-shrink-0 mb-0.5 pr-0.5">
           <button
             onClick={onToggleDeepResearch}
-            title="Deep Research"
+            title="Deep Research" aria-pressed={deepResearchEnabled}
             className={`p-2 rounded-xl transition-all ${
               deepResearchEnabled
                 ? 'text-[#D97757] bg-[#D97757]/10'
@@ -1277,6 +1275,7 @@ function InputArea({
 
           <button
             onClick={onSend}
+            aria-label="Send message"
             disabled={!input.trim() || loading}
             className={`p-2 rounded-xl transition-all flex items-center justify-center ml-1 ${
               input.trim() && !loading
@@ -2023,29 +2022,21 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
 // ─── Hero State ───────────────────────────────────────────────────────────────
 
 export const chatSuggestions = [
-  { icon: <Code2 className="w-4 h-4" />, label: 'Code', query: 'I need help writing some code for ' },
-  { icon: <GraduationCap className="w-4 h-4" />, label: 'Learn', query: 'I want to learn about ' },
-  { icon: <LineChart className="w-4 h-4" />, label: 'Strategize', query: 'Help me create a strategy for ' },
-  { icon: <Pencil className="w-4 h-4" />, label: 'Write', query: 'Help me write a ' },
-  { icon: <Coffee className="w-4 h-4" />, label: 'Life stuff', query: 'I need some advice on ' }
+  { icon: Code2, label: 'Code', query: 'Help me debug this code. Ask me for the expected behavior and the error first.' },
+  { icon: GraduationCap, label: 'Learn', query: 'Teach me a topic with a short example, then quiz me. Ask which topic to begin with.' },
+  { icon: LineChart, label: 'Plan', query: 'Help me turn a project into milestones. Ask me about the goal and deadline first.' },
+  { icon: Pencil, label: 'Write', query: 'Help me rewrite a draft in my own voice. Ask for the draft and the intended reader.' },
+  { icon: Lightbulb, label: 'Brainstorm', query: 'Help me brainstorm three different approaches. Ask me about the problem first.' },
 ]
 
 function HeroState({ userName }) {
-  const firstName = userName ? userName.split(' ')[0] : 'User'
-
+  const name = userName?.trim().split(/\s+/)[0]
   return (
-    <div className="flex flex-col items-center justify-center text-center px-4 w-full mt-[18vh] mb-8">
-      <motion.div
-        initial={{ opacity: 0, y: 5 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-        className="flex items-center justify-center gap-3"
-      >
-        <img src="/icon.png" alt="Codeva Logo" className="w-9 h-9 object-contain drop-shadow-md" />
-        <h1 className="text-[32px] md:text-[40px] font-serif font-medium tracking-tight text-foreground-primary">
-          Back at it, {firstName}
-        </h1>
-      </motion.div>
+    <div className="cv-intro">
+      <div className="cv-orbit" aria-hidden="true">
+        <div>{Array.from({length:36}, (_, i) => <i key={i} style={{'--angle': (i * 10)+'deg'}} />)}</div>
+      </div>
+      <h1>{name && name!=='User' && name.length<=18 ? <>Hello, <em>{name}.</em></> : <>What's on your <em>mind?</em></>}</h1>
     </div>
   )
 }
@@ -3409,7 +3400,8 @@ export default function ChatPage() {
   const [activeProject, setActiveProject] = useState(null)
   const [activeStyle, setActiveStyle] = useState(null)
   const [selectedModel, setSelectedModel] = useState('codeva/abhimanyu')
-  const [selectedAgentId, setSelectedAgentId] = useState(null)
+  const expertId=useLocation().state?.expertId
+  const [selectedAgentId, setSelectedAgentId] = useState(()=>typeof expertId==='string'?expertId:null)
   const [effortLevel, setEffortLevel] = useState('low')
   const [thinkingEnabled, setThinkingEnabled] = useState(false)
   const [copied, setCopied] = useState(null)
@@ -4842,9 +4834,9 @@ export default function ChatPage() {
 
   return (
     <div
-      className={`relative h-dvh flex overflow-hidden ${isKaliMode ? 'kali-theme' : ''}`}
+      className={`cv-chat relative h-dvh flex overflow-hidden ${isKaliMode ? 'kali-theme' : ''}`}
       style={{
-        background: '#0C0C0C',
+        background: 'var(--chat-bg)',
         paddingTop: 'env(safe-area-inset-top)',
       }}
       onDragOver={handleDragOver}
@@ -4903,20 +4895,10 @@ export default function ChatPage() {
                   ))}
                 </div>
               ) : (
-                <Link to="/" className="flex items-center gap-2.5">
-                  <motion.div
-                    className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ background: 'rgba(217,119,87,0.15)' }}
-                  >
-                    <CodevaMark size={24} />
-                  </motion.div>
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-sm leading-tight text-foreground-primary">Codeva</span>
-                    <span className="text-[9px] text-foreground-muted leading-none tracking-wide">by Codeva</span>
-                  </div>
-                </Link>
+                <Link to="/" aria-label="Codeva home" className="cv-brand"><CodevaMark size={30}/>Codeva</Link>
               )}
               <button
+                aria-label="Collapse sidebar"
                 onClick={() => setSidebarOpen(false)}
                 className="p-1.5 rounded-lg text-foreground-muted hover:text-foreground-primary hover:bg-foreground-primary/5 transition-colors"
               >
@@ -4927,22 +4909,24 @@ export default function ChatPage() {
             {/* New Chat */}
             <div className="px-3 pb-4 pt-1 flex-shrink-0">
               <button
-                onClick={() => { navigate('/chat'); setMessages([]); setActiveNav('chats') }}
-                className="w-full flex items-center justify-between px-4 py-2 rounded-full text-[13px] font-medium transition-colors bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.02] text-foreground-primary shadow-sm"
+                onClick={() => { navigate('/chat'); setMessages([]); setActiveNav('chats'); if(isMobile) setSidebarOpen(false) }}
+                className="cv-new-chat w-full flex items-center justify-between px-4 py-2 rounded-full text-[13px] font-medium transition-colors bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.02] text-foreground-primary shadow-sm"
               >
                 <div className="flex items-center gap-2">
                   <Plus className="w-4 h-4" />
                   <span>New chat</span>
-                </div>
+                </div><ArrowUp size={15} style={{transform:"rotate(45deg)"}}/>
               </button>
             </div>
 
             {/* Nav items */}
-            <div className="px-2 pb-3 flex-shrink-0">
+            <nav className="cv-navigation" aria-label="Chat navigation">
               {NAV_ITEMS.filter(item => !!window.electronAPI ? ['search', 'chats', 'projects', 'artifacts', 'kali_kal', 'voice', 'customize'].includes(item.id) : true).map(item => (
                 <button
                   key={item.id}
+                  aria-current={activeNav===item.id?"page":undefined}
                   onClick={() => {
+                    if(isMobile) setSidebarOpen(false)
                     if (item.id === 'api_keys') {
                       navigate('/api-keys')
                     } else if (item.id === 'voice') {
@@ -4974,14 +4958,11 @@ export default function ChatPage() {
                   )}
                 </button>
               ))}
-            </div>
-
-            <div className="border-t border-border-subtle my-1 mx-3 flex-shrink-0" />
-
-            <div className="border-t border-border-subtle my-1 mx-3 flex-shrink-0" />
+              {!window.electronAPI && <Link to="/codic" className="cv-codic"><Terminal size={16}/>Codic desktop<ArrowUp size={13}/></Link>}
+            </nav>
 
             {/* Recents */}
-            <div className="flex-1 overflow-y-auto px-3 py-2">
+            <div className="cv-history flex-1 overflow-y-auto px-3 py-2">
               {(pinnedThreads.length > 0 || recentThreads.length > 0) && (
                 <p className="text-[11px] font-bold uppercase tracking-wider text-foreground-muted/65 mb-2 px-2">
                   Recents
@@ -5275,7 +5256,10 @@ export default function ChatPage() {
                 )}
               </AnimatePresence>
 
-              <div className="flex items-center justify-between px-2 py-1.5 rounded-full bg-white/[0.02] border border-white/[0.04] hover:bg-white/[0.05] transition-all cursor-pointer group">
+              <div role="button" tabIndex={0} aria-expanded={showProfilePopover} aria-label="Account menu"
+                onClick={()=>setShowProfilePopover(true)}
+                onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setShowProfilePopover(v=>!v)}else if(e.key==="Escape")setShowProfilePopover(false)}}
+                className="cv-account flex items-center justify-between px-2 py-1.5 rounded-full bg-white/[0.02] border border-white/[0.04] hover:bg-white/[0.05] transition-all cursor-pointer group">
                 <div className="flex items-center gap-2">
                   {userAvatar ? (
                     <img
@@ -5293,7 +5277,7 @@ export default function ChatPage() {
                   </div>
                   <div className="w-1 h-1 rounded-full bg-white/20" />
                   <div className="text-[11px] text-foreground-muted group-hover:text-foreground-secondary">
-                    {!localStorage.getItem('sb-access-token') ? 'Guest' : 'Free'}
+                    {userPlan}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -5316,7 +5300,7 @@ export default function ChatPage() {
           {(!sidebarOpen && !window.electronAPI) && (
             <div className="flex items-center gap-3" style={{ WebkitAppRegion: 'no-drag' }}>
               <button
-                onClick={() => setSidebarOpen(true)}
+                aria-label="Open sidebar" onClick={() => setSidebarOpen(true)}
                 className="p-1.5 rounded-lg text-foreground-muted hover:text-foreground-primary hover:bg-foreground-primary/5 transition-colors"
               >
                 <Menu className="w-4 h-4" />
@@ -5358,7 +5342,7 @@ export default function ChatPage() {
           )}
 
           {activeThreadId && activeNav === 'chats' && (
-            <div className="flex items-center gap-2 text-sm" style={{ WebkitAppRegion: 'no-drag' }}>
+            <div className="flex items-center min-w-0 gap-2 text-sm" style={{ WebkitAppRegion: 'no-drag' }}>
               <span className="truncate max-w-[200px] font-medium text-foreground-secondary">
                 {threads.find(t => t._id === activeThreadId)?.title || 'Chat'}
               </span>
@@ -5371,21 +5355,11 @@ export default function ChatPage() {
             </span>
           )}
 
-          {/* Top-Center Billing Badge - Now perfectly styled for Claude desktop aesthetic */}
-          <div className="absolute left-1/2 transform -translate-x-1/2 flex items-center justify-center pointer-events-auto z-10" style={{ WebkitAppRegion: 'no-drag' }}>
-            <Link
-              to="/upgrade"
-              className="text-[12px] font-sans px-3.5 py-1.5 rounded-full bg-[#1e1e1e] border border-white/5 hover:bg-[#252525] text-[#d4d4d4] transition-all flex items-center gap-2 select-none shadow-sm"
-            >
-              <span>{userPlan === 'free' ? 'Free plan' : `${userPlan.charAt(0).toUpperCase() + userPlan.slice(1)} plan`}</span>
-              <span className="w-[3px] h-[3px] rounded-full bg-[#666666]" />
-              <span className="text-[#a3a3a3] hover:text-[#d4d4d4] underline decoration-white/20 underline-offset-4">Upgrade</span>
-            </Link>
-          </div>
-
           <div className="flex-1" />
-          
-          <div className="flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' }}>
+          <div className="cv-header-actions" style={{ WebkitAppRegion:'no-drag' }}>
+            {!window.electronAPI && <Link to="/upgrade" className="cv-plan">
+              <span>{userPlan} plan</span><strong>Upgrade</strong>
+            </Link>}
             {/* Limit UI */}
             {activeNav === 'kali_kal' && (
               <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-900/20 border border-red-500/30 text-[11px] font-mono shadow-[0_0_10px_rgba(220,38,38,0.2)]">
@@ -5424,7 +5398,7 @@ export default function ChatPage() {
                       ? 'bg-blue-500/20 border-blue-500/40 text-blue-400' 
                       : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'
                   }`}
-                  title="Toggle Deep Research Agents"
+                  title="Toggle Deep Research Agents" aria-pressed={deepResearchEnabled}
                 >
                   <Brain className="w-4 h-4" />
                 </button>
@@ -5528,7 +5502,7 @@ export default function ChatPage() {
               )}
               {activeNav === 'chats' ? (
                 messages.length === 0 && !loading ? (
-                  <div className="flex-1 flex flex-col items-center justify-center max-w-2xl mx-auto w-full px-4 pb-20 chat-input-safe">
+                  <div className="cv-blank chat-input-safe">
                     <HeroState userName={userName} />
                     <div className="w-full mt-4">
                       <InputArea
@@ -5574,16 +5548,14 @@ export default function ChatPage() {
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       transition={{ duration: 0.4, delay: 0.1 }}
-                      className="flex flex-wrap justify-center gap-2 mt-4"
+                      className="cv-prompts"
                     >
-                      {chatSuggestions.map((item, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => { setInput(item.query); inputRef.current?.focus(); }}
-                          className="flex items-center gap-2 px-3.5 py-2.5 rounded-[12px] bg-[#32302D] hover:bg-[#3A3835] border border-white/5 text-[#d4d4d4] hover:text-white transition-colors text-[13px] font-medium shadow-sm"
-                        >
-                          <span className="text-[#a3a3a3]">{item.icon}</span>
-                          {item.label}
+                      {chatSuggestions.map(({icon: Icon,label,query}) => (
+                        <button key={label} title={query} onClick={() => {
+                          setInput(current=>current.trim()?current+'\n'+query:query)
+                          inputRef.current?.focus()
+                        }}>
+                          <Icon size={16}/>{label}
                         </button>
                       ))}
                     </motion.div>
@@ -5622,7 +5594,7 @@ export default function ChatPage() {
                       <div ref={messagesEndRef} />
                     </div>
                     {/* Input pinned at bottom */}
-                    <div className="px-3 py-3 sm:px-4 sm:py-4 border-t border-border-subtle bg-background-primary flex-shrink-0 chat-input-safe">
+                    <div className="cv-bottom px-3 py-3 sm:px-4 sm:py-4 flex-shrink-0 chat-input-safe">
                       {loading && chatRequestRef.current && <button onClick={() => chatRequestRef.current?.controller.abort()} className="block mx-auto mb-2 px-3 py-1.5 rounded-lg border border-white/15 text-xs text-text-secondary hover:text-white">Stop response</button>}
                       <InputArea
                         textareaRef={inputRef}

@@ -41,6 +41,7 @@ test('explicit Brahma aliases map to one local route and never enter automatic r
   assert.equal(requests.length, before + 1)
   assert.equal(requests.at(-1).url, 'http://127.0.0.1:8765/v1')
   assert.equal(requests.at(-1).body.model, 'brahma-v1')
+  assert.deepEqual(requests.at(-1).body.messages.at(-1).content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,ZmFrZQ==' } })
   assert.ok(requests.at(-1).body.messages.some(message => message.role === 'system' && message.content.includes('CodeVaa team')))
   assert.ok(events.some(event => event.phase === 'success' && event.provider === 'brahma'))
   assert.ok(events.some(event => event.type === 'done'))

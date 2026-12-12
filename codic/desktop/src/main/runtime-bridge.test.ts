@@ -164,3 +164,44 @@ describe('CodicRuntimeBridge parent task admission', () => {
     expect(createdRuntimes[0].cancel).not.toHaveBeenCalled()
   })
 })
+
+describe('Codic project workflows', () => {
+  it('limits concurrent read-only agents and excludes writers until they finish', () => {
+    const { bridge, createdRuntimes } = createBridge()
+    const cwd = makeWorkspace('readers')
+    for (const id of ['a', 'b', 'c']) bridge.startTask({ ...request(cwd, id), readOnly: true })
+    expect(bridge.activePrimaryRunCount()).toBe(3)
+    expect(bridge.reservePrimaryRun()).toBeNull()
+    expect(() => bridge.startTask({ ...request(cwd), readOnly: true })).toThrow('Three read-only')
+    expect(() => bridge.startTask(request(cwd))).toThrow('already running')
+    expect(() => bridge.restoreCheckpoint('a', cwd, 1)).toThrow('Stop active')
+    for (const r of createdRuntimes) r.emit({ type: 'run_finished', runId: 'r', reason: 'end_turn' })
+    bridge.startTask(request(cwd, 'write'))
+    expect(() => bridge.startTask({ ...request(cwd), readOnly: true })).toThrow('already running')
+  })
+
+  it('executes the real runtime with only readers in a planning turn', async () => {
+    const cwd = makeWorkspace('real-read')
+    let payload: any
+    let finish!: (event: CodicRuntimeEvent) => void
+    const done = new Promise<CodicRuntimeEvent>(resolve => { finish = resolve })
+    const bridge = new CodicRuntimeBridge({
+      apiBaseUrl: 'https://api.example.test/api/v1',
+      getAccessToken: async () => 'fixture',
+      onEvent: event => { if (event.type === 'run_finished') finish(event) },
+    })
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      payload = JSON.parse(String(init?.body))
+      return new Response('data: {"type":"text","text":"Plan"}\n\ndata: {"type":"done","reason":"end_turn"}\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+    })
+    try {
+      bridge.startTask({ ...request(cwd), readOnly: true, subagentsEnabled: false, instructions: 'Use compact headings.', messages: [{ role: 'user', content: 'Inspect', images: ['data:image/png;base64,AAAA'] }] })
+      expect(await done).toMatchObject({ type: 'run_finished', reason: 'end_turn' })
+      expect(payload.messages[0].content).toContain('Use compact headings.')
+      expect(payload.messages[1].content).toEqual([{ type: 'text', text: 'Inspect' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }])
+      const names = payload.tools.map((tool: any) => tool.function.name)
+      expect(names).toContain('read_file')
+      expect(names.every((name: string) => ['read_file', 'read_many', 'list_dir', 'grep', 'repo_map'].includes(name))).toBe(true)
+    } finally { fetcher.mockRestore() }
+  })
+})

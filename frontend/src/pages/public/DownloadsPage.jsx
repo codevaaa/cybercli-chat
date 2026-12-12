@@ -166,7 +166,7 @@ export default function DownloadsPage() {
 
         <Section title="Codic coding workspace" subtitle="A separate desktop app for working with local repositories and Codeva models.">
           <Link to="/codic" className="group grid gap-5 rounded-2xl border p-6 transition-colors hover:bg-white/[0.035] sm:grid-cols-[1fr_auto] sm:items-center" style={{ backgroundColor: CARD, borderColor: BORDER, color: CREAM }}>
-            <div><div className="mb-2 flex items-center gap-2 text-sm font-semibold"><Terminal className="h-4 w-4" style={{ color: ACCENT }} />Codic <span className="rounded-full border border-[#d98565]/30 bg-[#d98565]/10 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#e7a185]">Coming soon</span></div><p className="max-w-2xl text-sm leading-6 text-gray-400">Explore the product preview, current capabilities, and the workflows still being built. Codic is not available to download yet.</p></div>
+            <div><div className="mb-2 flex items-center gap-2 text-sm font-semibold"><Terminal className="h-4 w-4" style={{ color: ACCENT }} />Codic <span className="rounded-full border border-[#d98565]/30 bg-[#d98565]/10 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#e7a185]">Desktop preview</span></div><p className="max-w-2xl text-sm leading-6 text-gray-400">Tour the workspace, explore parallel coding agents and check installer availability for your platform.</p></div>
             <span className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors group-hover:bg-[#d98565] group-hover:text-[#191a17]" style={{ backgroundColor: 'rgba(255,255,255,0.05)', color: CREAM }}>Explore Codic<ArrowUpRight className="h-4 w-4" /></span>
           </Link>
         </Section>

@@ -1,35 +1,33 @@
 export type CodicReleaseCatalog = {
-  windows?: {
-    available?: unknown
-    version?: unknown
-    sha512?: unknown
-  }
+  windows?: { available?: unknown; signed?: unknown; version?: unknown; sha512?: unknown }
 }
 
 export type CodicUpdateFeedReadiness = {
   ready: boolean
   version: string | null
+  sha512: string | null
 }
 
-/**
- * Auto-updates must fail closed when electron-builder did not record an
- * expected Windows publisher. HTTPS and a sha512 manifest hash authenticate
- * transport and bytes, but cannot authenticate who published the installer.
- */
+/** Only the top-level publisher entry is used by electron-updater's NSIS verifier. */
 export function hasTrustedUpdatePublisher(configText: string): boolean {
   const lines = configText.split(/\r?\n/)
-  const publisherLine = lines.findIndex((line) => /^\s*publisherName\s*:/i.test(line))
-  if (publisherLine < 0) return false
-
-  const inlineValue = lines[publisherLine].replace(/^\s*publisherName\s*:\s*/i, '').trim()
-  const publisherValue = inlineValue.replace(/^(["'])(.*)\1$/, '$2').trim().toLowerCase()
-  if (publisherValue && !publisherValue.startsWith('#') && !['null', 'false', '[]'].includes(publisherValue)) return true
-
-  for (const line of lines.slice(publisherLine + 1)) {
-    if (line.trim() && !/^\s/.test(line)) break
-    if (/^\s+-\s*(?:"[^"\r\n]+"|'[^'\r\n]+'|[^#\s][^\r\n]*)\s*$/.test(line)) return true
+  const definitions = lines.filter(line => /^publisherName\s*:/.test(line))
+  if (definitions.length !== 1) return false
+  const valid = (raw: string) => {
+    const text = raw.replace(/\s+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2').trim()
+    return /[\p{L}]/u.test(text) && !/^(?:null|false|true|yes|no|on|off|~)$/i.test(text) && !/^[\[\]{}#!&*|>]/.test(text)
   }
-  return false
+  const inline = definitions[0].replace(/^publisherName\s*:/, '').trim()
+  if (inline) return valid(inline)
+  const names = []
+  for (const line of lines.slice(lines.indexOf(definitions[0]) + 1)) {
+    if (!line.trim() || /^\s*#/.test(line)) continue
+    if (!/^\s/.test(line)) break
+    const entry = /^\s+-\s+(.+)$/.exec(line)
+    if (!entry) return false
+    names.push(entry[1])
+  }
+  return names.length > 0 && names.every(valid)
 }
 
 const isVersion = (value: unknown): value is string =>
@@ -40,10 +38,11 @@ const isSha512 = (value: unknown): value is string =>
 
 export function inspectCodicUpdateCatalog(catalog: CodicReleaseCatalog): CodicUpdateFeedReadiness {
   const release = catalog?.windows
-  const version = isVersion(release?.version) ? release.version : null
+  const version = release?.available === true && isVersion(release.version) ? release.version : null
+  const sha512 = isSha512(release?.sha512) ? release.sha512 : null
   return {
-    ready: release?.available === true && version !== null && isSha512(release?.sha512),
-    version,
+    ready: version !== null && release?.signed === true && sha512 !== null,
+    version, sha512,
   }
 }
 
@@ -55,9 +54,47 @@ export async function fetchCodicUpdateFeedReadiness(
     method: 'GET',
     headers: { Accept: 'application/json' },
     cache: 'no-store',
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(30_000),
+    redirect: 'error',
   })
-  if (!response.ok) throw new Error(`Release catalog request failed (${response.status}).`)
+  if (!response.ok) throw Object.assign(new Error(`Release catalog request failed (${response.status}).`), { statusCode: response.status })
   const catalog = await response.json() as CodicReleaseCatalog
   return inspectCodicUpdateCatalog(catalog)
+}
+
+/** Ignore prerelease installers for the stable desktop channel. */
+export function isNewStableVersion(candidate: string | null, current: string): boolean {
+  if (!candidate || !/^\d+\.\d+\.\d+$/.test(candidate) || !isVersion(current)) return false
+  const parts = candidate.split('.').map(Number)
+  const installed = current.split('-')[0].split('.').map(Number)
+  if (![...parts, ...installed].every(Number.isSafeInteger)) return false
+  for (let i = 0; i < 3; i++) if (parts[i] !== installed[i]) return parts[i] > installed[i]
+  return current.includes('-')
+}
+
+export function matchesUpdateManifest(catalog: CodicUpdateFeedReadiness, info: {
+  version: string; files?: readonly { url: string; sha512: string }[]
+}): boolean {
+  const file = info.files?.[0]
+  return catalog.ready && info.version === catalog.version && info.files?.length === 1 &&
+    !!file && /^[a-zA-Z0-9._ -]+\.exe$/i.test(file.url) && !file.url.includes('..') && file.sha512 === catalog.sha512
+}
+
+/** One timer per installation, regardless of how many workspaces are open. */
+export function startUpdateSchedule(check: () => void) {
+  const launch = setTimeout(check, 4_000)
+  const interval = setInterval(check, 6 * 60 * 60_000)
+  launch.unref?.()
+  interval.unref?.()
+  return () => {
+    clearTimeout(launch)
+    clearInterval(interval)
+  }
+}
+
+export function mayRestartWhenIdle(input: {
+  enabled: boolean; idleSeconds: number; activeRuns: number; terminals: number; windowsVisible: boolean
+}) {
+  return input.enabled && input.idleSeconds >= 900 && input.activeRuns === 0 &&
+    input.terminals === 0 && !input.windowsVisible
 }

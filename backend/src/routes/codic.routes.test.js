@@ -153,7 +153,7 @@ mock.module('../services/llm/gateway.js', {
 
 const { default: codicRouter } = await import('./codic.routes.js')
 const app = express()
-app.use(express.json())
+app.use(express.json({ limit: '10mb' }))
 app.use('/codic', codicRouter)
 
 const authorized = request => request.set('Authorization', 'Bearer codic-test')
@@ -207,6 +207,10 @@ test('Codic model catalog is authenticated and marks plan-locked models', async 
   assert.equal(pro.body.models.find(model => model.id === 'codeva/madhav').locked, false)
 })
 
+test('Codic device listing requires authentication', async () => {
+  await request(app).get('/codic/devices').expect(401)
+})
+
 test('Codic devices register idempotently and can only be revoked by their owner', async () => {
   const deviceId = '8ecfdac0-7589-4dc1-9d14-2df3a0f82d7a'
   const registered = await authorized(request(app).post('/codic/devices').send({
@@ -227,11 +231,67 @@ test('Codic turn validates input before gateway calls and rejects unknown models
   const before = providerCalls.length
   await request(app).post('/codic/turns').send(validTurn).expect(401)
   await authorized(request(app).post('/codic/turns').send({ messages: [] })).expect(400)
+  await authorized(request(app).post('/codic/turns').send({ messages: validTurn.messages, tool_choice: 'required' })).expect(400)
   await authorized(request(app).post('/codic/turns').send({ ...validTurn, model: 'dossier/frontier' })).expect(400)
   await authorized(request(app).post('/codic/turns').send({
     ...validTurn,
     tool_choice: { type: 'function', function: { name: 'missing' } },
   })).expect(400)
+  assert.equal(providerCalls.length, before)
+})
+
+const inlinePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+const inlineWebp = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
+const imagePart = url => ({ type: 'image_url', image_url: { url } })
+const textPart = text => ({ type: 'text', text })
+const withMessages = (...messages) => authorized(request(app).post('/codic/turns').send({ ...validTurn, messages }))
+const user = content => ({ role: 'user', content })
+
+test('inline images retain order and metadata through Codic without echoing attachment bytes', async () => {
+  const parts = [textPart('Review this.'), imagePart(inlinePng), textPart('Compare.'), imagePart(inlineWebp)]
+  const response = await withMessages(user(parts)).expect(200)
+  assert.deepEqual(providerCalls.at(-1).messages[0].content, parts)
+  assert.doesNotMatch(response.text, /base64|iVBORw0KGgo/)
+  assert.ok(usageCalls.at(-1)[2] >= 512)
+  await withMessages(user([imagePart(inlinePng)])).expect(200)
+  await withMessages(user(`![screen](${inlinePng})`)).expect(200)
+  assert.deepEqual(providerCalls.at(-1).messages[0].content, [imagePart(inlinePng)])
+})
+
+test('inline image validation applies per turn, only to user parts, before the provider call', async () => {
+  const before = providerCalls.length
+  for (const url of [
+    'https://example.test/photo.jpg', 'file:///photo.jpg', 'data:image/svg+xml;base64,AAAA',
+    'data:image/png;base64,ZmFrZQ==', inlinePng.replace('png', 'jpeg'),
+    inlineWebp.replace('UklG', 'QUJD'), inlinePng.slice(0, -4), inlinePng.slice(0, -1),
+    inlinePng.replace('iVBOR', 'iV_OR'), inlinePng.replace('YII=', 'YIJ='),
+  ]) {
+    const response = await withMessages(user([imagePart(url)])).expect(400)
+    assert.ok(!response.text.includes(url))
+  }
+  for (const role of ['system', 'assistant', 'tool']) {
+    await withMessages({ role, content: [imagePart(inlinePng)] }).expect(400)
+  }
+  await withMessages(user([textPart(' ')])).expect(400)
+  await withMessages(user([textPart('a'.repeat(120_000)), imagePart(inlinePng)]), user('b'.repeat(120_001))).expect(400)
+  await withMessages(user([imagePart(inlinePng), imagePart(inlinePng)]),
+    user(`![a](${inlinePng}) ![b](${inlinePng})`)).expect(400)
+  assert.equal(providerCalls.length, before)
+})
+
+test('three 2 MiB images fit the production JSON limit and a single extra byte is rejected', async () => {
+  // Use JPEG signatures and a synthetic body so the boundary test stays small on disk.
+  const jpeg = length => {
+    const bytes = Buffer.alloc(length)
+    bytes.set([0xff, 0xd8, 0xff, 0xe0])
+    bytes.set([0xff, 0xd9], length - 2)
+    return imagePart('data:image/jpeg;base64,' + bytes.toString('base64'))
+  }
+  const limit = 2 * 1024 * 1024
+  const image = jpeg(limit)
+  await withMessages(user([image, image, image, textPart('a'.repeat(240_000))])).expect(200)
+  const before = providerCalls.length
+  await withMessages(user([jpeg(limit + 1)])).expect(400)
   assert.equal(providerCalls.length, before)
 })
 
@@ -245,6 +305,7 @@ test('Codic SSE normalizes text and assembled tool calls and labels estimated us
   assert.ok(events.some(event => event.type === 'usage' && event.estimated === true && event.source === 'character_count'))
   assert.ok(events.some(event => event.type === 'done' && event.reason === 'tool_calls'))
   assert.equal(providerCalls.at(-1).plan, 'pro')
+  assert.equal(providerCalls.at(-1).wantMeta, true)
   assert.equal(providerCalls.at(-1).messages[0]._skip_inject, true)
   assert.equal(providerCalls.at(-1).tools[0].function.name, 'read_file')
   assert.equal(usageCalls.at(-1)[1], 'openrouter')
@@ -264,6 +325,7 @@ test('Codic forwards provider usage when the gateway supplies exact counts', asy
   assert.ok(events.some(event => event.type === 'usage' && event.inputTokens === 7 && event.outputTokens === 3 && event.estimated === false))
   assert.equal(usageCalls.at(-1)[2], 7)
   assert.equal(usageCalls.at(-1)[3], 3)
+  assert.equal(usageCalls.at(-1)[6].source, 'codic')
   providerMode = 'success'
 })
 

@@ -44,6 +44,8 @@ const SystemStatusPage = lazy(() => import('@pages/public/SystemStatusPage'))
 const DownloadsPage = lazy(() => import('@pages/public/DownloadsPage'))
 const DownloadWindowsPage = lazy(() => import('@pages/public/DownloadWindowsPage'))
 const DownloadCodicPage = lazy(() => import('@pages/public/DownloadCodicPage'))
+const CodicAccountPage = lazy(() => import('@pages/app/CodicAccountPage'))
+const CodicPublicProfile = lazy(() => import('@pages/app/CodicProfile').then(page => ({ default: page.CodicPublicProfile })))
 const DownloadMacPage = lazy(() => import('@pages/public/DownloadMacPage'))
 const DownloadLinuxPage = lazy(() => import('@pages/public/DownloadLinuxPage'))
 const CouncilModePage = lazy(() => import('@pages/public/CouncilModePage'))
@@ -90,6 +92,7 @@ const PUBLIC_PATHS = [
   '/careers', '/affiliate', '/blog', '/docs', '/privacy-policy', '/codic', '/downloads/codic',
   '/terms-of-service', '/cookie-policy', '/acceptable-use', '/gdpr',
   '/changelog', '/api-reference', '/developers', '/status', '/downloads',
+  '/downloads/windows', '/downloads/linux', '/downloads/mac', '/chrome-extension', '/providers', '/help',
   '/product', '/login', '/subscribe', '/council-mode',
   '/legal/consumer-terms', '/legal/commercial-terms', '/legal/privacy', '/legal/aup',
   '/responsible-disclosure-policy', '/trust', '/research', '/company', '/usage-limit-best-practices',
@@ -184,7 +187,7 @@ function App() {
   return (
     <div className="min-h-screen bg-background-primary text-foreground-primary">
       {isPublicRoute() && !location.pathname.startsWith('/auth') && <Navbar />}
-      <main>
+      <main id="site-content" tabIndex={-1}>
         <ErrorBoundary>
         <Suspense fallback={<div className="min-h-[45vh] flex items-center justify-center gap-3 p-6 text-foreground-muted" role="status" aria-live="polite"><span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" aria-hidden="true" /><span>Loading page…</span></div>}>
         <Routes>
@@ -228,6 +231,8 @@ function App() {
           <Route path="/status" element={<PublicLayout><SystemStatusPage /></PublicLayout>} />
           <Route path="/downloads" element={<PublicLayout><DownloadsPage /></PublicLayout>} />
           <Route path="/codic" element={<PublicLayout><DownloadCodicPage /></PublicLayout>} />
+          <Route path="/codic/account" element={<ProtectedRoute returnTo="/codic/account"><CodicAccountPage /></ProtectedRoute>} />
+          <Route path="/codic/u/:username" element={<CodicPublicProfile />} />
           <Route path="/downloads/codic" element={<Navigate to="/codic" replace />} />
           <Route path="/downloads/windows" element={<PublicLayout><DownloadWindowsPage /></PublicLayout>} />
           <Route path="/downloads/mac" element={<PublicLayout><DownloadMacPage /></PublicLayout>} />
@@ -283,7 +288,7 @@ function App() {
         </Suspense>
         </ErrorBoundary>
       </main>
-      {isPublicRoute() && !window.location.pathname.startsWith('/auth') && <Footer />}
+      {isPublicRoute() && !location.pathname.startsWith('/auth') && <Footer />}
       <CookieConsent />
       <DesktopUpdateNotification />
     </div>

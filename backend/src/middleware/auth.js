@@ -10,10 +10,31 @@ import User from '../models/User.js'
 const planCache = new Map()
 const PLAN_TTL_MS = 60_000
 
+// API keys created by ApiKey.generate use sk-codeva-. Keep accepting the
+// earlier sk_cyber_ prefix so keys created before the format change still work.
+const API_KEY_PREFIXES = ['sk-codeva-', 'sk_cyber_']
+const isApiKeyToken = (token) => typeof token === 'string' && API_KEY_PREFIXES.some(prefix => token.startsWith(prefix))
+
+export async function activeApiKey(token) {
+  if (!isApiKeyToken(token) || token.length > 1024) return null
+  const key = await ApiKey.findOne({ key_hash: ApiKey.hashKey(token), is_active: true })
+  if (key?.expires_at && !(new Date(key.expires_at) > new Date())) return null
+  return key
+}
+
 // Short-lived cache of user_id -> ban status, so the global ban gate doesn't
 // hit MongoDB on every request. A freshly banned user is locked out within 30s.
 const banCache = new Map()
 const BAN_TTL_MS = 30_000
+// A request passes through optional auth before a protected router. Cache
+// only identities resolved by this middleware, never an arbitrary req.user.
+const verifiedRequests = new WeakMap()
+const reuseIdentity = req => {
+  const verified = verifiedRequests.get(req)
+  if (!verified || verified.authorization !== req.headers.authorization) return false
+  req.user = verified.user
+  return true
+}
 
 export async function resolveUserPlan(userId) {
   if (!userId) return 'free'
@@ -51,6 +72,7 @@ export async function isUserBanned(userId) {
 }
 
 export const requireAuth = async (req, res, next) => {
+  if (reuseIdentity(req)) return next()
   const authHeader = req.headers.authorization
 
   if (!authHeader) {
@@ -63,9 +85,9 @@ export const requireAuth = async (req, res, next) => {
     token = authHeader.split(' ')[1]
   }
 
-  if (token.startsWith('sk_cyber_')) {
+  if (isApiKeyToken(token)) {
     try {
-      const apiKeyDoc = await ApiKey.findOne({ key_hash: ApiKey.hashKey(token), is_active: true })
+      const apiKeyDoc = await activeApiKey(token)
       if (!apiKeyDoc) {
         return res.status(401).json({ error: 'Invalid or deactivated API key' })
       }
@@ -73,7 +95,7 @@ export const requireAuth = async (req, res, next) => {
       ApiKey.updateOne(
         { _id: apiKeyDoc._id },
         { $set: { last_used_at: new Date() }, $inc: { usage_count: 1 } },
-      ).catch(console.error)
+      ).catch(() => console.warn('API key usage could not be updated.'))
 
       // Resolve the user's REAL plan (cached) so model access is plan-gated,
       // not hardcoded. API-key users get exactly what their subscription allows.
@@ -126,6 +148,7 @@ export const requireAuth = async (req, res, next) => {
 }
 
 export const optionalAuth = async (req, res, next) => {
+  if (reuseIdentity(req)) return next()
   const authHeader = req.headers.authorization
 
   if (!authHeader) {
@@ -137,15 +160,15 @@ export const optionalAuth = async (req, res, next) => {
     token = authHeader.split(' ')[1]
   }
 
-  if (token.startsWith('sk_cyber_')) {
+  if (isApiKeyToken(token)) {
     try {
-      const apiKeyDoc = await ApiKey.findOne({ key_hash: ApiKey.hashKey(token), is_active: true })
+      const apiKeyDoc = await activeApiKey(token)
       if (apiKeyDoc) {
         if (await isUserBanned(apiKeyDoc.user_id)) return res.status(403).json({ error: 'Account suspended', banned: true })
         ApiKey.updateOne(
           { _id: apiKeyDoc._id },
           { $set: { last_used_at: new Date() }, $inc: { usage_count: 1 } },
-        ).catch(console.error)
+        ).catch(() => console.warn('API key usage could not be updated.'))
         const userPlan = await resolveUserPlan(apiKeyDoc.user_id)
         req.user = {
           id: apiKeyDoc.user_id,
@@ -153,6 +176,7 @@ export const optionalAuth = async (req, res, next) => {
           plan: userPlan || 'free',
           viaApiKey: true,
         }
+        verifiedRequests.set(req, { authorization: authHeader, user: req.user })
       }
     } catch (err) {
       // Ignore errors for optional authentication
@@ -170,7 +194,9 @@ export const optionalAuth = async (req, res, next) => {
         id: user.id,
         email: user.email,
         plan: await resolveUserPlan(user.id),
+        auth_profile: { name: user.user_metadata?.full_name || user.user_metadata?.name || '', avatar_url: user.user_metadata?.avatar_url || '', provider: user.app_metadata?.provider || 'email' },
       }
+      verifiedRequests.set(req, { authorization: authHeader, user: req.user })
     }
   }
 
@@ -178,7 +204,9 @@ export const optionalAuth = async (req, res, next) => {
 }
 
 // CLI Session Authentication
-export const authenticateCLI = async (req, res, next) => {
+export const authenticateCLI = (req, res, next) => authenticateSession(req, res, next).catch(next)
+
+async function authenticateSession(req, res, next) {
   const authHeader = req.headers.authorization
   const sessionHeader = req.headers['x-cli-session']
 
@@ -196,11 +224,11 @@ export const authenticateCLI = async (req, res, next) => {
   }
 
   // Validate API key
-  if (!apiKey.startsWith('sk_cyber_')) {
+  if (!isApiKeyToken(apiKey)) {
     return res.status(401).json({ error: 'Invalid API key format' })
   }
 
-  const apiKeyDoc = await ApiKey.findOne({ key_hash: ApiKey.hashKey(apiKey), is_active: true })
+  const apiKeyDoc = await activeApiKey(apiKey)
   if (!apiKeyDoc) {
     return res.status(401).json({ error: 'Invalid or revoked API key' })
   }
@@ -210,6 +238,8 @@ export const authenticateCLI = async (req, res, next) => {
   const session = await CLISession.findOne({
     session_id: sessionHeader,
     user_id: apiKeyDoc.user_id,
+    api_key_id: apiKeyDoc._id,
+    expires_at: { $gt: new Date() },
     status: { $in: ['active', 'idle'] }
   })
 

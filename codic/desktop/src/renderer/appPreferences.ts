@@ -1,4 +1,4 @@
-export const DEFAULT_APP_ZOOM = 1.3
+export const DEFAULT_APP_ZOOM = 1
 
 export function getInitialAppZoom(savedZoom: string | null): number {
   if (savedZoom === null || savedZoom.trim() === '') return DEFAULT_APP_ZOOM

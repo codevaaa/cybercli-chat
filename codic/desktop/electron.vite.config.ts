@@ -1,10 +1,13 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
 import { isLocalPreviewEnabled } from './src/shared/buildFlags.js'
 
 const resolveFromHere = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+const appServerEntry = resolveFromHere('../../cybercoder/packages/app-server/src/bin/stdio.ts')
+const appServerEntryExists = existsSync(appServerEntry)
 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -29,7 +32,10 @@ export default defineConfig(({ command, mode }) => {
       build: {
         outDir: 'dist/main',
         rollupOptions: {
-          input: resolveFromHere('./src/main/index.ts'),
+          // The app-server entry is bundled next to the main entry once cybercoder/packages/app-server/src/bin/stdio.ts exists.
+          input: appServerEntryExists
+            ? { index: resolveFromHere('./src/main/index.ts'), 'app-server': appServerEntry }
+            : resolveFromHere('./src/main/index.ts'),
         },
       },
     },
@@ -47,6 +53,11 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     renderer: {
+      // The renderer root is src/renderer, but public build configuration lives at desktop/.
+      define: {
+        'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(env.VITE_SUPABASE_URL || ''),
+        'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(env.VITE_SUPABASE_ANON_KEY || ''),
+      },
       plugins: [
         react(),
         {

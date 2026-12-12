@@ -80,13 +80,14 @@ export default function UsagePage() {
     <div className="min-h-screen bg-[#131314] text-white p-6 font-sans">
       {/* Header */}
       <div className="mb-8">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-semibold">MADHAV API Usage</h1>
             <span className="text-[10px] bg-[#303030] px-2 py-0.5 rounded-md text-gray-300 font-bold tracking-wide border border-gray-600">
               {data?.stats?.current_plan?.toUpperCase() || 'FREE'}
             </span>
           </div>
+          <Link to="/codic/account" className="ml-auto text-sm text-[#ff956e] hover:underline">Codic usage</Link>
           <Link to="/api-keys" className="flex items-center gap-2 px-4 py-2 bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 border border-emerald-500/30 rounded-xl transition-all text-sm font-semibold">
             <Key className="w-4 h-4" /> Manage API Keys
           </Link>

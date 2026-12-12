@@ -5,6 +5,10 @@ export function authApiBase() {
 }
 
 const syncs = new Map()
+export function clearAccountSync() {
+  syncs.clear()
+}
+
 export async function syncAccountSession(session, platform = 'web') {
   if (!session?.access_token) throw new Error('No account session was returned. Please sign in again.')
   const token = session.access_token
@@ -24,7 +28,7 @@ export async function syncAccountSession(session, platform = 'web') {
       return body
     })()
     syncs.set(token, work)
-    work.catch(() => { syncs.delete(token) })
+    work.catch(() => { if (syncs.get(token) === work) syncs.delete(token) })
   }
   return syncs.get(token)
 }

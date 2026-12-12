@@ -22,11 +22,11 @@ const connectMongoDB = async () => {
       socketTimeoutMS: 45000,
     })
 
-    console.log(`MongoDB connected: ${conn.connection.host}`)
+    console.log('MongoDB connected.')
     setFallbackMode(false)
     return conn
-  } catch (error) {
-    console.error('MongoDB connection error:', error.message)
+  } catch {
+    console.error('MongoDB connection failed.')
     // Activate local JSON database fallback
     setFallbackMode(true)
     return null
@@ -34,8 +34,8 @@ const connectMongoDB = async () => {
 }
 
 // Add dynamic connection listeners for failover
-mongoose.connection.on('error', (err) => {
-  console.error('Mongoose connection error event. Activating fallback:', err?.message || err)
+mongoose.connection.on('error', () => {
+  console.error('Mongoose connection error. Activating fallback.')
   setFallbackMode(true)
 })
 

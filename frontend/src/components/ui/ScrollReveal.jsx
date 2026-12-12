@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 
 const variants = {
   up: (delay) => ({
@@ -63,6 +63,7 @@ export default function ScrollReveal({
   as: Tag = 'div',
   ...rest
 }) {
+  const reduced = useReducedMotion()
   const MotionTag = motion[Tag] || motion.div
   const variant = variants[direction]?.(delay) || variants.up(delay)
 
@@ -70,7 +71,7 @@ export default function ScrollReveal({
     <MotionTag
       className={className}
       variants={variant}
-      initial="hidden"
+      initial={reduced ? false : "hidden"} animate={reduced ? "visible" : undefined}
       whileInView="visible"
       viewport={{ once, margin: '-60px' }}
       {...rest}
