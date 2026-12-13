@@ -22,7 +22,7 @@
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win --x64 && node scripts/write-windows-checksum.mjs",
     "dist:win:signed": "npm run build && electron-builder --win --x64 --config scripts/windows-signed.cjs && node scripts/write-windows-checksum.mjs",
-    "dist:mac": "npm run build && electron-builder --mac --universal",
+    "dist:mac": "npm run build && electron-builder --mac --x64 --arm64",
     "dist:linux": "npm run build && electron-builder --linux --x64"
   },
   "dependencies": {
@@ -83,7 +83,7 @@
     ],
     "mac": {
       "identity": null,
-      "x64ArchFiles": "**/@homebridge/node-pty-prebuilt-multiarch/prebuilds/darwin-{arm64,x64}/{pty.node,spawn-helper}",
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
       "notarize": false,
       "icon": "assets/brand/codic-icon.icns",
       "protocols": [
@@ -98,13 +98,15 @@
         {
           "target": "dmg",
           "arch": [
-            "universal"
+            "x64",
+            "arm64"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "universal"
+            "x64",
+            "arm64"
           ]
         }
       ]

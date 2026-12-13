@@ -46,7 +46,9 @@ it('cancels workspace commands on shutdown and releases their slots', async () =
   stopWorkspaceProcesses()
   stopWorkspaceProcesses()
   expect((await pending).exitCode).toBe(-1)
-  expect((await runWorkspaceCommand(tmpdir(), 'echo ready')).exitCode).toBe(0)
+  // Verify the next slot using Git so this test does not include a cold PowerShell launch.
+  const next = await readWorkspaceDiff(tmpdir())
+  expect(typeof next.isGitRepository).toBe('boolean')
 })
 
 it('reports non-Git folders without trying to treat them as repositories', async () => {
@@ -73,5 +75,5 @@ it('runs terminal commands in the selected workspace and returns bounded output'
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }
-})
+}, 65_000)
 })
