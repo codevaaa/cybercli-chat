@@ -169,7 +169,7 @@ export function reportFailure(provider, key, statusCode) {
 
   // Rate-limited or auth failure → cool down this key
   if (statusCode === 429 || statusCode === 401 || statusCode === 403) {
-    // Exponential cooldown: 60s, 120s, 240s (max 5 min)
+    // Increase the cooldown by a minute per failure, capped at four minutes.
     const multiplier = Math.min(entry.failures, 4)
     entry.cooldownUntil = Date.now() + COOLDOWN_MS * multiplier
   }

@@ -53,7 +53,7 @@ function configuredPrefixes() {
 // are manual, premium by default, even on a provider with an automatic free default.
 export function browserProviders() {
   const keys = configuredPrefixes()
-  return PROVIDERS.flatMap(provider => {
+  const routes = PROVIDERS.flatMap(provider => {
     const model = process.env[provider.modelEnv]?.trim() || provider.defaultModel || ''
     const tier = configuredTier(provider, model)
     const keyed = keys.has(provider.envPrefix)
@@ -73,6 +73,11 @@ export function browserProviders() {
     }
     return [primary, ...extra.values()]
   })
+  // A duplicate ID must not silently inherit a weaker entitlement.
+  for (const entry of routes) {
+    if (entry.automatic && providerModelTier(entry.model, routes) !== 'balanced') entry.automatic = false
+  }
+  return routes
 }
 
 export const providerDefinitions = () => PROVIDERS.map(({ id, provider, name, baseURL }) => ({ id, provider, name, baseURL }))
@@ -84,22 +89,24 @@ export const browserProvider = id => browserProviders().find(item => item.id ===
 export const automaticBrowserModels = () => browserProviders()
   .filter(item => item.configured && item.automatic)
   .map(item => item.id)
-export const publicBrowserModels = () => browserProviders()
-  .filter(item => item.configured)
-  .map(({ id, name, model, tier, automatic, supportsTools }) => ({
-    id,
-    name: `${name} · ${model}`,
-    provider: name,
-    model,
-    free: ['free', 'fast', 'balanced'].includes(tier),
-    tier,
-    automatic,
-    supportsTools,
-    description: `Configured server-side model: ${model}`,
-  }))
+export function publicBrowserModels() {
+  const routes = browserProviders().filter(item => item.configured)
+  return routes.map(({ id, name, model, tier, automatic, supportsTools }) => {
+    const effective = providerModelTier(model, routes)
+    const entitled = tier === 'free' && effective === 'balanced' ? 'free' : effective
+    return {
+      id, name: name + ' · ' + model, provider: name, model,
+      free: ['free', 'fast', 'balanced'].includes(entitled),
+      tier: entitled,
+      automatic: automatic && entitled === 'free',
+      supportsTools,
+      description: 'Configured server-side model: ' + model,
+    }
+  })
+}
 
-export const providerModelTier = model => {
-  const matches = browserProviders().filter(item => item.configured && item.model === model)
+export const providerModelTier = (model, routes = browserProviders()) => {
+  const matches = routes.filter(item => item.configured && item.model === model)
   if (!matches.length) return 'premium'
   // If two providers expose an identical model ID with different entitlements,
   // apply the more restrictive tier because the gateway only passes the ID.

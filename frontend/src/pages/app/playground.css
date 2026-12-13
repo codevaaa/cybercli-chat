@@ -46,9 +46,12 @@
 .pg-studio{padding:5px;display:flex}
 .pg-body{flex:1;overflow:auto!important}
 .pg-studio .pg-mobile{display:flex}
-.pg-studio aside{display:none}
+.pg-studio aside:not([data-open=true]){display:none}
 .pg-studio aside[data-open=true]{display:flex;position:fixed;z-index:50;inset:5px auto 5px 5px;background:#191e22;width:min(320px,96vw);box-shadow:0 0 0 100vw #0008}
 .pg-body header,.pg-settings{padding:8px;gap:6px}
+.pg-body header{flex-shrink:0}
+.pg-tabs{flex:1;justify-content:space-evenly}
+.pg-body header select{min-width:65%}
 .pg-body header :is(select,small){max-width:78%;margin-left:0;margin-right:auto;flex:1}
 .pg-body header button{padding:6px;font-size:13px}
 .pg-settings label{flex:1;min-width:112px}

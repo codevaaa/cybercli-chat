@@ -114,6 +114,14 @@ try {
   for(const width of [1360,390,320]){
     await page.setViewportSize({width,height:900})
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+    if(width < 800) {
+      const history = page.locator('.pg-studio aside')
+      assert.equal(await history.isVisible(),false)
+      await page.getByRole('button',{name:'Run history'}).click()
+      await history.waitFor({state:'visible'})
+      await page.getByRole('button',{name:'Close history'}).click()
+      await history.waitFor({state:'hidden'})
+    }
     await page.screenshot({path:path.join(shots,'playground-result-'+width+'.png'),fullPage:true})
   }
   await page.setViewportSize({width:1360,height:850})

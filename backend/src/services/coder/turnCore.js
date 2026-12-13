@@ -2,7 +2,7 @@ import rateLimit from 'express-rate-limit'
 import { getPlan } from '../../config/plans.js'
 import { CodicRateLimitStore } from '../CodicRateLimitStore.js'
 import { APINEX_MODELS, APINEX_SUBSCRIPTION_MODELS, apinexId } from '../llm/apinex.js'
-import { publicBrowserModels, providerModelTier } from '../llm/browserProviders.js'
+import { publicBrowserModels } from '../llm/browserProviders.js'
 import { hasKeys } from '../llm/keyPool.js'
 
 // Shared turn plumbing for /api/v1/codic (installed Codic 0.1.x) and
@@ -34,7 +34,7 @@ export function getCoderCatalog() {
         id: model.id,
         name: model.name,
         description: model.description,
-        tier: providerModelTier(model.model),
+        tier: model.tier === 'free' ? 'balanced' : model.tier,
       }
     }),
     ...(hasKeys('apinex') ? APINEX_MODELS.map(id => ({

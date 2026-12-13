@@ -30,6 +30,8 @@ const { default: router } = await import('../../routes/models.routes.js')
 const app = express().use('/models', router)
 test('catalog supports multiple explicit models without a default and rejects invalid routes', async () => {
   const {body} = await request(app).get('/models').expect(200)
+  assert.equal(body.routing.defaultModel, 'seek100/default')
+  assert.deepEqual(body.routing.automatic, ['seek100/default','crowllm/default'])
   assert.equal(body.models.filter(m => m.provider === 'CrowLLM').length, 2)
   assert.ok(!JSON.stringify(body).includes('fixture-'))
   assert.ok(!JSON.stringify(body).includes('invalid'))

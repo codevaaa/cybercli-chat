@@ -457,7 +457,7 @@ export function resolveModelForPlan(requestedId, planName, lastUserText = '', { 
   }
   const modelTier = id => {
     const external = catalog.get(id)
-    return external?.configured ? providerModelTier(external.model) : tierOf(id)
+    return external?.configured ? providerModelTier(external.model, routes) : tierOf(id)
   }
   const allowed = id => plan.allowedTiers.includes(modelTier(id))
   const candidates = routes.filter(item => item.configured && item.automatic &&
