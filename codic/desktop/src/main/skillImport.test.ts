@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import {expect,it} from 'vitest'
 import {mkdir,mkdtemp,writeFile,rm,readFile} from 'node:fs/promises'
 import path from 'node:path'
@@ -6,7 +7,7 @@ import {importSkills} from './skillImport.js'
 import {listSkills,contextForTask,withSkillScope} from './taskContext.js'
 
 it('copies a guide, attaches references on request, refreshes safely and keeps local edits',async()=>{
-  const root=await mkdtemp(path.join(os.tmpdir(),'codic-skill-'))
+  const root=await mkdtemp(path.join(realpathSync.native(os.tmpdir()),'codic-skill-'))
   try{
     const source=path.join(root,'source'),dest=path.join(root,'dest')
     const guide=path.join(source,'design')

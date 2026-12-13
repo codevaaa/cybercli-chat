@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -25,7 +26,7 @@ function fixture() {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'codic-ctx-'))
+  root = mkdtempSync(path.join(realpathSync.native(os.tmpdir()), 'codic-ctx-'))
   project = path.join(root, 'project')
   mkdirSync(project)
   mkdirSync(path.join(root, 'explain'))

@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -11,7 +12,7 @@ afterEach(() => {
 })
 
 function makeProject(name: string) {
-  const parent = mkdtempSync(path.join(tmpdir(), 'codic-project-access-'))
+  const parent = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'codic-project-access-'))
   temporaryDirectories.push(parent)
   const projectPath = path.join(parent, name)
   mkdirSync(projectPath)
@@ -28,7 +29,7 @@ it('allows only a canonical folder already saved by the main process', () => {
 
 it('rejects malformed, missing, and unsaved renderer paths', () => {
   const store = { findProjectByPath: vi.fn(() => null) }
-  expect(() => requireSavedProject(store, path.join(tmpdir(), `codic-missing-${randomUUID()}`))).toThrow()
+  expect(() => requireSavedProject(store, path.join(realpathSync.native(tmpdir()), `codic-missing-${randomUUID()}`))).toThrow()
   expect(() => requireSavedProject(store, '  ')).toThrow('Choose a saved project folder first')
   expect(() => requireSavedProject(store, null)).toThrow('Choose a saved project folder first')
   expect(store.findProjectByPath).not.toHaveBeenCalled()

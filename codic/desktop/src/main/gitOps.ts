@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 
 export interface GitStatus {
@@ -156,6 +156,13 @@ export async function listWorktrees(cwd: string): Promise<GitWorktree[]> {
   return list
 }
 
+function sameWorktree(a:string,b:string) {
+  // Git emits expanded paths even when Windows TEMP uses an 8.3 alias.
+  if (path.relative(path.resolve(a),path.resolve(b)) === '') return true
+  try { return path.relative(realpathSync.native(a),realpathSync.native(b)) === '' }
+  catch { return false }
+}
+
 /** Creates a worktree for a new branch beside the managed root. `root` defaults to `<repo>.worktrees`. */
 export async function createWorktree(cwd: string, options: { branch: string; root?: string; baseRef?: string }): Promise<GitWorktree> {
   if (!isSafeBranchName(options.branch)) throw new Error('Use letters, numbers, dots, dashes, underscores and slashes in the branch name.')
@@ -166,13 +173,13 @@ export async function createWorktree(cwd: string, options: { branch: string; roo
   if (existsSync(target)) throw new Error('A worktree folder with that name already exists.')
   mkdirSync(root, { recursive: true })
   await mustRun(top, ['worktree', 'add', '-b', options.branch, target, ...(options.baseRef ? [options.baseRef] : [])], 'Could not create the worktree.')
-  const created = (await listWorktrees(top)).find((w) => path.resolve(w.path) === path.resolve(target))
+  const created = (await listWorktrees(top)).find((w) => sameWorktree(w.path,target))
   return created ?? { path: target, branch: options.branch, head: null, isMain: false }
 }
 
 export async function removeWorktree(cwd: string, worktreePath: string): Promise<void> {
   const known = await listWorktrees(cwd)
-  const match = known.find((w) => path.resolve(w.path) === path.resolve(worktreePath))
+  const match = known.find((w) => sameWorktree(w.path,worktreePath))
   if (!match) throw new Error('That folder is not a worktree of this project.')
   if (match.isMain) throw new Error('The main working folder cannot be removed.')
   await mustRun(cwd, ['worktree', 'remove', match.path], 'Could not remove the worktree. Commit or discard its changes first.')

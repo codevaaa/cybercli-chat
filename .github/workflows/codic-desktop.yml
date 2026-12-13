@@ -45,6 +45,15 @@ jobs:
           cache: npm
           cache-dependency-path: codic/desktop/package-lock.json
       - run: npm ci
+      - name: Check desktop login configuration
+        env:
+          URL_CONFIG: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          PUBLIC_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+        shell: bash
+        run: |
+          if [[ -z "$URL_CONFIG" || -z "$PUBLIC_KEY" ]]; then
+            echo '::warning::Desktop login is unconfigured. These are QA packages only.'
+          fi
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=2
       # Unsigned builds only. No signing or notarization secrets are used in this workflow.
@@ -57,7 +66,6 @@ jobs:
         if: matrix.name == 'windows'
         run: npx playwright test
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: codic-${{ matrix.name }}
           if-no-files-found: error

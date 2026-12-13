@@ -22,7 +22,7 @@ import { findCodicAuthCallback, parseCodicAuthCallback } from '../shared/authHan
 import { listThreadSummaries, loadThreadHistory } from './history.js'
 import { toCodicApiPlatform } from './device-platform.js'
 import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule } from './updateFeed.js'
-import { readWorkspaceDiff, runWorkspaceCommand } from './workspace-tools.js'
+import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses } from './workspace-tools.js'
 import { listProjectFiles, resolveInsideProject, searchProject } from './projectFiles.js'
 import { EDITORS, FILE_MANAGER_ID, isShellSafePath, probeEditors, editorLauncher } from './editors.js'
 import { formatContextFiles, MAX_CONTEXT_FILES, MAX_CONTEXT_TOTAL_BYTES, readSelectedContextFiles, readSelectedContextFolder } from './contextFiles.js'
@@ -1368,6 +1368,7 @@ if (!protocolLock) {
       signInWindow = null
       pendingAuthCallback = null
       closeBrowserTabs()
+      stopWorkspaceProcesses()
       localPreviewAccessGranted = false
       desktopIntegration?.engine?.stopAll()
       runtimeBridge?.cancelAll()
@@ -2138,6 +2139,7 @@ if (!protocolLock) {
 
   app.on('before-quit', () => {
     appIsQuitting = true
+    stopWorkspaceProcesses()
     if (petShortcut) globalShortcut.unregister(petShortcut)
     stopUpdateSchedule?.()
     if (idleInstallTimer) clearInterval(idleInstallTimer)

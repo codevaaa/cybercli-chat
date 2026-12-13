@@ -1,13 +1,14 @@
+import { realpathSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { readWorkspaceDiff, runWorkspaceCommand } from './workspace-tools.ts'
+import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses } from './workspace-tools.ts'
 
 describe('workspace tools', () => {
 it('returns tracked and safe untracked files from the selected Git root', async () => {
-  const workspace = mkdtempSync(path.join(tmpdir(), 'codic-diff-'))
+  const workspace = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'codic-diff-'))
   try {
     execFileSync('git', ['init', '-q'], { cwd: workspace })
     execFileSync('git', ['config', 'user.name', 'Codic Test'], { cwd: workspace })
@@ -28,8 +29,28 @@ it('returns tracked and safe untracked files from the selected Git root', async 
   }
 })
 
+it('shares simultaneous diff reads and releases the cache when complete', async () => {
+  const folder = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'codic-read-'))
+  try {
+    const [a,b] = await Promise.all([readWorkspaceDiff(folder), readWorkspaceDiff(folder)])
+    expect(a).toBe(b)
+    expect(await readWorkspaceDiff(folder)).not.toBe(a)
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+it('cancels workspace commands on shutdown and releases their slots', async () => {
+  const command = process.platform === 'win32' ? 'Start-Sleep -Seconds 10' : 'sleep 10'
+  const pending = runWorkspaceCommand(tmpdir(), command)
+  stopWorkspaceProcesses()
+  stopWorkspaceProcesses()
+  expect((await pending).exitCode).toBe(-1)
+  expect((await runWorkspaceCommand(tmpdir(), 'echo ready')).exitCode).toBe(0)
+})
+
 it('reports non-Git folders without trying to treat them as repositories', async () => {
-  const workspace = mkdtempSync(path.join(tmpdir(), 'codic-non-git-'))
+  const workspace = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'codic-non-git-'))
   try {
     const diff = await readWorkspaceDiff(workspace)
     expect(diff.isGitRepository).toBe(false)
@@ -40,7 +61,7 @@ it('reports non-Git folders without trying to treat them as repositories', async
 })
 
 it('runs terminal commands in the selected workspace and returns bounded output', async () => {
-  const workspace = mkdtempSync(path.join(tmpdir(), 'codic-terminal-'))
+  const workspace = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'codic-terminal-'))
   try {
     const command = process.platform === 'win32'
       ? 'Get-Location | Select-Object -ExpandProperty Path'
