@@ -21,10 +21,11 @@ export function createSignIn(store: SignInStore, apiBase: string, request = fetc
     store.clear()
     return null
   }
-  const login = () => {
+  const login = (intent: 'login' | 'signup' = 'login') => {
+    if (intent !== 'login' && intent !== 'signup') throw new Error('Invalid sign-in action.')
     const verifier = current() ?? randomBytes(32).toString('base64url')
     store.write(verifier)
-    const url = new URL('/auth/login', website)
+    const url = new URL('/auth/' + intent, website)
     url.searchParams.set('redirect', 'codic')
     url.searchParams.set('challenge', createHash('sha256').update(verifier).digest('base64url'))
     return url.href
@@ -56,5 +57,5 @@ export function createSignIn(store: SignInStore, apiBase: string, request = fetc
     store.clear()
     return { access_token: session.access_token, refresh_token: session.refresh_token }
   }
-  return { login, redeem, cancel: store.clear }
+  return { login, redeem, pending: () => current() !== null, cancel: () => store.clear() }
 }

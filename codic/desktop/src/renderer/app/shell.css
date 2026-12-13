@@ -476,7 +476,13 @@ html[data-cx-diff-markers='symbols'] .cx-diff-add, html[data-cx-diff-markers='sy
 .cx-welcome-card .cx-form { gap: 16px; }
 .cx-welcome-card .cx-form label { display: flex; align-items: flex-start; gap: 9px; line-height: 1.55; }
 .cx-welcome-card .cx-form input:is([type=checkbox],[type=radio]) { width: 16px; height: 16px; margin: 3px 0 0; flex: none; accent-color: var(--cx-accent); }
-.cx-login { text-align: center; align-items: center; width: min(380px, 100%); }
+.cx-login { text-align: center; align-items: center; width: min(440px, 100%); padding: clamp(20px,4vw,38px); border: 1px solid var(--cx-border); border-radius: 24px; background: var(--cx-surface); box-shadow: 0 18px 65px #0002; }
+.cx-browser-signin { width: 100%; }
+.cx-browser-signin p[role=status] { padding: 15px; text-align: left; border-radius: 14px; background: color-mix(in srgb,var(--cx-accent) 8%,transparent); }
+.cx-browser-signin strong { display:flex; align-items:center; gap:8px; margin-bottom:6px; color:var(--cx-fg,inherit); }
+.cx-browser-signin strong::before { content:''; width:8px; height:8px; border-radius:50%; background:var(--cx-accent); box-shadow:0 0 0 4px color-mix(in srgb,var(--cx-accent) 16%,transparent); }
+.cx-browser-signin .cx-cancel-login { background:transparent; border-color:transparent; color:var(--cx-muted); }
+.cx-login .cx-actions { margin-bottom:0; }
 .cx-login .cx-button { width: 100%; }
 .cx-login a { text-decoration: none; }
 @media (max-width: 750px) {

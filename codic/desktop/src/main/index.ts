@@ -1378,10 +1378,21 @@ if (!protocolLock) {
       if (!__CODIC_LOCAL_PREVIEW_ENABLED__) throw new Error('Local preview is disabled in this Codic build.')
       localPreviewAccessGranted = true
     })
-    ipcMain.handle('codic:auth-begin-codeva-sign-in', async (event) => {
+    ipcMain.handle('codic:auth-pending', (event) => {
       assertTrustedSender(event)
+      return signIn.pending()
+    })
+    ipcMain.handle('codic:auth-cancel', (event) => {
+      assertTrustedSender(event)
+      signIn.cancel()
+      signInWindow = null
+      pendingAuthCallback = null
+    })
+    ipcMain.handle('codic:auth-begin-codeva-sign-in', async (event, intent: unknown = 'login') => {
+      assertTrustedSender(event)
+      if (intent !== 'login' && intent !== 'signup') throw new Error('Invalid sign-in action.')
       signInWindow = BrowserWindow.fromWebContents(event.sender)
-      await shell.openExternal(signIn.login())
+      await shell.openExternal(signIn.login(intent))
     })
     ipcMain.handle('codic:auth-paste-link', async (event) => {
       assertTrustedSender(event)
