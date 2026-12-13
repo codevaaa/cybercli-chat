@@ -7,6 +7,7 @@ import { defaultLibrary, validateLibrary } from '../shared/pets.js'
 import { app, BrowserWindow, clipboard, contentTracing, dialog, ipcMain, safeStorage, screen, shell, type WebContents } from 'electron'
 import electronUpdater from 'electron-updater'
 import { randomUUID } from 'node:crypto'
+import { createSessionRefresh } from './sessionRefresh.js'
 import { createSignIn, website } from './signIn.js'
 import { execFile, spawn as spawnProcess } from 'node:child_process'
 import * as pty from '@homebridge/node-pty-prebuilt-multiarch'
@@ -392,6 +393,21 @@ const storeAuthValue = (key: string, value: string | null) => {
   renameSync(temporaryPath, file)
 }
 
+let clearSession = () => storeAuthValue('codic-auth', null)
+const freshAccessToken = createSessionRefresh({
+  read: readSession,
+  write: session => storeAuthValue('codic-auth', JSON.stringify(session)),
+  invalidate: () => clearSession(),
+  url: process.env.VITE_SUPABASE_URL || '',
+  publicKey: process.env.VITE_SUPABASE_ANON_KEY || '',
+})
+
+const requireFreshToken = async () => {
+  const token = await freshAccessToken()
+  if (!token) throw new Error('Sign in to your Codeva account to use Codic’s model service.')
+  return token
+}
+
 const signIn = createSignIn({
   read() {
     const file = handoffVerifierPath()
@@ -433,7 +449,7 @@ const isTaskWindowOwner = (event: Electron.IpcMainInvokeEvent, taskId: string) =
 }
 
 const requestJson = async <T>(pathName: string, method: 'GET' | 'POST' | 'DELETE' | 'PUT', body?: unknown): Promise<T> => {
-  const token = requireAccessToken()
+  const token = await requireFreshToken()
   const response = await fetch(`${apiBase}/${pathName}`, {
     method,
     headers: {
@@ -891,7 +907,7 @@ if (!protocolLock) {
     runtimeBridge = new CodicRuntimeBridge({
       providers,
       apiBaseUrl: apiBase,
-      getAccessToken: async () => readAccessToken(),
+      getAccessToken: freshAccessToken,
       onEvent: (event, taskId) => {
         const scheduledStartState = scheduledStartStates.get(taskId)
         if (event.type === 'run_finished' && scheduledStartState) scheduledStartState.finished = true
@@ -1021,7 +1037,7 @@ if (!protocolLock) {
         if (error) throw new Error(error)
       }
     })
-    const closeBrowserTabs = installBrowserTabs(assertSignedInSender, { apiBaseUrl:apiBase, getAccessToken:async()=>requireAccessToken() })
+    const closeBrowserTabs = installBrowserTabs(assertSignedInSender, { apiBaseUrl:apiBase, getAccessToken:requireFreshToken })
     ipcMain.handle('codic:browser-open', async (event, requestedUrl: unknown) => {
       assertSignedInSender(event)
       const target = typeof requestedUrl === 'string' && requestedUrl ? requestedUrl : 'https://cybermindcli.info/help'
@@ -1346,28 +1362,30 @@ if (!protocolLock) {
       if (typeof value !== 'string') throw new Error('Invalid secure-storage value.')
       storeAuthValue(key, value)
     })
+    clearSession = () => {
+      storeAuthValue('codic-auth', null)
+      signIn.cancel()
+      signInWindow = null
+      pendingAuthCallback = null
+      closeBrowserTabs()
+      localPreviewAccessGranted = false
+      desktopIntegration?.engine?.stopAll()
+      runtimeBridge?.cancelAll()
+      companionTaskActivities.clear()
+      if (companionActivityTimer) clearTimeout(companionActivityTimer)
+      companionActivityTimer = null
+      companionActivity = 'idle'
+      publishCompanionState()
+      for (const session of terminalSessions.values()) session.terminal.kill()
+      terminalSessions.clear()
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('codic:auth-signed-out')
+      }
+    }
     ipcMain.handle('codic:auth-storage-remove', (event, key: string) => {
       assertTrustedSender(event)
-      storeAuthValue(key, null)
-      if (key === 'codic-auth') {
-        signIn.cancel()
-        signInWindow = null
-        pendingAuthCallback = null
-        closeBrowserTabs()
-        localPreviewAccessGranted = false
-        desktopIntegration?.engine?.stopAll()
-        runtimeBridge?.cancelAll()
-        companionTaskActivities.clear()
-        if (companionActivityTimer) clearTimeout(companionActivityTimer)
-        companionActivityTimer = null
-        companionActivity = 'idle'
-        publishCompanionState()
-        for (const session of terminalSessions.values()) session.terminal.kill()
-        terminalSessions.clear()
-        for (const window of BrowserWindow.getAllWindows()) {
-          if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('codic:auth-signed-out')
-        }
-      }
+      if (key !== 'codic-auth') throw new Error('Unsupported secure-storage key.')
+      clearSession()
     })
     ipcMain.handle('codic:local-preview-status', (event) => {
       assertTrustedSender(event)
@@ -2057,7 +2075,7 @@ if (!protocolLock) {
         target.show()
         target.focus()
       },
-      readAccessToken: () => readAccessToken(),
+      readAccessToken, freshAccessToken,
       apiBase,
       checkForUpdates: () => { void checkForCodicUpdates() },
       createEngine: (emit) => new LocalEngine({

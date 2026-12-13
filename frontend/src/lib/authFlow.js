@@ -1,3 +1,4 @@
+import { requireApiResponse } from './apiResponse.js'
 import { editorAuthQuery } from './editorAuth.js'
 
 export function safeAuthNext(value) {
@@ -66,6 +67,7 @@ export async function checkAuthAvailability(apiBase) {
   catch { throw new Error('The sign-in service could not be reached. Please try again shortly.') }
   // Compatibility with an API revision that predates this endpoint.
   if (response.status === 404) return
+  requireApiResponse(response)
   const body = await response.json().catch(() => ({}))
   if (!response.ok || body.ready !== true) throw new Error(body.message || 'Account sign-in is temporarily unavailable. Please try again shortly.')
 }

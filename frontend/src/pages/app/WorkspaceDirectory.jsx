@@ -1,10 +1,10 @@
 import {useState} from 'react'
 import {Link} from 'react-router-dom'
 import {useQuery} from '@tanstack/react-query'
-import {ArrowLeft,ArrowUpRight,Pin,Search} from 'lucide-react'
+import {ArrowUpRight,Pin,Search} from 'lucide-react'
 import api from '../../lib/api'
 import {useAuthStore} from '../../stores/authStore'
-import {CodevaWordmark} from '../../components/ui/CodevaLogo'
+import WorkspaceBar from './WorkspaceBar'
 import './directory.css'
 
 export default function WorkspaceDirectory({kind}){
@@ -22,23 +22,29 @@ export default function WorkspaceDirectory({kind}){
     }
   })
   const groups=agent?[...new Set(data.map(item=>item.division).filter(Boolean))].sort():['Pinned','In projects']
+  const matches=(item,key)=>!key || (agent?item.division===key:key==='Pinned'?item.is_pinned:item.project_id)
   const results=data.filter(item=>{
-    if(group && !(agent?item.division===group:group==='Pinned'?item.is_pinned:item.project_id))return false
-    return [item.title,item.name,item.description,item.model_id,...(item.tags||[])].join(' ').toLowerCase().includes(filter.trim().toLowerCase())
+    if(!matches(item,group))return false
+    return [item.title,item.name,item.division,item.description,item.model_id,...(item.tags||[])].join(' ').toLowerCase().includes(filter.trim().toLowerCase())
   })
   const title=agent?'Expert agents':'Chat library'
-  return <div className="cv-directory">
-    <header><Link to="/chat"><CodevaWordmark size={31}/></Link><Link to="/chat"><ArrowLeft size={15}/> Back to chat</Link></header>
+  return <main className="cv-directory">
+    <WorkspaceBar/>
     <section><small>Workspace / {agent?'Agents':'Library'}</small>
       <h1>{title}</h1>
       <p>{agent?'Choose a specialist for your next conversation.':'Find an earlier conversation by title, tag or model.'}</p>
       <div className="cv-tools">
         <label><Search size={18}/><input type="search" aria-label={'Search '+kind} placeholder={agent?'Search by name or expertise':'Search conversations'} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-        <select aria-label={agent?'Division':'Filter conversations'} value={group} onChange={e=>select(e.target.value)}>
-          <option value="">All {agent?'divisions':'chats'}</option>
-          {groups.map(g=><option key={g}>{g}</option>)}
-        </select>
+        <Link className="cv-direct-action" to={agent?'/discover':'/chat'}>{agent?'Browse prompts':'New chat'} <ArrowUpRight size={16}/></Link>
       </div>
+      {!isLoading && !isError && <div className="cv-index">
+        <div role="group" aria-label={agent?'Division':'Filter conversations'}>
+          {['',...groups].map(key=><button key={key} aria-pressed={key===group} onClick={()=>select(key)}>
+            {key || (agent?'All divisions':'All chats')} <small>{data.filter(item=>matches(item,key)).length}</small>
+          </button>)}
+        </div>
+        <small role="status">{results.length} {results.length===1?'result':'results'}</small>
+      </div>}
       {isLoading?<p role="status">Loading {kind}…</p>:isError?<p role="alert">Could not load {kind}. <button onClick={()=>refetch()}>Try again</button></p>:
         results.length?<div className={agent?'cv-experts':'cv-history'}>{results.map(item=>agent?
           <Link to="/chat" state={{expertId:item.id}} key={item.id}><small>{item.emoji} {item.division}</small>
@@ -49,5 +55,5 @@ export default function WorkspaceDirectory({kind}){
             <ArrowUpRight size={20}/></Link>
         )}</div>:filter||group?<p>No matches. <button onClick={()=>{setFilter('');select('')}}>Clear filters</button></p>:<p>{agent?'No agents are available.':'Your library is empty.'} <Link to="/chat">Start a chat</Link></p>}
     </section>
-  </div>
+  </main>
 }

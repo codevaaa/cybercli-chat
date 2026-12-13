@@ -1,4 +1,5 @@
 // Opt-in fixture launched in a separate process from the packaged Electron walkthrough.
+import { randomBytes } from 'node:crypto'
 import { mock } from 'node:test'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
@@ -20,9 +21,11 @@ if (!process.env.MONGOMS_SYSTEM_BINARY && process.platform === 'win32') {
     }
   }
 }
+process.env.CODEVA_CODIC_HANDOFF_KEY = randomBytes(32).toString('base64')
+const sessionToken = process.env.CODIC_TEST_SESSION || 'demo-session'
 mock.module('../src/config/supabase.js', { exports: {
   default: { from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { plan: 'pro' } }) }) }) }) },
-  verifyJWT: async token => token === 'demo-session'
+  verifyJWT: async token => token === sessionToken
     ? { user: { id: 'demo-user', email: 'demo@example.test' } } : { user: null },
 } })
 mock.module('../src/services/llm/keyPool.js',{exports:{
@@ -104,6 +107,7 @@ try {
   const app = express()
   app.use(express.json({ limit: '10mb' }))
   app.use((await import('../src/middleware/auth.js')).optionalAuth)
+  app.use('/api/v1/auth', (await import('../src/routes/auth.routes.js')).default)
   app.use('/api/v1/codic', (await import('../src/routes/codic.routes.js')).default)
   const coder = (await import('../src/routes/coder.routes.js')).default
   app.use('/api/v1/coder', (req, res, next) => {

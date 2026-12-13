@@ -1,3 +1,5 @@
+import { transfer } from '../../lib/desktopAuthStorage.js'
+import { requireApiResponse } from '../../lib/apiResponse.js'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Loader2, ShieldCheck, AlertCircle } from 'lucide-react'
@@ -89,6 +91,7 @@ function AuthCallbackContent() {
             redirect: 'error',
             signal: AbortSignal.any([handoff.signal, AbortSignal.timeout(20_000)]),
           })
+          requireApiResponse(response)
           const body = await response.json().catch(() => ({}))
           if (cancelled) return
           const current = useAuthStore.getState()
@@ -102,6 +105,8 @@ function AuthCallbackContent() {
             throw new Error(message)
           }
           const callbackUrl = codicAuthCallbackUrl(body.ticket)
+          // The desktop now owns refresh. Do not revoke the token by signing out.
+          transfer?.clear()
           const ttl = Number.isInteger(body.expiresIn) ? Math.min(body.expiresIn,120) : 120
           const until = started + ttl*1000
           if (until <= Date.now()) throw new Error('This Codic link expired. Start sign-in again from Codic.')

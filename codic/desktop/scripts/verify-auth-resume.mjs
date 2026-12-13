@@ -1,48 +1,29 @@
+import {startBrowserFixture} from '../../../frontend/scripts/codic-browser-fixture.mjs'
 import {expect} from '@playwright/test'
 import {preview} from 'vite'
 // Run after npm run build. Isolate the Electron profile, API and browser launch.
 import { _electron as electron } from 'playwright'
-import { createServer } from 'node:http'
-import { createHash } from 'node:crypto'
+import { execFileSync, fork } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, mkdir, cp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 const profile=await mkdtemp(path.join(tmpdir(),'codic-resume-'))
-const executablePath=process.platform==='win32'?path.join(profile,'runtime','electron.exe'):undefined
-if(executablePath)await cp('node_modules/electron/dist',path.dirname(executablePath),{recursive:true})
-const user={id:'demo',email:'fixture@example.test',user_metadata:{},app_metadata:{},aud:'authenticated'}
+const installer=process.argv.includes('--installer')
+const packaged=installer||process.argv.includes('--packaged')
+const runtime=path.join(profile,'runtime')
+const executablePath=process.platform==='win32'?path.join(runtime,packaged?'Codic.exe':'electron.exe'):undefined
+if(packaged&&!executablePath)throw Error('The packaged test requires Windows.')
+const user={id:'demo-user',email:'demo@example.test',user_metadata:{},app_metadata:{},aud:'authenticated'}
 const part=data=>Buffer.from(JSON.stringify(data)).toString('base64url')
-const token=[part({alg:'HS256'}),part({sub:user.id,exp:Math.floor(Date.now()/1000)+3600}),part('fixture')].join('.')
-let ticket='k'.repeat(43)
-let challenge,app,page,exchanges=0,syncs=0
-const server=createServer(async(req,res)=>{
-  res.setHeader('Content-Type','application/json')
-  if(req.url==='/api/v1/codic/auth-handoffs/redeem'){
-    let raw=''
-    for await(const chunk of req)raw+=chunk
-    const body=JSON.parse(raw)
-    if(exchanges || body.ticket!==ticket || createHash('sha256').update(body.verifier).digest('base64url')!==challenge){
-      res.writeHead(410);res.end('{}');return
-    }
-    exchanges++
-    res.end(JSON.stringify({session:{access_token:token,refresh_token:'fixture-refresh'}}));return
-  }
-  if(req.url==='/api/v1/auth/sync' && req.headers.authorization==='Bearer '+token){
-    syncs++
-    res.end(JSON.stringify({banned:false,plan:'free'}));return
-  }
-  res.writeHead(404);res.end('{}')
-})
-server.listen(0,'127.0.0.1')
-await once(server,'listening')
-const api='http://127.0.0.1:'+server.address().port
-const web=await preview({configFile:false,build:{outDir:'dist/renderer'},preview:{host:'127.0.0.1',port:0}})
-const renderer='http://127.0.0.1:'+web.httpServer.address().port
+const token=[part({alg:'HS256'}),part({sub:user.id,exp:Math.floor(Date.now()/1000)+3600}),part(randomUUID())].join('.')
+let app,page,web,api,renderer,fixture
+let browser
 async function start(...args){
-  app=await electron.launch({executablePath,args:[process.cwd(),'--user-data-dir='+profile,...args],env:{
-    ...process.env,ELECTRON_RENDERER_URL:renderer,CYBERCODER_HOME:path.join(profile,'engine'),CODEVA_API_BASE_URL:api,
+  app=await electron.launch({executablePath,args:[...(packaged?[]:[process.cwd()]),'--user-data-dir='+profile,...args],env:{
+    ...process.env,ELECTRON_RENDERER_URL:renderer||'',CYBERCODER_HOME:path.join(profile,'engine'),CODEVA_API_BASE_URL:api,
   }})
   await app.evaluate(({shell})=>{
     globalThis.links=[]
@@ -67,6 +48,31 @@ const login=async()=>{
 const button=name=>page.locator('.cx-login').getByRole('button',{name,exact:true})
 const link=async()=>new URL(await app.evaluate(()=>globalThis.links.at(-1)))
 try{
+  const release=path.resolve(process.env.CODIC_RELEASE_DIRECTORY||'release')
+  if(installer){
+    const {version}=JSON.parse(await readFile('package.json','utf8'))
+    const file=path.join(release,'Codic Setup '+version+'.exe')
+    const digest=createHash('sha256').update(await readFile(file)).digest('hex')
+    assert.equal((await readFile(file+'.sha256','utf8')).trim(),digest+' *'+path.basename(file))
+    // Verify the exact NSIS payload without replacing an installed app or its protocol handler.
+    execFileSync('7z',['e',file,'$PLUGINSDIR\\app-64.7z','-o'+profile,'-y'],{windowsHide:true})
+    execFileSync('7z',['x',path.join(profile,'app-64.7z'),'-o'+runtime,'-y'],{windowsHide:true})
+    console.log('Verified installer checksum and extracted Windows payload',version)
+  }else if(executablePath){
+    await cp(packaged?path.join(release,'win-unpacked'):'node_modules/electron/dist',runtime,{recursive:true})
+  }
+  const backend=path.resolve('../../backend')
+  fixture=fork(path.join(backend,'scripts/desktop-fixture.mjs'),[],{
+    cwd:backend,execArgv:['--experimental-test-module-mocks'],env:{...process.env,CODIC_TEST_SESSION:token}
+  })
+  const [ready]=await Promise.race([once(fixture,'message',{signal:AbortSignal.timeout(45000)}),once(fixture,'exit').then(()=>{throw Error('Backend fixture stopped')})])
+  assert.ok(Number.isInteger(ready.port))
+  api='http://127.0.0.1:'+ready.port
+  browser=await startBrowserFixture(api,token)
+  if(!packaged){
+    web=await preview({configFile:false,build:{outDir:'dist/renderer'},preview:{host:'127.0.0.1',port:0}})
+    renderer='http://127.0.0.1:'+web.httpServer.address().port
+  }
   await start()
   await login()
   await button('Create account').click()
@@ -80,7 +86,7 @@ try{
   await button('Cancel sign-in').waitFor()
   const url=await link()
   assert.equal(url.pathname,'/auth/login')
-  challenge=url.searchParams.get('challenge')
+  const challenge=url.searchParams.get('challenge')
   assert.notEqual(challenge,signup.searchParams.get('challenge'))
   await app.close()
   await start()
@@ -89,39 +95,56 @@ try{
   await mkdir('test-results',{recursive:true})
   await page.screenshot({path:'test-results/resume.png'})
   assert.equal(await page.evaluate(()=>window.codic.auth.isSignedIn()),false)
-  await app.evaluate(({app},uri)=>app.emit('second-instance',{},['Codic.exe',uri],''),'codic://auth/callback?ticket='+ticket)
+  await app.evaluate(({app},uri)=>app.emit('second-instance',{},['Codic.exe',uri],''),await browser.issue(url))
   await expect.poll(()=>page.evaluate(()=>window.codic.auth.isSignedIn()),{timeout:8000}).toBe(true)
-  assert.equal(exchanges,1)
-  assert.ok(syncs>=1)
+  assert.equal(await page.evaluate(async()=> (await window.codic.api.syncAccount()).banned),false)
   assert.equal(await page.evaluate(()=>window.codic.auth.hasPendingSignIn()),false)
-  assert.equal((await readFile(path.join(profile,'auth-store.bin'))).includes('fixture-refresh'),false)
+  await expect.poll(()=>page.evaluate(()=>location.hash)).toBe('#/new')
+  // Force expiry while running and exercise the real main-process rotation
+  // and encrypted storage. Only Supabase is stubbed for this step.
+  await app.evaluate((_, {token,user})=>{
+    const request = globalThis.fetch
+    globalThis.refreshCalls = 0
+    globalThis.fetch = async (url, init) => {
+      if (!String(url).endsWith('/auth/v1/token?grant_type=refresh_token')) return request(url, init)
+      globalThis.refreshCalls++
+      if (!JSON.parse(init.body).refresh_token) return Response.json({}, {status:400})
+      return Response.json({access_token:token, refresh_token:'demo-refresh-next', expires_in:3600,user})
+    }
+  }, {token,user})
+  await page.evaluate(async()=>{
+    const stored=JSON.parse(await window.codic.auth.getItem('codic-auth'))
+    await window.codic.auth.setItem('codic-auth',JSON.stringify({...stored,access_token:'expired',expires_at:1}))
+    await Promise.all([window.codic.api.syncAccount(), window.codic.api.syncAccount()])
+  })
+  assert.equal(await app.evaluate(()=>globalThis.refreshCalls),1)
+  assert.equal((await readFile(path.join(profile,'auth-store.bin'))).includes('demo-refresh'),false)
   await app.close()
   await start()
   await expect.poll(()=>page.evaluate(()=>window.codic.auth.isSignedIn()),{timeout:8000}).toBe(true)
+  assert.ok(await page.evaluate(async()=>JSON.parse(await window.codic.auth.getItem('codic-auth')).refresh_token==='demo-refresh-next'))
+  assert.equal(await page.evaluate(async()=> (await window.codic.api.syncAccount()).banned),false)
   await page.evaluate(()=>window.codic.auth.removeItem('codic-auth'))
   assert.equal(await page.evaluate(()=>window.codic.auth.isSignedIn()),false)
   // A callback can also be the first argument on a fresh app launch.
   await login()
-  await button('Continue with Codeva').click()
+  await button('Create account').click()
   await button('Cancel sign-in').waitFor()
-  challenge=(await link()).searchParams.get('challenge')
+  const coldStart=await browser.issue(await link())
   await app.close()
-  ticket='z'.repeat(43)
-  exchanges=0
-  syncs=0
-  await start('codic://auth/callback?ticket='+ticket)
+  await start(coldStart)
   await expect.poll(()=>page.evaluate(()=>window.codic.auth.isSignedIn()),{timeout:8000}).toBe(true)
-  assert.equal(exchanges,1)
-  assert.ok(syncs>=1)
+  assert.equal(await page.evaluate(async()=> (await window.codic.api.syncAccount()).banned),false)
   assert.equal(await page.evaluate(()=>window.codic.auth.hasPendingSignIn()),false)
-  console.log('Signup, cancel, restart, second-instance and cold-start callbacks, stored session and sign-out passed')
+  console.log('Signup, cancel, restart, second-instance and cold-start callbacks, forced expiry, rotation, stored session and sign-out passed')
 } catch(error){
-  console.log('Fixture state',exchanges,syncs,await page?.evaluate(()=>[location.pathname.slice(-50),location.hash,document.body.innerText.slice(0,220)]).catch(()=>null))
+  console.log('Fixture state',await page?.evaluate(()=>[location.pathname.slice(-50),location.hash,document.body.innerText.slice(0,220)]).catch(()=>null))
   throw error
 } finally {
   await app?.close().catch(()=>{})
-  web.httpServer.close()
-  server.close()
+  await browser?.close()
+  web?.httpServer.close()
+  if(fixture?.connected)fixture.disconnect()
   if(path.dirname(profile)===path.resolve(tmpdir()) && /^codic-resume-[a-zA-Z0-9]{6}$/.test(path.basename(profile)))
     await rm(profile,{recursive:true,force:true,maxRetries:4})
 }

@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import { useAuthStore } from '@stores/authStore.js'
-import { CodevaWordmark } from '../../components/ui/CodevaLogo'
+import WorkspaceBar from './WorkspaceBar'
 import api from '../../lib/api'
 import './directory.css'
 import './usage.css'
@@ -99,7 +99,7 @@ export default function UsagePage() {
     retry:1,
   })
   return <main className="cv-directory cv-usage">
-    <header><Link to="/chat"><CodevaWordmark size={31}/></Link><Link to="/chat"><ArrowLeft size={16}/>Back to chat</Link></header>
+    <WorkspaceBar/>
     <section>
       <small>Workspace / Analytics</small>
       <h1>Chat usage</h1>

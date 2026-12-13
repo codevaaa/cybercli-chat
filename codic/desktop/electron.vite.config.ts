@@ -25,6 +25,7 @@ export default defineConfig(({ command, mode }) => {
         },
       },
       define: {
+        'process.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(env.VITE_SUPABASE_ANON_KEY || ''),
         'process.env.VITE_SUPABASE_URL': JSON.stringify(env.VITE_SUPABASE_URL || ''),
         __CODIC_LOCAL_PREVIEW_ENABLED__: JSON.stringify(localPreviewEnabled),
       },

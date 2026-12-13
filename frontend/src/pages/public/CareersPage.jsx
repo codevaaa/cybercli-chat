@@ -1,3 +1,4 @@
+import CompanyHeader from './CompanyHeader'
 import { motion } from 'framer-motion'
 import { MapPin, Clock, DollarSign, Briefcase, ArrowRight, Users, Zap, Heart } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -57,28 +58,10 @@ const BENEFITS = [
 
 export default function CareersPage() {
   return (
-    <div className="pt-28 pb-20">
+    <div className="cv-company">
       {/* Header */}
-      <div className="section-padding mb-16">
-        <div className="container-custom">
-          <ScrollReveal>
-            <span className="text-sm font-medium text-accent tracking-widest uppercase mb-4 block">Careers</span>
-          </ScrollReveal>
-          <ScrollReveal delay={0.08}>
-            <h1 className="text-5xl sm:text-6xl font-serif font-light text-foreground-primary mb-5">
-              Build the future of AI<br />
-              <span className="text-gradient-accent italic">with us</span>
-            </h1>
-          </ScrollReveal>
-          <ScrollReveal delay={0.15}>
-            <p className="text-lg text-foreground-muted max-w-2xl leading-relaxed">
-              Codeva is a small, remote-first team building tools that matter. We move fast,
-              care deeply about security and privacy, and believe that the best products come from people
-              who are also users of what they build.
-            </p>
-          </ScrollReveal>
-        </div>
-      </div>
+      <SEOHead title="Careers at Codeva" path="/careers"/>
+      <CompanyHeader page="careers"/>
 
       {/* Benefits */}
       <div className="section-padding mb-20">
@@ -103,7 +86,7 @@ export default function CareersPage() {
       <div className="section-padding">
         <div className="container-custom">
           <ScrollReveal>
-            <h2 className="text-3xl font-serif font-light text-foreground-primary mb-10">Open Positions</h2>
+            <h2 id="topic-0" className="text-3xl font-serif font-light text-foreground-primary mb-10">Open Positions</h2>
           </ScrollReveal>
           <div className="space-y-5">
             {OPEN_ROLES.map((role, i) => (

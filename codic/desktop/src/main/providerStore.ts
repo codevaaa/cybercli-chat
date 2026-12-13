@@ -92,8 +92,9 @@ export class ProviderStore {
       return present(next)
     }
     if(action==='refresh') {
+      if(!existing.discover) return present(existing)
       const models=await discover(existing)
-      const next={...existing,models:existing.discover?models:existing.models}
+      const next={...existing,models}
       this.replace(file,items,next)
       return present(next)
     }

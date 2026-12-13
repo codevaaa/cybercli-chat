@@ -77,4 +77,15 @@ a:hover .cv-mark{transform:rotate(-26deg)}
 .cv-related h2{font:400 clamp(32px,4vw,64px)/1.12 Georgia,serif;letter-spacing:-.045em;margin-bottom:30px}
 .cv-related>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:0 36px}
 .cv-related a{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:19px 0;border-top:1px solid #ffffff28;font-size:16px}
-.cv-related a:hover,.cv-related a span{color:#ffa581}
+.cv-related a:hover,.cv-related svg{color:#ffa581}
+.cv-related svg{flex:none}
+.cv-related h2{display:flex;align-items:center;gap:16px}
+.cv-related a small{display:block;font-size:14px;line-height:1.5;color:#c2bcb6;margin-top:9px}
+.cv-related .cv-next-links{gap:16px}
+.cv-next-links a{align-items:flex-start;padding:24px;background:linear-gradient(115deg,#d9775710,transparent),#1c1b19;border:1px solid #ffffff20;border-radius:18px}
+.cv-next-links a:is(:hover,:focus-visible){border-color:#df855e}
+.cv-hub-links a{font-weight:500}
+@media(prefers-reduced-motion:no-preference){
+  .cv-related a svg{transition:transform .2s}
+  .cv-related a:is(:hover,:focus-visible) svg{transform:translate(3px,-3px)}
+}

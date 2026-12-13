@@ -15,6 +15,7 @@ export interface DesktopIntegrationContext {
   getMainWindow(): BrowserWindow | null
   showMainWindow(): void
   readAccessToken(): string | null
+  freshAccessToken(): Promise<string | null>
   apiBase: string
   checkForUpdates(): void
   /** Builds the in-process engine used when the bundled app-server entry is missing. */
@@ -100,7 +101,7 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
     env: { ELECTRON_RUN_AS_NODE: '1', CYBERCODER_HOME: home, CODEVA_API_BASE_URL: ctx.apiBase },
     cwd: home,
     clientInfo: { name: 'codic-desktop', version: app.getVersion() },
-    getAccessToken: async () => ctx.readAccessToken(),
+    getAccessToken: ctx.freshAccessToken,
     onMessage: forward,
     onConnectionChange: (state) => { connection = state; broadcast('codic:appserver-connection', { state }) },
   })

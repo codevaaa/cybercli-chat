@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Copy, Play, Square, Terminal } from 'lucide-react'
-import { CodevaWordmark } from '../../components/ui/CodevaLogo'
+import { Copy, Play, Square, Terminal } from 'lucide-react'
+import WorkspaceBar from './WorkspaceBar'
 import { useAuthStore } from '@stores/authStore'
 import api from '../../lib/api'
 import './directory.css'
@@ -66,7 +66,7 @@ export default function PlaygroundPage() {
     catch { setCopy('Select the text to copy it manually.') }
   }
   return <main className="cv-directory cv-play">
-    <header><Link to="/chat"><CodevaWordmark size={31}/></Link><Link to="/chat"><ArrowLeft size={15}/>Back to chat</Link></header>
+    <WorkspaceBar/>
     <section>
       <small>Workspace / Developer tools</small>
       <h1>API playground</h1>

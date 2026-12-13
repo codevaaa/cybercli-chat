@@ -1,3 +1,4 @@
+import {matchPath} from 'react-router-dom'
 import {createRequire} from 'node:module'
 import {preview} from 'vite'
 import {readFile,mkdir,writeFile} from 'node:fs/promises'
@@ -71,7 +72,11 @@ try{
           assert.equal(file.split('[x]').length-1,2)
         }
         const state=await page.evaluate(()=>({loaded:location.pathname,overflow:document.documentElement.scrollWidth-innerWidth,title:document.querySelector('h1')?.innerText?.slice(0,65),fallback:/Something went wrong|Unexpected Application Error/.test(document.body.innerText)}))
-        if(['/','/auth/login','/pricing','/codic','/features','/kali-kal','/upgrade','/auth/signup','/docs','/models'].includes(path))await page.screenshot({path:resolve(out,(path.slice(1).replaceAll('/','-')||'home')+'-'+width+'.png')})
+        if(state.loaded===path && /^[/a-zA-Z0-9_-]+$/.test(path)) await page.screenshot({path:resolve(out,(path.slice(1).replaceAll('/','-')||'home')+'-'+width+'.png')})
+        const related = await page.locator('.cv-related a[href^="/"]').evaluateAll(links=>links.map(link=>link.pathname))
+        for(const href of related) {
+          if(!entries.some(([,route])=>route!=='*' && matchPath(route,href))) errors.push('Unknown related page '+href)
+        }
         report.push({path,width,...state,errors:[...errors]})
       }catch(e){report.push({path,width,errors:[...errors,e.message.slice(0,120)]})}
     }

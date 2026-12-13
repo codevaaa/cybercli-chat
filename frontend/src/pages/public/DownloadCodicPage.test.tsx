@@ -195,3 +195,16 @@ it('rejects a catalog link with embedded user information on the expected host',
   expect(host.querySelector('a[download]')).toBeNull()
   expect(host.textContent).toContain('Download link unavailable')
 })
+
+it('keeps downloads disabled on a verification page and retries the JSON catalog', async () => {
+  const fetcher=vi.fn()
+    .mockResolvedValueOnce(new Response('<html>Checking browser</html>',{status:403,headers:{'Content-Type':'text/html; charset=UTF-8'}}))
+    .mockResolvedValueOnce(Response.json({windows:{available:false}}))
+  vi.stubGlobal('fetch',fetcher)
+  await render()
+  expect(host.textContent).toContain('web page instead of the release list')
+  expect(host.querySelector('a[download]')).toBeNull()
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="Refresh Codic release availability"]')!.click())
+  expect(host.textContent).toContain('No Codic installers are currently published.')
+  expect(host.textContent).not.toContain('web page instead of the release list')
+})

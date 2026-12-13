@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowUpRight, BookOpen, Code2, Layers, Search, X } from 'lucide-react'
-import { CodevaWordmark } from '../../components/ui/CodevaLogo'
+import { ArrowUpRight, BookOpen, Code2, Layers, Search, X } from 'lucide-react'
+import WorkspaceBar from './WorkspaceBar'
 import './directory.css'
 import './discover.css'
 
@@ -63,10 +63,7 @@ export default function DiscoverPage() {
 
   return (
     <main className="cv-directory cv-discover">
-      <header>
-        <Link to="/chat"><CodevaWordmark size={31} /></Link>
-        <Link to="/chat"><ArrowLeft size={15} /> Back to chat</Link>
-      </header>
+      <WorkspaceBar/>
       <section>
         <div className="cv-prompt-hero">
           <small>Workspace / Discover</small>
@@ -115,6 +112,7 @@ export default function DiscoverPage() {
           <h2 id="cv-prompt-title">{preview?.title}</h2>
           <p>{preview?.prompt}</p>
           <small>You can edit the draft before sending.</small>
+          {preview && <Link className="cv-save-prompt" to="/workflows" state={{workflowDraft:{name:preview.title,prompt:preview.prompt}}}>Create workflow <Layers size={16}/></Link>}
           {preview && <Link to={'/chat?prompt=' + encodeURIComponent(preview.prompt)}>Use in chat <ArrowUpRight size={17} /></Link>}
         </dialog>
       </section>

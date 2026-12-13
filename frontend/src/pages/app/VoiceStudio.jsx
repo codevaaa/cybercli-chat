@@ -1,7 +1,7 @@
 import {useState,useEffect} from 'react'
 import {Link} from 'react-router-dom'
-import {ArrowLeft, ArrowUpRight, Play, Square, Check} from 'lucide-react'
-import {CodevaWordmark} from '../../components/ui/CodevaLogo'
+import {ArrowUpRight, Play, Square, Check} from 'lucide-react'
+import WorkspaceBar from './WorkspaceBar'
 import {useTTS} from '../../hooks/useTTS'
 import {VOICE_MODELS,savedVoiceIndex} from './voiceChoices'
 import './directory.css'
@@ -38,7 +38,7 @@ export default function VoiceStudio({settings=false}) {
     speak(sample)
   }
   return <main className="cv-directory cv-voice">
-    <header><Link to="/chat"><CodevaWordmark size={31}/></Link><Link to={settings?'/voice':'/chat'}><ArrowLeft size={15}/>{settings?'Voice studio':'Back to chat'}</Link></header>
+    <WorkspaceBar voiceSettings={settings}/>
     <section>
       <small>Workspace / Audio</small>
       <h1>{settings?'Voice settings':'Voice studio'}</h1>

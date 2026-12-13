@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowUpRight, CreditCard, Users, Laptop, Pencil, Settings, ChartColumn } from 'lucide-react'
+import { ArrowUpRight, CreditCard, Users, Laptop, Pencil, Settings, ChartColumn } from 'lucide-react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useAuthStore } from '@stores/authStore.js'
-import { CodevaWordmark } from '../../components/ui/CodevaLogo'
+import WorkspaceBar from './WorkspaceBar'
 import api from '../../lib/api.js'
 import './directory.css'
 import './profile.css'
@@ -83,10 +83,7 @@ export default function ProfilePage() {
     retry: 1,
   })
   return <main className="cv-directory cv-profile">
-    <header>
-      <Link to="/chat"><CodevaWordmark size={31}/></Link>
-      <Link to="/chat"><ArrowLeft size={16} aria-hidden/> Back to chat</Link>
-    </header>
+    <WorkspaceBar/>
     <div className="cv-profile-content">
       <section aria-label="Your profile">
         <div className="cv-profile-cover" aria-hidden="true">

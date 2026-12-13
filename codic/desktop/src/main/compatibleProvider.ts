@@ -39,6 +39,7 @@ async function connect(p:Connection, path:string, request:RequestInit, requested
       throw new UnsupportedUsage()
     }
     await response.body?.cancel().catch(()=>{})
+    if(path==='models' && response.status===404) throw new Error('Model discovery returned HTTP 404. Check the base URL or enter the model IDs manually to skip discovery.')
     throw new Error('Endpoint returned HTTP '+response.status+'. Check the base URL, API key and model access.')
   }
   return response
@@ -64,11 +65,13 @@ async function *chunks(response:Response, max:number) {
 }
 
 export async function discover(p:Connection) {
-  const response=await connect(p,'models',{signal:AbortSignal.timeout(12000)})
+  // This service publishes its model catalog separately from authenticated chat.
+  const publicCatalog=p.baseURL==='https://api.cantrustai.xyz/v1'
+  const response=await connect(publicCatalog?{...p,apiKey:''}:p,publicCatalog?'agent/models':'models',{signal:AbortSignal.timeout(12000)})
   let data=''
   for await(const part of chunks(response,2*1024*1024)) data+=part
   let models:unknown
-  try { models=JSON.parse(data)?.data } catch {}
+  try { models=JSON.parse(data)?.[publicCatalog?'models':'data'] } catch {}
   if(!Array.isArray(models)) throw new Error('The endpoint did not return a model list. Enter model IDs manually.')
   const result = new Map<string,number>()
   for(const item of models) {

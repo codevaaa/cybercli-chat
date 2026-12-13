@@ -58,7 +58,14 @@ export async function fetchCodicUpdateFeedReadiness(
     redirect: 'error',
   })
   if (!response.ok) throw Object.assign(new Error(`Release catalog request failed (${response.status}).`), { statusCode: response.status })
-  const catalog = await response.json() as CodicReleaseCatalog
+  // A proxy or host can return an HTML challenge or a JSON error with HTTP
+  // 200. Neither indicates that there is no release. Retry without exposing
+  // upstream response text to the desktop or treating it as a manifest.
+  const catalog = await response.json().catch(() => null) as CodicReleaseCatalog | null
+  if (!catalog || typeof catalog.windows?.available !== 'boolean' ||
+      (catalog.windows.available && !isVersion(catalog.windows.version))) {
+    throw Object.assign(new Error('The release service returned an invalid catalog.'), { statusCode: 502 })
+  }
   return inspectCodicUpdateCatalog(catalog)
 }
 

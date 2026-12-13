@@ -1,3 +1,4 @@
+import { isHtmlResponse } from '../../lib/apiResponse.js'
 import { AlertCircle, Apple, ArrowRight, ArrowUpRight, Check, CheckCircle2, Copy, Download, GitBranch, LoaderCircle, MonitorDown, RefreshCw, ShieldCheck, Terminal, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -165,14 +166,22 @@ function FirstTask(){
 export default function DownloadCodicPage() {
   const [catalog, setCatalog] = useState(null)
   const [catalogState, setCatalogState] = useState('loading')
+  const [catalogNotice, setCatalogNotice] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
     setCatalog(null)
+    setCatalogNotice('')
     setCatalogState('loading')
     fetch(`${API_BASE}/downloads/codic`, { signal: controller.signal, credentials: 'omit', cache: 'no-store' })
       .then(async (response) => {
+        if (controller.signal.aborted) return
+        if (isHtmlResponse(response.headers?.get('content-type'))) {
+          setCatalogNotice('The download service returned a web page instead of the release list. Refresh status in a moment or contact support.')
+          setCatalogState('error')
+          return
+        }
         if (!response.ok) throw new Error('The Codic release catalog is unavailable.')
         const value = await response.json()
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The Codic release catalog response is invalid.')
@@ -239,7 +248,7 @@ export default function DownloadCodicPage() {
             {catalogState === 'error' ? <AlertCircle size={14} className="text-[#d99575]" aria-hidden="true" /> : catalogState === 'ready' && availableCount > 0 ? <CheckCircle2 size={14} className="text-[#a8d5b4]" aria-hidden="true" /> : null}
             {catalogSummary}
           </p>
-          {catalogState === 'error' && <p className="mt-1 text-xs text-[#d0a18a]" role="alert">Downloads are disabled until the catalog responds.</p>}
+          {catalogState === 'error' && <p className="mt-1 text-xs text-[#d0a18a]" role="alert">{catalogNotice || 'Downloads are disabled until the catalog responds.'}</p>}
           <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
             {downloadPlatforms.map((platform) => <PlatformDownloadCard key={platform.id + refreshKey} platform={platform} catalogState={catalogState} artifact={catalog?.[platform.id]} />)}
           </div>

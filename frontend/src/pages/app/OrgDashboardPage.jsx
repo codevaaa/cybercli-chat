@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowUpRight, Check, Pencil, RefreshCw, Search, Users } from 'lucide-react'
+import { ArrowUpRight, Check, Pencil, RefreshCw, Search, Users } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@stores/authStore.js'
-import { CodevaWordmark } from '../../components/ui/CodevaLogo'
+import WorkspaceBar from './WorkspaceBar'
 import api from '../../lib/api'
 import './directory.css'
 import './organization.css'
@@ -165,7 +165,7 @@ export default function OrgDashboardPage() {
   })
   const busy=update.isPending
   return <main className="cv-directory cv-team">
-    <header><Link to="/chat"><CodevaWordmark size={31}/></Link><Link to="/chat"><ArrowLeft size={16}/>Back to chat</Link></header>
+    <WorkspaceBar/>
     <section>
       <div className="team-row">
         <small>Workspace / Organizations</small>
