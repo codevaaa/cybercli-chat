@@ -1,6 +1,4 @@
-import { useState, useEffect } from 'react'
-import { motion } from 'framer-motion'
-import { ChevronRight } from 'lucide-react'
+import Publication from './Publication'
 import SEOHead from '@components/seo/SEOHead'
 
 const LAST_UPDATED = 'May 20, 2026'
@@ -40,134 +38,18 @@ Any performance analytics we perform are handled using privacy-respecting analyt
   },
 ]
 
-function LegalSidebar({ sections, activeId }) {
-  return (
-    <aside className="sticky top-24 hidden lg:block w-64 flex-shrink-0">
-      <div className="rounded-2xl border border-white/[0.06] bg-[#0D0D14] p-5">
-        <p className="text-xs font-semibold text-[#6B7280] uppercase tracking-widest mb-4">Contents</p>
-        <nav className="space-y-1">
-          {sections.map((s) => (
-            <a
-              key={s.id}
-              href={`#${s.id}`}
-              className={`flex items-center gap-2 text-xs py-1.5 px-2 rounded-lg transition-all duration-200 leading-snug ${
-                activeId === s.id
-                  ? 'text-white bg-orange-500/10 border-l-2 border-orange-500 pl-3'
-                  : 'text-[#6B7280] hover:text-white hover:bg-white/[0.03]'
-              }`}
-            >
-              <ChevronRight className={`w-3 h-3 flex-shrink-0 ${activeId === s.id ? 'text-orange-400' : 'text-[#374151]'}`} />
-              {s.title}
-            </a>
-          ))}
-        </nav>
-      </div>
-    </aside>
-  )
-}
-
-function useSectionTracker(sections) {
-  const [activeId, setActiveId] = useState(sections[0]?.id)
-  useEffect(() => {
-    const handler = () => {
-      const scrollPos = window.scrollY + 120
-      let current = sections[0]?.id
-      for (const s of sections) {
-        const el = document.getElementById(s.id)
-        if (el && el.offsetTop <= scrollPos) current = s.id
-      }
-      setActiveId(current)
-    }
-    window.addEventListener('scroll', handler, { passive: true })
-    return () => window.removeEventListener('scroll', handler)
-  }, [sections])
-  return activeId
-}
-
-function formatContent(text) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g)
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={i} className="text-white font-semibold">{part.slice(2, -2)}</strong>
-    }
-    return <span key={i}>{part}</span>
-  })
-}
-
 export default function CookiePolicyPage() {
-  const activeId = useSectionTracker(SECTIONS)
-
-  return (
-    <div className="pt-28 pb-20 bg-[#0A0A0F]">
-      <SEOHead
+  return <>
+    <SEOHead
         title="Cookie Policy"
         description="Codeva cookie policy. Learn about the cookies we use, their purposes, and how to manage your preferences."
         path="/cookie-policy"
         keywords={['cookie policy', 'cookies', 'tracking', 'Codeva', 'privacy']}
       />
-      <div className="section-padding">
-        <div className="container-custom">
-          <div className="mb-12">
-            <span className="text-xs font-semibold text-accent tracking-widest uppercase mb-4 block">Legal</span>
-            <h1 className="text-3xl md:text-4xl font-extrabold text-white mb-3">Cookie Policy</h1>
-            <p className="text-sm text-[#6B7280]">Last updated: {LAST_UPDATED} · Effective immediately</p>
-          </div>
-
-          <div className="flex gap-12 items-start">
-            <LegalSidebar sections={SECTIONS} activeId={activeId} />
-
-            <main className="flex-1 min-w-0">
-              <div className="rounded-2xl border border-white/[0.06] bg-[#0D0D14] p-8 mb-6">
-                <p className="text-[#9CA3AF] text-sm leading-relaxed">
-                  Codeva uses cookies and similar storage technologies to maintain secure logins, remember your model and interface configurations, and analyze overall site performance. We do not use advertising tracking cookies.
-                </p>
-              </div>
-
-              <div className="space-y-10">
-                {SECTIONS.map((section) => (
-                  <motion.section
-                    key={section.id}
-                    id={section.id}
-                    initial={{ opacity: 0, y: 20 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, margin: '-80px' }}
-                    transition={{ duration: 0.5 }}
-                    className="scroll-mt-24"
-                  >
-                    <h2 className="text-xl font-bold text-white mb-4 pb-3 border-b border-white/[0.06]">
-                      {section.title}
-                    </h2>
-                    <div className="space-y-4">
-                      {section.content.split('\n\n').map((para, j) => (
-                        para.startsWith('• ') ? (
-                          <ul key={j} className="space-y-2 pl-2">
-                            {para.split('\n').map((item, k) => (
-                              <li key={k} className="flex items-start gap-2 text-sm text-[#9CA3AF] leading-relaxed">
-                                <span className="text-orange-400 flex-shrink-0 mt-0.5">•</span>
-                                <span>{formatContent(item.replace('• ', ''))}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p key={j} className="text-sm text-[#9CA3AF] leading-[1.8]">
-                            {formatContent(para)}
-                          </p>
-                        )
-                      ))}
-                    </div>
-                  </motion.section>
-                ))}
-              </div>
-
-              <div className="mt-12 p-6 rounded-xl border border-white/[0.06] bg-white/[0.02]">
-                <p className="text-xs text-[#6B7280]">
-                  Last updated: {LAST_UPDATED}. Contact <a href="mailto:cybermindcli@cybermindcli.com" className="text-orange-400">cybermindcli@cybermindcli.com</a> with questions about this Cookie Policy.
-                </p>
-              </div>
-            </main>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
+    <Publication title="Cookie Policy" category="Legal &amp; policies" sections={SECTIONS}
+      updated={<>Updated {LAST_UPDATED} · Effective immediately</>}
+      note={<p>Last updated: {LAST_UPDATED}. Contact <a href="mailto:cybermindcli@cybermindcli.com" className="text-orange-400">cybermindcli@cybermindcli.com</a> with questions about this Cookie Policy.</p>}>
+      Codeva uses cookies and similar storage technologies to maintain secure logins, remember your model and interface configurations, and analyze overall site performance. We do not use advertising tracking cookies.
+    </Publication>
+  </>
 }

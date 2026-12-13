@@ -26,3 +26,7 @@
 .cv-discover dialog a{display:flex;width:fit-content;margin-top:20px;padding:10px 17px;border-radius:20px}
 @media(max-width:835px){.cv-prompt-fan{display:none}}
 @media(prefers-reduced-motion:reduce){.cv-prompt-fan i{animation:none}}
+
+.cv-discover dialog a {display:inline-flex}
+.cv-discover dialog .cv-save-prompt {background:var(--bg-primary);color:var(--text-primary);margin-right:12px;border:1px solid var(--border-medium)}
+.cv-discover dialog p {white-space:pre-wrap}

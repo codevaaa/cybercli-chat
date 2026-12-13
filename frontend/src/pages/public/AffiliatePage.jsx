@@ -1,3 +1,4 @@
+import CompanyHeader from './CompanyHeader'
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { DollarSign, Users, TrendingUp, ArrowRight, Award, Shield, Check, ChevronDown, ChevronUp, Clock, HelpCircle, User, Mail, Globe, MessageSquare, Star } from 'lucide-react'
@@ -75,7 +76,7 @@ export default function AffiliatePage() {
   }
 
   return (
-    <div className="pt-28 pb-20">
+    <div className="cv-company">
       <SEOHead
         title="Affiliate Partner Program"
         description="Earn commissions by referring users to Codeva. Join our affiliate program and earn up to 30% recurring revenue."
@@ -86,23 +87,7 @@ export default function AffiliatePage() {
         )}
       />
       {/* Hero Section */}
-      <div className="section-padding mb-12">
-        <div className="container-custom text-center">
-          <ScrollReveal>
-            <span className="text-sm font-medium text-accent tracking-widest uppercase mb-4 block">Partner Network</span>
-          </ScrollReveal>
-          <ScrollReveal delay={0.08}>
-            <h1 className="text-5xl sm:text-6xl lg:text-7xl font-serif font-light text-foreground-primary mb-6">
-              Grow with <span className="text-gradient-accent">Codeva</span>
-            </h1>
-          </ScrollReveal>
-          <ScrollReveal delay={0.15}>
-            <p className="text-lg text-foreground-muted max-w-2xl mx-auto leading-relaxed">
-              Join the Codeva Affiliate Partner program. Refer users to the most advanced multi-model AI platform and earn up to <span className="text-foreground-primary font-semibold">40% lifetime recurring commissions</span>.
-            </p>
-          </ScrollReveal>
-        </div>
-      </div>
+      <CompanyHeader page="affiliate"/>
 
       {/* Quick Statistics */}
       <div className="section-padding mb-16">
@@ -137,7 +122,7 @@ export default function AffiliatePage() {
         <div className="container-custom">
           <ScrollReveal>
             <div className="text-center mb-16">
-              <h2 className="text-3xl sm:text-4xl font-serif font-light text-foreground-primary">Three simple steps to earn</h2>
+              <h2 id="topic-0" className="text-3xl sm:text-4xl font-serif font-light text-foreground-primary">Three simple steps to earn</h2>
               <p className="text-sm text-foreground-muted mt-2">Start monetizing your network in less than five minutes.</p>
             </div>
           </ScrollReveal>
@@ -172,7 +157,7 @@ export default function AffiliatePage() {
         <div className="container-custom max-w-4xl">
           <ScrollReveal>
             <div className="text-center mb-12">
-              <h2 className="text-3xl sm:text-4xl font-serif font-light text-foreground-primary">Referral Tiers</h2>
+              <h2 id="topic-1" className="text-3xl sm:text-4xl font-serif font-light text-foreground-primary">Referral Tiers</h2>
               <p className="text-sm text-foreground-muted mt-2">The more users you refer, the higher your commission percentage and perks.</p>
             </div>
           </ScrollReveal>
@@ -216,7 +201,7 @@ export default function AffiliatePage() {
             {/* FAQs */}
             <div className="lg:col-span-6 space-y-6">
               <ScrollReveal>
-                <h2 className="text-3xl font-serif font-light text-foreground-primary mb-6">Frequently Asked Questions</h2>
+                <h2 id="topic-2" className="text-3xl font-serif font-light text-foreground-primary mb-6">Frequently Asked Questions</h2>
               </ScrollReveal>
               
               {FAQS.map((faq, i) => (

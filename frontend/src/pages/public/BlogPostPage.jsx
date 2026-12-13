@@ -746,7 +746,7 @@ export default function BlogPostPage() {
   }
 
   return (
-    <div className="pt-24 pb-20">
+    <div className="cv-journal-post pt-28 pb-20">
       <SEOHead
         title={post.title}
         description={post.excerpt}
@@ -764,7 +764,7 @@ export default function BlogPostPage() {
       />
       {/* Read progress bar */}
       <motion.div
-        className="fixed top-0 left-0 h-0.5 z-50"
+        className="fixed top-0 left-0 h-0.5 z-[90]"
         style={{ background: 'linear-gradient(to right, #D97757, #B85D3D)', width: `${readProgress}%` }}
       />
 
@@ -849,9 +849,9 @@ export default function BlogPostPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <Tag className="w-4 h-4 text-foreground-muted" />
               {post.tags.map(tag => (
-                <span key={tag} className="text-xs px-3 py-1.5 rounded-full bg-background-secondary border border-border-subtle text-foreground-muted hover:border-accent/30 hover:text-foreground-primary transition-colors cursor-pointer">
+                <Link to={'/blog?topic='+encodeURIComponent(tag)} key={tag} className="text-xs px-3 py-1.5 rounded-full bg-background-secondary border border-border-subtle text-foreground-muted hover:border-accent/30 hover:text-foreground-primary transition-colors cursor-pointer">
                   #{tag}
-                </span>
+                </Link>
               ))}
             </div>
           </div>

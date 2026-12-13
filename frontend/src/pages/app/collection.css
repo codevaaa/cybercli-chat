@@ -37,3 +37,16 @@
 .cv-collection details{font-size:14px;max-height:170px;overflow:auto}
 .cv-collection summary{cursor:pointer}
 .cv-collection details a{padding:7px 0;color:var(--text-secondary)}
+
+.cv-starters {margin:40px 0}
+.cv-starters h2,.cv-collection .cv-saved-heading h2 {font-size:18px;font-weight:550}
+.cv-starters>div:last-child {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin-top:14px}
+.cv-starters button {text-align:left;background:linear-gradient(125deg,#d9775715,transparent),var(--bg-secondary);padding:18px;border:1px solid var(--border-subtle);gap:15px}
+.cv-starters button>svg {flex:none;color:var(--accent)}
+.cv-starters button>svg:last-child {margin-left:auto}
+.cv-starters button small {display:block;margin-top:4px;line-height:1.45}
+.cv-collection .cv-saved-heading+.cv-tools {margin:16px 0}
+@media(prefers-reduced-motion:no-preference){
+  .cv-starters button {transition:transform .2s,border-color .2s}
+  .cv-starters button:hover {transform:translateY(-3px);border-color:var(--accent)}
+}

@@ -1,3 +1,4 @@
+import CompanyHeader from './CompanyHeader'
 import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Shield, Target, Heart, Zap, Globe, Award, Code2, Lock, Github, ShieldAlert, Cloud, Server, Database } from 'lucide-react'
@@ -146,7 +147,7 @@ export default function AboutPage() {
   ]
 
   return (
-    <div className="pt-28 pb-20">
+    <div className="cv-company">
       <SEOHead
         title="About Us — Our Team & Mission"
         description="Learn about Codeva — the team building the next generation of AI chat. Meet our Founder & CEO Chandan Pandey and CTO Rishab Thakur."
@@ -156,26 +157,7 @@ export default function AboutPage() {
       />
 
       {/* ── Hero ── */}
-      <div className="section-padding mb-20">
-        <div className="container-custom">
-          <ScrollReveal>
-            <span className="text-sm font-medium text-accent tracking-widest uppercase mb-4 block">About Codeva</span>
-          </ScrollReveal>
-          <ScrollReveal delay={0.08}>
-            <h1 className="text-5xl sm:text-6xl lg:text-7xl font-serif font-light text-foreground-primary leading-tight mb-6">
-              Built for those who<br />
-              <span className="text-gradient-accent italic">demand more</span>
-            </h1>
-          </ScrollReveal>
-          <ScrollReveal delay={0.16}>
-            <p className="text-lg text-foreground-muted max-w-2xl leading-relaxed">
-              Codeva was born from a simple belief: AI should be powerful, accessible, and honest.
-              We are building the platform we wished existed — combining every major AI provider,
-              respecting your privacy, and giving you tools that the big platforms still refuse to build.
-            </p>
-          </ScrollReveal>
-        </div>
-      </div>
+      <CompanyHeader page="about"/>
 
       {/* ── Stats Bar ── */}
       <div className="section-padding mb-24">
@@ -205,7 +187,7 @@ export default function AboutPage() {
         <div className="container-custom">
           <ScrollReveal>
             <span className="text-xs font-semibold tracking-widest uppercase text-accent mb-3 block">Founder Spotlight</span>
-            <h2 className="text-4xl font-serif font-light text-foreground-primary mb-16">The mind behind Codeva</h2>
+            <h2 id="topic-0" className="text-4xl font-serif font-light text-foreground-primary mb-16">The mind behind Codeva</h2>
           </ScrollReveal>
 
           <div className="grid grid-cols-1 lg:grid-cols-5 overflow-x-clip gap-12 items-start">
@@ -459,7 +441,7 @@ export default function AboutPage() {
         <div className="container-custom">
           <ScrollReveal>
             <span className="text-xs font-semibold tracking-widest uppercase text-accent mb-3 block">Our Values</span>
-            <h2 className="text-4xl font-serif font-light text-foreground-primary mb-12">What we stand for</h2>
+            <h2 id="topic-1" className="text-4xl font-serif font-light text-foreground-primary mb-12">What we stand for</h2>
           </ScrollReveal>
           <div className="grid md:grid-cols-2 gap-5">
             {VALUES.map((v, i) => (
@@ -487,7 +469,7 @@ export default function AboutPage() {
         <div className="container-custom">
           <ScrollReveal>
             <span className="text-xs font-semibold tracking-widest uppercase text-accent mb-3 block">Our Evolution</span>
-            <h2 className="text-4xl font-serif font-light text-foreground-primary mb-16">The Journey of Codeva</h2>
+            <h2 id="topic-2" className="text-4xl font-serif font-light text-foreground-primary mb-16">The Journey of Codeva</h2>
           </ScrollReveal>
 
           <div className="relative max-w-4xl mx-auto py-8">

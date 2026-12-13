@@ -66,4 +66,18 @@ describe('Codic update feed readiness', () => {
     await expect(fetchCodicUpdateFeedReadiness('https://api.example.test/api/v1/downloads/codic', failedFetch))
       .rejects.toThrow('Release catalog request failed (503).')
   })
+
+  it.each(['<html>browser check</html>', '{}', '{"windows":{"available":true}}', '{"windows":{"available":"false"}}'])(
+    'retries unexpected catalog responses instead of declaring no update: %s', async body => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(body))
+      await expect(fetchCodicUpdateFeedReadiness('https://api.example.test/catalog', fetcher))
+        .rejects.toMatchObject({ statusCode: 502, message: 'The release service returned an invalid catalog.' })
+    },
+  )
+
+  it('accepts an explicit unpublished Windows status', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ windows: { available: false, signed: false } }))
+    await expect(fetchCodicUpdateFeedReadiness('https://api.example.test/catalog', fetcher))
+      .resolves.toEqual({ ready: false, version: null, sha512: null })
+  })
 })

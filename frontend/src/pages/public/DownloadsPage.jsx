@@ -9,7 +9,7 @@ import { Link } from 'react-router-dom'
 import { Tooltip } from '@components/ui/Tooltip'
 import ScrollReveal from '@components/ui/ScrollReveal'
 import SEOHead from '@components/seo/SEOHead'
-import { API_BASE } from '@lib/api'
+import './platform.css'
 import EditorDownloads from './EditorDownloads'
 
 /* Codeva desktop and developer-tool downloads. */
@@ -53,14 +53,13 @@ function Section({ title, subtitle, children }) {
 function DownloadCard({ os, primary }) {
   const meta = OS_MAP[os] || OS_MAP.win32
   const Icon = meta.icon
-  const downloadUrl = `${API_BASE}/downloads/${meta.file}`
+  const page = {win32:'/downloads/windows',darwin:'/downloads/mac',linux:'/downloads/linux'}[os]
 
   return (
     <ScrollReveal>
-      <Tooltip content={`Download for ${meta.name}`}>
-        <a
-          href={downloadUrl}
-          download
+      <Tooltip content={`View installation options for ${meta.name}`}>
+        <Link
+          to={page}
           className="block p-7 rounded-2xl border transition-all duration-300 group flex flex-col h-full"
         style={{
           backgroundColor: primary ? CREAM : CARD,
@@ -78,11 +77,11 @@ function DownloadCard({ os, primary }) {
         <div className="w-full py-2.5 rounded-xl font-medium flex items-center justify-center gap-2 text-sm transition-colors"
           style={{ backgroundColor: primary ? BG : 'rgba(255,255,255,0.05)', color: primary ? '#fff' : CREAM, border: primary ? 'none' : `1px solid ${BORDER}` }}>
           <Download className="w-4 h-4" />
-          Download {meta.ext}
+          View {meta.ext} options
           <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
         </div>
           <p className="text-center text-[11px] mt-3" style={{ color: primary ? 'rgba(26,26,24,0.5)' : '#707070' }}>Requires {meta.req}</p>
-        </a>
+        </Link>
       </Tooltip>
     </ScrollReveal>
   )
@@ -118,7 +117,7 @@ function FAQItem({ question, answer }) {
   return (
     <div className="border-b" style={{ borderColor: BORDER }}>
       <Tooltip content={open ? "Collapse FAQ" : "Expand FAQ"}>
-        <button onClick={() => setOpen(!open)} className="w-full py-5 flex items-center justify-between text-left">
+        <button aria-expanded={open} onClick={() => setOpen(!open)} className="w-full py-5 flex items-center justify-between text-left">
           <span className="text-[15px] font-medium" style={{ color: CREAM }}>{question}</span>
           {open ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
         </button>
@@ -136,9 +135,9 @@ export default function DownloadsPage() {
   const detectedOS = useDetectedOS()
 
   const faqs = [
-    { q: 'Do I need a paid plan to use the desktop app?', a: 'No. The desktop app is free to download and use with your existing Codeva account. Free tier users get 50 messages per hour. Pro and Max plans offer higher limits.' },
+    { q: 'Do I need a paid plan to use the desktop app?', a: 'No. The desktop app is free to download and use with your existing Codeva account. Pro and Max plans offer higher limits.' },
     { q: "What's the difference between the desktop app and the web app?", a: 'The desktop app offers system-level integrations like global keyboard shortcuts, system tray access, file drag-and-drop, and local file system access via our workspace daemon. The web app works in any browser.' },
-    { q: 'Can I use the same account across desktop, web, and CLI?', a: 'Yes. Your Codeva account, chats, settings, and API keys sync across all platforms automatically.' },
+    { q: 'Can I use the same account across desktop, web, and CLI?', a: 'Yes. Sign in with your Codeva account on each device. Custom provider keys in Codic stay on the device where you added them.' },
     { q: 'How do I connect Codeva to my local files?', a: 'The desktop app includes a local workspace daemon that lets Codeva read, write, and execute files in your project directories with your explicit approval.' },
     { q: 'Does my computer need to be on for background tasks?', a: 'The desktop app can run background tasks even when the main window is closed (minimized to tray), as long as the computer is on.' },
   ]
@@ -171,7 +170,7 @@ export default function DownloadsPage() {
           </Link>
         </Section>
 
-        <Section title="Desktop" subtitle="All of Codeva, in one app. Works with your files and apps to get things done.">
+        <Section title="Codeva desktop" subtitle="All of Codeva, in one app. Works with your files and apps to get things done.">
           <div className="grid md:grid-cols-3 gap-5">
             {['darwin', 'win32', 'linux'].map((os) => (
               <DownloadCard key={os} os={os} primary={os === detectedOS} />

@@ -1,13 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowUpRight, Folder, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { ArrowUpRight, Folder, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@stores/authStore.js'
-import { CodevaWordmark } from '../../components/ui/CodevaLogo'
+import WorkspaceBar from './WorkspaceBar'
 import api from '../../lib/api'
 import { MODELS, workspaceModel } from './workspaceModels'
 import './directory.css'
 import './collection.css'
+
+const starters = {
+  projects: [
+    {name:'Product launch', description:'Decisions, deliverables and deadlines', custom_instructions:'Start with the intended audience. Separate launch requirements from later improvements and flag decisions that need an owner.'},
+    {name:'Engineering notebook', description:'Design reviews and technical notes', custom_instructions:'Explain tradeoffs, document assumptions and include a verification plan for each proposed change.'},
+    {name:'Research desk', description:'Compare sources and track evidence', custom_instructions:'Cite the supplied material. Distinguish source claims from conclusions and keep a list of unresolved questions.'}
+  ],
+  workflows: [
+    {name:'Weekly update', description:'Turn scattered notes into a team update', prompt:'Write a team update from [notes]. Group it by completed work, open decisions and next steps. Keep dates and names intact.'},
+    {name:'Review a change', description:'Check a diff before submitting', prompt:'Review [diff]. Prioritize correctness and accessibility. Include a test case for each issue and note where context is missing.'},
+    {name:'Meeting follow-up', description:'Extract actions from meeting notes', prompt:'From [meeting notes], extract decisions and action items. Include owners and deadlines only where stated.'}
+  ]
+}
 
 function Editor({ item, project, removing, onClose, save }) {
   const dialog = useRef(null)
@@ -56,6 +69,8 @@ export default function WorkspaceCollection({kind}) {
   const Icon=project?Folder:Layers
   const [search,setSearch]=useState('')
   const [sort,setSort]=useState('recent')
+  const {state,pathname,search:queryString}=useLocation()
+  const navigate=useNavigate()
   const [editor,setEditor]=useState(null)
   const owner=useAuthStore(s=>s.user?.id)
   const cache=useQueryClient()
@@ -101,11 +116,18 @@ export default function WorkspaceCollection({kind}) {
     save.reset()
     setEditor({item,removing})
   }
+  useEffect(()=>{
+    const draft=state?.workflowDraft
+    if(project || typeof draft?.name!=='string' || typeof draft?.prompt!=='string') return
+    setEditor({item:{name:draft.name.slice(0,100),prompt:draft.prompt.slice(0,20000)},removing:false})
+    navigate(pathname+queryString,{replace:true,state:null})
+  },[state,project,navigate,pathname,queryString])
   const results=data.filter(item=>[item.name,item.description,item.prompt,item.custom_instructions]
     .join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   if (sort==='name') results.sort((a,b)=>a.name.localeCompare(b.name))
+  else results.sort((a,b)=>(Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0))
   return <main className="cv-directory cv-collection">
-    <header><Link to="/chat"><CodevaWordmark size={31}/></Link><Link to="/chat"><ArrowLeft size={15}/>Back to chat</Link></header>
+    <WorkspaceBar/>
     <section>
       <small>Workspace / {title}</small>
       <div className="cv-collection-row">
@@ -114,6 +136,19 @@ export default function WorkspaceCollection({kind}) {
           {project && <Link to="/projects/studio/new">Build an app / ऐप बनाएं <ArrowUpRight size={16}/></Link>}
           <button className="primary" onClick={()=>open()}><Plus size={17}/>New {label}</button>
         </div>
+      </div>
+      <div className="cv-starters">
+        <div className="cv-collection-row">
+          <h2>Start from a template</h2>
+          {!project && <Link to="/discover">Explore more prompts <ArrowUpRight size={14}/></Link>}
+        </div>
+        <div>{starters[kind].map(item=><button key={item.name} onClick={()=>open(item)}>
+          <Icon aria-hidden size={20}/><div><strong>{item.name}</strong><small>{item.description}</small></div><Plus size={15}/>
+        </button>)}</div>
+      </div>
+      <div className="cv-collection-row cv-saved-heading">
+        <h2>Your {kind}</h2>
+        {!isError && !isLoading && <small role="status">{results.length} of {data.length}</small>}
       </div>
       <div className="cv-tools">
         <label><Search size={17}/><input type="search" aria-label={'Search '+kind} placeholder={'Search '+kind} value={search} onChange={e=>setSearch(e.target.value)}/></label>
