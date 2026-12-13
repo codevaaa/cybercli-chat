@@ -83,6 +83,7 @@
     ],
     "mac": {
       "identity": null,
+      "x64ArchFiles": "**/@homebridge/node-pty-prebuilt-multiarch/prebuilds/darwin-{arm64,x64}/{pty.node,spawn-helper}",
       "notarize": false,
       "icon": "assets/brand/codic-icon.icns",
       "protocols": [
