@@ -1,0 +1,29 @@
+
+.cv-profile-content{max-width:970px;margin:clamp(36px,10vh,110px) auto;display:grid;grid-template-columns:1fr 1.2fr;gap:24px}
+.cv-profile-content section,.cv-profile-content nav{border:1px solid var(--border-medium);border-radius:25px;background:var(--bg-secondary);padding:26px;overflow:hidden;margin:0}
+.cv-profile-content>section{padding:0}
+.cv-profile-cover{height:165px;position:relative;overflow:hidden;background:linear-gradient(125deg,#331f2a,#b25038 55%,#ffb077);perspective:480px}
+.cv-profile-cover i{position:absolute;inset:-30% 15%;border-radius:50%;border:2px solid #ffdeba88;box-shadow:0 9px 20px #30131740;transform:translateX(calc((var(--ring) - 3)*20px)) rotateX(50deg) rotateY(35deg);animation:cv-loop 6s ease-in-out infinite alternate;animation-delay:calc(var(--ring)*-.4s)}
+@keyframes cv-loop{to{rotate:0 1 0 33deg}}
+.cv-profile-identity{text-align:center;padding:0 22px 30px;overflow-wrap:anywhere}
+.cv-profile-avatar{position:relative;margin:-52px auto 18px;border:5px solid var(--bg-secondary);border-radius:50%;background:#f9d9c5;color:#602e21;display:grid;place-items:center;width:104px;height:104px;font:34px Georgia}
+.cv-profile h1{font-size:clamp(30px,4vw,46px);margin-bottom:6px}
+.cv-profile p{font-size:14px}
+.cv-profile button,.cv-profile input{border:1px solid var(--border-medium);padding:10px 14px;border-radius:12px;display:inline-flex;align-items:center;gap:8px;margin:20px 3px 12px;font-size:14px}
+.cv-profile button:hover,.cv-profile button[type=submit]{background:#ffac86;color:#311d17}
+.cv-profile button:disabled{opacity:.55}
+.cv-profile form label{border:0;padding:16px 0 4px;justify-content:center}
+.cv-profile input{width:100%;background:var(--bg-primary);margin:4px 0;outline-offset:2px}
+.cv-profile [role=alert]{color:#dc7354}
+.cv-profile .cv-profile-joined{margin-top:22px;font-size:12px}
+.cv-profile h2{font-size:20px}
+.cv-profile dl{margin-top:25px;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
+.cv-profile dt{color:var(--text-secondary);font-size:13px}
+.cv-profile dd{font:30px Georgia;margin-top:5px;text-transform:capitalize}
+.cv-profile-content nav{margin-top:20px;padding:6px 24px}
+.cv-profile nav a{display:flex;align-items:center;gap:15px;padding:20px 0}
+.cv-profile nav a+a{border-top:1px solid var(--border-subtle)}
+.cv-profile nav a svg:last-child{margin-left:auto}
+.cv-profile nav a:hover,.cv-profile nav svg:first-child{color:#d97757}
+@media(max-width:740px){.cv-profile-content{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.cv-profile-cover i{animation:none}}

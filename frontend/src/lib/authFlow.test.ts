@@ -79,3 +79,15 @@ test('auth outage preflight blocks dead-domain navigation and tolerates the olde
   await expect(checkAuthAvailability('https://api.example.test')).resolves.toBeUndefined()
   vi.unstubAllGlobals()
 })
+
+test('Codic recovery preserves the challenge through the return to login and strips recovery tokens', () => {
+  const challenge = 'k'.repeat(43)
+  let params = new URLSearchParams('redirect=codic&challenge='+challenge+'&type=recovery&code=once&access_token=secret')
+  for(const page of ['forgot-password','reset-password','login','signup','verify-email','callback']){
+    const path = authPagePath(page,params)
+    expect(path).toBe('/auth/'+page+'?redirect=codic&challenge='+challenge)
+    params = new URL(path,'https://example.test').searchParams
+  }
+  expect(authPagePath('reset-password','next=/codic/account')).toBe('/auth/reset-password?next=%2Fcodic%2Faccount')
+  expect(()=>authPagePath('reset-password','redirect=codic&challenge=invalid')).toThrow()
+})

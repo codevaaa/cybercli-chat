@@ -2,17 +2,22 @@ import { useEffect, useState } from 'react'
 
 export function WebsiteSignIn({ label }: { label: string }) {
   const [pending, setPending] = useState(false)
+  const [intent, setIntent] = useState<'login' | 'signup'>('login')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
+    let reading = true
+    void window.codic.auth.hasPendingSignIn().then(value => {
+      if (reading && value) setPending(true)
+    }).catch(() => { if (reading) setError('Could not read the pending sign-in request.') })
     const failed = (event: Event) => {
       setBusy(false)
       setError((event as CustomEvent<string>).detail || 'Could not complete sign-in. Reopen the browser and try again.')
     }
     window.addEventListener('codic-session-failed', failed)
-    return () => window.removeEventListener('codic-session-failed', failed)
+    return () => { reading = false; window.removeEventListener('codic-session-failed', failed) }
   }, [])
-  const begin = async (paste = false) => {
+  const begin = async (action: 'login' | 'signup' | 'paste' | 'cancel') => {
     setError('')
     if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY) {
       setError('This build is missing the public Codeva sign-in configuration.')
@@ -20,19 +25,30 @@ export function WebsiteSignIn({ label }: { label: string }) {
     }
     setBusy(true)
     try {
-      if (paste) await window.codic.auth.pasteSignInLink()
-      else await window.codic.auth.beginCodevaSignIn()
+      if (action === 'cancel') {
+        await window.codic.auth.cancelSignIn()
+        setIntent('login')
+        setPending(false)
+        return
+      }
+      if (action === 'paste') await window.codic.auth.pasteSignInLink()
+      else {
+        await window.codic.auth.beginCodevaSignIn(action)
+        setIntent(action)
+      }
       setPending(true)
     } catch (error) {
-      setError(paste ? 'Copy your sign-in link from the Codeva confirmation page first.' :
+      setError(action === 'paste' ? 'Copy your sign-in link from the Codeva confirmation page first.' :
         error instanceof Error ? error.message : 'Could not open the browser.')
     } finally { setBusy(false) }
   }
-  return <div>
-    {pending && <p className="cx-muted" role="status">Finish signing in on the Codeva website. If the browser cannot open Codic, copy the sign-in link and paste it here.</p>}
+  return <div className="cx-browser-signin">
+    {pending && <p className="cx-muted" role="status"><strong>Waiting for your browser</strong>Finish on the Codeva website. If Codic doesn’t reopen, copy the sign-in link from the confirmation page.</p>}
     <div className="cx-actions">
-      <button type="button" className="cx-button primary" disabled={busy} onClick={() => void begin()}>{pending ? 'Reopen browser' : label}</button>
-      {pending && <button type="button" className="cx-button" disabled={busy} onClick={() => void begin(true)}>Paste sign-in link</button>}
+      <button type="button" className="cx-button primary" disabled={busy} onClick={() => void begin(intent)}>{pending ? 'Reopen browser' : label}</button>
+      {!pending && <button type="button" className="cx-button" disabled={busy} onClick={() => void begin('signup')}>Create account</button>}
+      {pending && <button type="button" className="cx-button" disabled={busy} onClick={() => void begin('paste')}>Paste sign-in link</button>}
+      {pending && <button type="button" className="cx-button cx-cancel-login" disabled={busy} onClick={() => void begin('cancel')}>Cancel sign-in</button>}
     </div>
     {error && <p className="cx-error" role="alert">{error}</p>}
   </div>

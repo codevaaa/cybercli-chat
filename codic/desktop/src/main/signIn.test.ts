@@ -61,3 +61,18 @@ it('never registers a partial session',async()=>{
   await expect(flow.redeem(ticket)).rejects.toThrow('invalid session')
   expect(flow.request).toHaveBeenCalledTimes(1)
 })
+
+it('opens signup on the website, resumes with the same challenge and invalidates it on cancel', () => {
+  const flow = harness()
+  expect(flow.pending()).toBe(false)
+  const signup = new URL(flow.login('signup'))
+  expect(signup.pathname).toBe('/auth/signup')
+  expect(signup.searchParams.get('redirect')).toBe('codic')
+  const resumed = createSignIn(flow.store, 'https://api.example.test', flow.request)
+  expect(resumed.pending()).toBe(true)
+  expect(new URL(resumed.login()).search).toBe(signup.search)
+  resumed.cancel()
+  expect(flow.pending()).toBe(false)
+  expect(new URL(flow.login()).search).not.toBe(signup.search)
+  expect(() => flow.login('other' as 'login')).toThrow('Invalid')
+})

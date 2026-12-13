@@ -5,8 +5,9 @@ const TTS_PROVIDERS = {
     name: 'Google Gemini Flash TTS',
     description: 'Google Gemini Flash Text-to-Speech (Server-side)',
     voices: [
-      { id: 'gemini_female', name: 'Kushi (Fast & Natural)', gender: 'female', accent: 'multilingual' },
-      { id: 'gemini_male_1', name: 'Rudra (Fast JARVIS-like)', gender: 'male', accent: 'multilingual' },
+      { id: 'gemini_female_2', name: 'Lakshmi' , gender: 'female', accent: 'multilingual' },
+      { id: 'gemini_female', name: 'Saraswati', gender: 'female', accent: 'multilingual' },
+      { id: 'gemini_male_1', name: 'Madhav', gender: 'male', accent: 'multilingual' },
       { id: 'gemini_male_2', name: 'Sankalp (Fast & Expressive)', gender: 'male', accent: 'multilingual' },
     ],
   },
@@ -19,6 +20,7 @@ const TTS_PROVIDERS = {
 
 class TTSService {
   constructor() {
+    this.generation = 0
     this.currentProvider = 'gemini'
     this.currentVoice = 'gemini_female'
     this.currentSpeed = 1.15 // Fast but natural human speed
@@ -41,6 +43,7 @@ class TTSService {
 
     // Load browser voices
     if ('speechSynthesis' in window) {
+      this.browserVoices = window.speechSynthesis.getVoices()
       window.speechSynthesis.onvoiceschanged = () => {
         this.browserVoices = window.speechSynthesis.getVoices()
       }
@@ -73,10 +76,12 @@ class TTSService {
   }
 
   setSpeed(speed) {
+    if (!Number.isFinite(speed)) return
     this.currentSpeed = Math.min(Math.max(speed, 0.25), 4.0)
   }
 
   setPitch(pitch) {
+    if (!Number.isFinite(pitch)) return
     this.currentPitch = Math.min(Math.max(pitch, 0.5), 2.0)
   }
 
@@ -84,10 +89,10 @@ class TTSService {
     this.geminiApiKey = key
   }
 
-  getVoices() {
-    if (this.currentProvider === 'gemini') {
+  getVoices(provider = this.currentProvider) {
+    if (provider === 'gemini') {
       return TTS_PROVIDERS.gemini.voices
-    } else if (this.currentProvider === 'browser') {
+    } else if (provider === 'browser') {
       return this.browserVoices.map(v => ({
         id: v.name,
         name: v.name,
@@ -124,7 +129,7 @@ class TTSService {
         body: JSON.stringify({
           text,
           voice_id: this.currentVoice || 'gemini_female',
-          speed: 1.15,
+          speed: this.currentSpeed,
         }),
       })
 
@@ -193,7 +198,7 @@ class TTSService {
         : this.pickBrowserVoice(voices)) || voices[0]
       
       if (selectedVoice) utterance.voice = selectedVoice
-      utterance.rate = this.currentProvider === 'gemini' ? 1.15 : this.currentSpeed
+      utterance.rate = this.currentSpeed
       utterance.pitch = this.currentProvider === 'gemini' ? 1.0 : this.currentPitch
 
       const duration = Math.max(6000, text.length * 120)
@@ -238,6 +243,7 @@ class TTSService {
   // Prefetch the NEXT unfetched item (runs in background, non-blocking)
   async _prefetchNext() {
     if (this.isFetching || this.currentProvider !== 'gemini') return
+    const generation = this.generation
     const item = this.queue.find(i => !i.blob && !i.fetching && !i.error)
     if (!item) return
     this.isFetching = true
@@ -254,6 +260,7 @@ class TTSService {
     } catch {
       item.error = true
     } finally {
+      if (generation !== this.generation) return
       item.fetching = false
       this.isFetching = false
       this._notifyState()
@@ -269,6 +276,7 @@ class TTSService {
     if (this.isPlaying || this.stopped) return
     if (this.queue.length === 0) return
 
+    const generation = this.generation
     const item = this.queue[0]
 
     if (this.currentProvider === 'browser') {
@@ -276,6 +284,7 @@ class TTSService {
       this._notifyState()
       this.queue.shift()
       await this.speakWithBrowser(item.text)
+      if (generation !== this.generation) return
       this.isPlaying = false
       this._notifyState()
       if (!this.stopped) this._drainPlayback()
@@ -289,6 +298,7 @@ class TTSService {
       // Start prefetching the next item immediately while this plays
       this._prefetchNext()
       await this.playAudio(item.blob)
+      if (generation !== this.generation) return
       this.isPlaying = false
       this._notifyState()
       if (!this.stopped) this._drainPlayback()
@@ -298,12 +308,10 @@ class TTSService {
       this._notifyState()
       this.queue.shift()
       await this.speakWithBrowser(item.text)
+      if (generation !== this.generation) return
       this.isPlaying = false
       this._notifyState()
       if (!this.stopped) this._drainPlayback()
-    } else {
-      // Blob not ready yet — poll every 15ms (very tight loop for low latency)
-      setTimeout(() => { if (!this.stopped) this._drainPlayback() }, 15)
     }
   }
 
@@ -314,6 +322,7 @@ class TTSService {
   }
 
   stop() {
+    this.generation++
     this.stopped = true
     this.queue = []
     
@@ -337,7 +346,6 @@ class TTSService {
       window.speechSynthesis.cancel()
     }
 
-    document.querySelectorAll('audio').forEach(audio => { try { audio.pause() } catch {} })
 
     this.isPlaying = false
     this.isFetching = false

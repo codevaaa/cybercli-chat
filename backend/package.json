@@ -13,8 +13,7 @@
     "dossier:worker": "node src/services/dossier/worker.js",
     "test": "node --experimental-test-module-mocks --test src/**/*.test.js",
     "test:codic-stack": "node --experimental-test-module-mocks --test scripts/verify-codic-stack.test.js",
-    "provider-matrix": "node scripts/provider-matrix.js",
-    "test:chat": "node --experimental-strip-types --loader ./src/chat/loader.mjs --test src/chat/chatRelay.test.ts"
+    "provider-matrix": "node scripts/provider-matrix.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.717.0",
@@ -47,7 +46,6 @@
     "node": ">=22.0.0"
   },
   "devDependencies": {
-    "fast-check": "^4.8.0",
     "ioredis-mock": "^8.13.1",
     "mongodb-memory-server": "^11.2.0",
     "supertest": "^7.2.2"

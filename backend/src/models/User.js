@@ -20,6 +20,8 @@ const userSchema = new mongoose.Schema({
   plan: { type: String, enum: ['free', 'pro', 'max', 'team', 'enterprise'], default: 'free' },
   
   // API & Billing
+  stripe_customer_id: { type: String, select: false },
+  stripe_subscription_id: { type: String, select: false },
   credits: { type: Number, default: 1000 },
   totalUsedTokens: { type: Number, default: 0 },
   // Approved by an existing administrator; never copied from editable JWT metadata.

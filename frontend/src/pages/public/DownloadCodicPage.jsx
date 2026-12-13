@@ -136,6 +136,32 @@ function PlatformDownloadCard({ platform, catalogState, artifact }) {
   )
 }
 
+const tasks = [
+  ['Understand a project','Map the entry points, data flow and tests. Cite the files you read.'],
+  ['Plan a change','Trace the affected components and propose the smallest change. List assumptions and open questions.'],
+  ['Review a diff','Review the current diff for behavior changes. Suggest regression tests and explain what remains unverified.']
+]
+
+function FirstTask(){
+  const [choice,choose]=useState(0)
+  const [parallel,toggle]=useState(false)
+  const [status,notify]=useState('')
+  const prompt=(parallel?'/swarm ':'')+tasks[choice][1]+' Do not edit files.'
+  return <section className="codic-first" aria-labelledby="first-task">
+    <div><small>Getting started</small><h2 id="first-task">Your first project</h2>
+    <p>Sign in from Codic, open a folder and select read-only permissions. Choose a task to draft a message for the desktop composer.</p>
+    <Link to="/docs/codic-sign-in">Desktop sign-in guide ↗</Link>
+    <Link to="/docs/codic-updates">Updates and versions ↗</Link></div>
+    <div className="codic-draft">
+      <div>{tasks.map(([label],i)=><button type="button" key={label} aria-pressed={choice===i} onClick={()=>{choose(i);notify('')}}>{label}</button>)}</div>
+      <p key={prompt}>{prompt}</p>
+      <label><input type="checkbox" checked={parallel} onChange={e=>{toggle(e.target.checked);notify('')}}/> Use parallel helpers</label>
+      <small>{parallel?'Enable helpers in Providers first. Each helper can use additional model tokens.':'Only a preview. Copy the text and send it in Codic to run the task.'}</small>
+      <button type="button" onClick={async()=>{try{await copyToClipboard(prompt);notify('Copied')}catch{notify('Select the prompt above to copy it manually.')}}}>Copy prompt</button> <span role="status">{status}</span>
+    </div>
+  </section>
+}
+
 export default function DownloadCodicPage() {
   const [catalog, setCatalog] = useState(null)
   const [catalogState, setCatalogState] = useState('loading')
@@ -192,6 +218,7 @@ export default function DownloadCodicPage() {
           <CodicTerminal />
         </section>
         <Tour />
+        <FirstTask />
         <section className="codic-workflow" aria-label="Working with local projects">
           <article><ShieldCheck size={23}/><h3>Choose the permissions</h3><p>Start in read-only mode or review edits as you go. Selected context, including attachments, can go to your model provider.</p></article>
           <article><GitBranch size={23}/><h3>Check your work</h3><p>See diffs, run commands in the project terminal and restore a saved checkpoint. Separate worktrees for parallel edits are in development.</p></article>

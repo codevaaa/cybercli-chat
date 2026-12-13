@@ -12,6 +12,10 @@ const messageSchema = new mongoose.Schema({
   latency_ms: { type: Number, default: 0 },
   is_fork_point: { type: Boolean, default: false },
   forked_thread_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Thread', default: null },
+  councilResponses: {
+    type: [{ _id: false, modelId: String, label: String, emoji: String, role: String, content: String, elapsed: Number }],
+    default: undefined,
+  },
   attachments: [{
     type: { type: String },
     url: { type: String },

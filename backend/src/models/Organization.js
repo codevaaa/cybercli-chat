@@ -54,6 +54,10 @@ const organizationSchema = new mongoose.Schema({
   }
 }, { timestamps: true })
 
+organizationSchema.index({ stripe_subscription_id: 1 }, {
+  unique: true, partialFilterExpression: { stripe_subscription_id: { $type: 'string' } }
+})
+
 // Helper to generate a slug from the org name
 organizationSchema.pre('validate', async function () {
   if (this.isModified('name') && !this.slug) {

@@ -291,7 +291,9 @@ export interface CodicBridge {
     getItem(key: string): Promise<string | null>
     setItem(key: string, value: string): Promise<void>
     removeItem(key: string): Promise<void>
-    beginCodevaSignIn(): Promise<void>
+    beginCodevaSignIn(intent?: 'login' | 'signup'): Promise<void>
+    hasPendingSignIn(): Promise<boolean>
+    cancelSignIn(): Promise<void>
     pasteSignInLink(): Promise<void>
     redeemHandoff(ticket: string): Promise<{ access_token: string; refresh_token: string }>
     onCallback(callback: (url: string) => void): () => void

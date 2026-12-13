@@ -4,7 +4,7 @@ This document records the current architecture, the end-to-end flows that were e
 
 1. `chrome-extension` — the browser side panel, content actions, screenshot tools, and background API broker.
 2. `desktop` — the root Electron application and its landing/login/Hunter windows.
-3. `frontend` — the normal authenticated CodeVaa chat and the optional anonymous-chat code.
+3. `frontend` — the normal authenticated CodeVaa chat.
 
 The shared service is `backend`. It owns authentication, plans, model selection, provider keys, completions, search, research, streaming, and the API consumed by the other pillars.
 
@@ -34,15 +34,13 @@ Remaining desktop release concerns are concrete: `auth_token.json` is still plai
 
 ## Normal frontend chat
 
-Authenticated chat now has a cancellable `AbortController`, a stop control, matching assistant bubble IDs, guarded message loading on route changes, UTF-8-safe SSE parsing, separated thinking/status events, readable Markdown/GFM tables and code blocks, and reduced-motion response activity. The Playground uses the actual agent completion endpoint. The anonymous-chat page is disabled in production because its relay/crypto path is not ready for release.
+Authenticated chat now has a cancellable `AbortController`, a stop control, matching assistant bubble IDs, guarded message loading on route changes, UTF-8-safe SSE parsing, separated thinking/status events, readable Markdown/GFM tables and code blocks, and reduced-motion response activity. The Playground uses the actual agent completion endpoint.
 
-The anonymous crypto implementation had real defects rather than test-only noise: X3DH had no consistent public X25519 identity field, the receiver derived a different key than the sender, ratchet state omitted fields used by the protocol, sender keys returned a different shape than callers expected, and group ciphertext had no key-id/iteration framing. Those contracts are now consistent and the crypto suite passes 20/20 tests. The current API still uses one initial chain for both directions because it has no role field; a production Double Ratchet must add explicit initiator/responder directional chains and a complete DH ratchet before enabling anonymous chat.
 
 Frontend verification: `npm test -- --run` passes 230 tests in 11 files; `npm run build` passes. The production bundle remains large (about 5.19 MB uncompressed, 1.49 MB gzip), so route-level code splitting is a performance task.
 
 ## Highest-priority remaining bugs
 
-1. Replace the anonymous-chat unsigned payload plan guard with signature verification and enforce the same entitlement at the relay API. Keep the page disabled until the crypto design is role-aware and interoperable.
 2. Propagate browser cancellation through the backend gateway to provider SDK calls.
 3. Add quota/usage accounting around every completion route and verify rate-limit counters under concurrent streams.
 4. Encrypt desktop tokens using OS-backed protection, enable a sandbox-compatible preload, and test deep-link replay/expiry.

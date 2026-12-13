@@ -20,7 +20,7 @@ function ForgotPasswordContent() {
   const handleSubmit = async (e) => {
     e.preventDefault()
     clearError()
-    const result = await resetPassword(email)
+    const result = await resetPassword(email,params)
     if (result.success) setSent(true)
   }
 

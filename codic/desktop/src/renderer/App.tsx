@@ -1078,7 +1078,7 @@ export default function App() {
     }
   }
 
-  const handleCodevaSignIn = async () => {
+  const handleCodevaSignIn = async (intent: 'login' | 'signup' = 'login') => {
     if (!authClient) {
       setError('This Codic build is missing its Supabase public configuration. Please install an official Codeva build.')
       return
@@ -1087,7 +1087,7 @@ export default function App() {
     setError('')
     setAuthNotice('')
     try {
-      await window.codic.auth.beginCodevaSignIn()
+      await window.codic.auth.beginCodevaSignIn(intent)
       setAuthNotice('Codeva opened in your browser. Sign in there; Codic will reopen when the secure handoff is ready.')
     } catch (caught) {
       setAuthNotice('')
@@ -2347,6 +2347,7 @@ export default function App() {
             {error && <div className="auth-inline-message" role="alert"><Icon name="warning" size={15} /><span>{error}</span></div>}
             {authNotice && <div className="auth-inline-message auth-inline-message-info" role="status"><Icon name="checkCircle" size={15} /><span>{authNotice}</span></div>}
             <button className="primary-button auth-submit" onClick={() => void handleCodevaSignIn()} disabled={authBusy || !authClient}>{authBusy ? 'Opening Codeva…' : 'Continue to Codeva'}<Icon name="arrow" size={15} /></button>
+            <button className="secondary-button" disabled={authBusy || !authClient} onClick={() => void handleCodevaSignIn('signup')}>Create account</button>
             {localPreviewAvailable && <div className="local-preview-entry">
               <div className="local-preview-divider"><span>or</span></div>
               <button className="secondary-button local-preview-button" onClick={() => void continueLocally()} disabled={authBusy}>

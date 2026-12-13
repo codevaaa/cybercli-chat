@@ -32,7 +32,7 @@ function Sculpture() {
 export default function AuthScene({ children, legacy = false }) {
   const [params] = useSearchParams()
   const target = params.get('redirect')
-  const destination = { codic:'Codic', desktop:'Codeva Desktop', ide:'MrCodevaa', cli:'Codeva CLI' }[target] || (params.get('from') === 'extension' ? 'Codeva for Chrome' : '')
+  const destination = params.get('next')==='/codic/account' ? 'Codic account' : { codic:'Codic', desktop:'Codeva Desktop', ide:'MrCodevaa', cli:'Codeva CLI' }[target] || (params.get('from') === 'extension' ? 'Codeva for Chrome' : '')
   let invalid = ''
   if (!legacy || params.get('port')) {
     try { authFlowQuery(params) } catch (error) { invalid = error.message }

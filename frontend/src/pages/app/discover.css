@@ -1,0 +1,28 @@
+
+.cv-prompt-hero{position:relative}
+.cv-prompt-fan{position:absolute;right:6%;top:15%;perspective:450px}
+.cv-prompt-fan i{width:86px;height:106px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(135deg,#ffd9af,#d97757);color:#421f16;box-shadow:0 12px 20px #16090030;border:1px solid #ffecd780;animation:cv-float 4s ease-in-out infinite alternate}
+.cv-prompt-fan i:first-child,.cv-prompt-fan i:nth-child(2){position:absolute;transform:translate(-56px,10px) rotate(-25deg) rotateY(24deg);background:#997768;color:white}
+.cv-prompt-fan i:nth-child(2){transform:translate(56px,10px) rotate(25deg) rotateY(-24deg);background:#f4dfc6;color:#483229}
+.cv-prompt-fan i:last-child{position:relative;animation-delay:-2s}
+@keyframes cv-float{to{translate:0 -10px;rotate:0 1 0 14deg}}
+.cv-discover [role=group]{display:flex;flex-wrap:wrap;gap:5px}
+.cv-discover [role=group] button{padding:10px 14px;border-radius:20px;font-size:14px}
+.cv-discover [aria-pressed=true],.cv-discover dialog a{background:#ffc5a7;color:#391e15}
+.cv-prompt-count{font-size:13px;margin-bottom:12px}
+.cv-prompt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.cv-prompt-grid button,.cv-discover dialog{padding:26px;background:var(--bg-secondary);border:1px solid var(--border-medium);border-radius:21px;color:inherit}
+.cv-prompt-grid button{display:flex;flex-direction:column;text-align:left;gap:12px;transition:border-color .25s}
+.cv-prompt-grid button:hover{border-color:#d97757}
+.cv-prompt-grid small,.cv-prompt-grid b,.cv-discover dialog a{display:inline-flex;gap:9px;align-items:center}
+.cv-prompt-grid strong{font-size:20px;margin-top:13px;letter-spacing:-.03em}
+.cv-prompt-grid span{color:var(--text-secondary);font-size:14px;line-height:1.6}
+.cv-prompt-grid b{margin-top:auto;padding-top:10px;font-size:14px;color:#da7858}
+.cv-discover dialog{margin:auto;width:min(520px,92vw)}
+.cv-discover dialog::backdrop{background:#090807aa;backdrop-filter:blur(6px)}
+.cv-discover dialog button{float:right;padding:5px}
+.cv-discover dialog h2{font:30px Georgia;margin:20px 0}
+.cv-discover dialog p{line-height:1.65;margin-bottom:20px}
+.cv-discover dialog a{display:flex;width:fit-content;margin-top:20px;padding:10px 17px;border-radius:20px}
+@media(max-width:835px){.cv-prompt-fan{display:none}}
+@media(prefers-reduced-motion:reduce){.cv-prompt-fan i{animation:none}}

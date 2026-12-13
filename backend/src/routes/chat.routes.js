@@ -6,6 +6,7 @@ import { llmGateway } from '../services/llm/gateway.js'
 import { streamLifetime } from '../services/llm/streamLifetime.js'
 import { getPersonaById } from '../services/agents/registry.js'
 import { assistantPreferenceInstructions } from '../services/chat/assistantPreferences.js'
+import Project from '../models/Project.js'
 import Thread from '../models/Thread.js'
 import Message from '../models/Message.js'
 import { useFallbackMode } from '../utils/fallbackDb.js'
@@ -14,6 +15,10 @@ const isValidId = (id) => mongoose.Types.ObjectId.isValid(id) || useFallbackMode
 
 
 const router = Router()
+
+async function ownsProject(id, user_id) {
+  return typeof id === 'string' && isValidId(id) && Boolean(await Project.exists({_id:id,user_id}))
+}
 
 // Create a new chat thread
 router.post('/', requireAuth, async (req, res) => {
@@ -30,6 +35,9 @@ router.post('/', requireAuth, async (req, res) => {
       mode: z.enum(['standard', 'kalikal', 'kali_kal']).optional(),
     })
     const data = schema.parse(req.body)
+    if (data.project_id && !await ownsProject(data.project_id,req.user.id)) {
+      return res.status(404).json({error:'Project not found'})
+    }
     const thread = new Thread({
       user_id: req.user.id,
       title: data.title || 'New Chat',
@@ -86,6 +94,9 @@ router.patch('/:id', requireAuth, async (req, res) => {
       if (req.body[key] !== undefined) {
         updateData[key] = req.body[key]
       }
+    }
+    if (updateData.project_id != null && !await ownsProject(updateData.project_id,req.user.id)) {
+      return res.status(404).json({error:'Project not found'})
     }
     const thread = await Thread.findOneAndUpdate(
       { _id: req.params.id, user_id: req.user.id },
@@ -183,6 +194,7 @@ router.post('/:id/fork', requireAuth, async (req, res) => {
       content: m.content,
       model: m.model,
       provider: m.provider,
+      councilResponses: m.councilResponses,
     }))
     
     if (clonedMessages.length > 0) {
@@ -298,7 +310,7 @@ router.get('/:id/messages', requireAuth, async (req, res) => {
     if (!thread) {
       return res.status(404).json({ error: 'Thread not found' })
     }
-    const messages = await Message.find({ thread_id: req.params.id }).sort({ createdAt: 1 })
+    const messages = await Message.find({ thread_id: req.params.id, user_id: req.user.id }).sort({ createdAt: 1 })
     res.json({ messages })
   } catch (error) {
     res.status(500).json({ error: error.message })
@@ -422,8 +434,7 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
 
       // Fetch Project Instructions
       if (thread.project_id) {
-        const Project = (await import('../models/Project.js')).default
-        const project = await Project.findById(thread.project_id)
+        const project = await Project.findOne({_id:thread.project_id,user_id:req.user.id})
         if (project && project.custom_instructions) {
           extraSystemContent += `\n\n[PROJECT CONTEXT: ${project.name}]\n${project.custom_instructions}`
         }
@@ -577,11 +588,13 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
       const { runCouncilStream } = await import('../services/llm/councilEngine.js')
       generator = runCouncilStream(history)
     } else {
-      generator = await llmGateway.complete({ messages: history, model: model || thread.model_id, temperature, effort, thinking, isKaliKal, signal: lifetime.signal })
+      generator = await llmGateway.complete({ messages: history, model: model || thread.model_id, temperature, effort, thinking, isKaliKal, wantMeta: true, signal: lifetime.signal })
     }
     
     let assistantReply = ''
     let chosenProvider = ''
+    let reportedUsage = {}
+    let councilResponses
     let chosenModel = ''
     let isExecuting = false
 
@@ -599,9 +612,22 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
         if (chunk.provider) chosenProvider = chunk.provider
         if (chunk.model) chosenModel = chunk.model
         res.write(`data: ${JSON.stringify({ type: 'info', content: chunk.content })}\n\n`)
+      } else if (chunk.type === 'usage') {
+        const { inputTokens, outputTokens } = chunk.usage || {}
+        if ([inputTokens, outputTokens].every(n => Number.isSafeInteger(n) && n >= 0)) {
+          reportedUsage = { tokens_in: inputTokens, tokens_out: outputTokens }
+          chosenProvider = chunk.provider || chosenProvider
+          chosenModel = chunk.model || chosenModel
+        }
       } else if (chunk.type === 'council_responses') {
-        // Forward council individual responses for visualization
-        res.write(`data: ${JSON.stringify({ type: 'council_responses', content: chunk.content })}\n\n`)
+        // Keep model replies available when the client reloads the persisted transcript.
+        if (model !== 'council') continue
+        try {
+          const replies = JSON.parse(chunk.content)
+          if (!Array.isArray(replies)) continue
+          councilResponses = replies.filter(reply => typeof reply?.content === 'string' && typeof reply.label === 'string')
+        } catch { continue }
+        res.write(`data: ${JSON.stringify({ type: 'council_responses', content: JSON.stringify(councilResponses) })}\n\n`)
       } else if (chunk.type === 'done') {
         
         // Save assistant response to DB
@@ -612,6 +638,8 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
           content: assistantReply,
           model: chosenModel || model || thread.model_id,
           provider: chosenProvider,
+          councilResponses,
+          ...reportedUsage,
         })
         await assistantMsg.save()
 

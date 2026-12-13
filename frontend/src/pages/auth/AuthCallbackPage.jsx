@@ -65,6 +65,10 @@ function AuthCallbackContent() {
         if (!state.accountReady) throw new Error(state.error || 'Could not finish connecting your account. Please try again.')
         // Remove credentials and single-use codes from browser history.
         window.history.replaceState(null, '', `/auth/callback?${authFlowQuery(params)}`)
+        if (hash.get('type') === 'recovery' || params.get('type') === 'recovery') {
+          navigate(authPagePath('reset-password',params), {replace:true})
+          return
+        }
         const target = params.get('redirect')
         setRedirectTarget(target || 'web')
         if (target === 'ide') {
@@ -107,8 +111,7 @@ function AuthCallbackContent() {
         else if (target === 'cli') window.location.href = `http://127.0.0.1:${params.get('port')}/callback?token=${encodeURIComponent(session.access_token)}&refresh=${encodeURIComponent(session.refresh_token || '')}`
         else if (target === 'desktop') window.location.href = `codeva://auth?token=${encodeURIComponent(session.access_token)}&refresh=${encodeURIComponent(session.refresh_token || '')}`
         else {
-          const recovery = hash.get('type') === 'recovery' || params.get('type') === 'recovery'
-          redirectTimer = setTimeout(() => navigate(recovery ? '/auth/reset-password' : authDestination(params), { replace: true }), 500)
+          redirectTimer = setTimeout(() => navigate(authDestination(params), { replace: true }), 500)
         }
         setStatus('success')
       } catch (error) {

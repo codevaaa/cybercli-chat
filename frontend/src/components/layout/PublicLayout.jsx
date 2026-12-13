@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
+import {groups} from './siteLinks'
 import Lenis from 'lenis'
 import { applyAppearanceTheme } from '@lib/theme.js'
 
@@ -53,9 +54,15 @@ export default function PublicLayout({ children }) {
     }
   }, [])
 
+  const group = {'/features':'Product','/developers':'Developers','/docs':'Resources'}[pathname]
   return (
     <div data-kind={pathname === '/' ? 'home' : 'page'} className="cv-public min-h-screen bg-background-primary text-foreground-primary">
       {children}
+      {group && <section className="cv-related cv-wrap" aria-label={group+' links'}>
+        <h2>{{Product:'Explore products',Developers:'Developer tools',Resources:'More resources'}[group]}</h2>
+        <div>{groups[group].filter(([,url])=>url!==pathname).map(([label,url])=>
+          <Link key={url} to={url}>{label}<span aria-hidden>↗</span></Link>)}</div>
+      </section>}
     </div>
   )
 }

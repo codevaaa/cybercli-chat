@@ -1,0 +1,15 @@
+.kk-guide{background:radial-gradient(ellipse at 80% 45%,#442720,#161514 60%);color:#f6eee7;padding:clamp(124px,13vw,215px) 0 100px}
+.kk-guide .cv-wrap{display:grid;grid-template-columns:1fr 1fr;gap:6vw;align-items:center}
+.kk-guide h1{font:normal clamp(58px,7vw,112px)/1 Georgia,serif;letter-spacing:-.05em;margin:36px 0}
+.kk-guide em,.kk-guide span{color:#ffa481}
+.kk-guide p{max-width:45ch;color:#c6beba;line-height:1.65;font-size:18px}
+.kk-guide span,.kk-guide a{display:inline-flex;align-items:center;gap:10px}
+.kk-guide a{margin-top:24px;border-bottom:1px solid #fa9575;padding-block:6px}
+.kk-sheet{border-radius:26px;padding:clamp(18px,3vw,46px);background:#211e1d;border:1px solid #54423a;box-shadow:0 32px 72px #0004}
+.kk-sheet h2{font-size:22px}.kk-sheet progress{width:100%;height:7px;accent-color:#fb926a;margin:22px 0 32px}
+.kk-sheet button{flex:1;padding:10px 0;font-size:14px;border-radius:10px;color:#c4bdb6}
+.kk-sheet button[aria-pressed=true]{background:#f4eae3;color:#281815}
+.kk-sheet label{display:flex;align-items:center;gap:13px;padding:21px 0;border-bottom:1px solid #ffffff19;cursor:pointer}
+.kk-sheet input{accent-color:#f99167;width:19px;height:19px;flex:none}
+.kk-sheet p{font-size:14px;margin-top:25px}
+@media(max-width:850px){.kk-guide .cv-wrap{grid-template-columns:1fr;gap:56px}}

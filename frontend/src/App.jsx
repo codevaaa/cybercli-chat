@@ -44,6 +44,7 @@ const SystemStatusPage = lazy(() => import('@pages/public/SystemStatusPage'))
 const DownloadsPage = lazy(() => import('@pages/public/DownloadsPage'))
 const DownloadWindowsPage = lazy(() => import('@pages/public/DownloadWindowsPage'))
 const DownloadCodicPage = lazy(() => import('@pages/public/DownloadCodicPage'))
+const WorkspaceHome = lazy(() => import('@pages/app/WorkspaceHome'))
 const CodicAccountPage = lazy(() => import('@pages/app/CodicAccountPage'))
 const CodicPublicProfile = lazy(() => import('@pages/app/CodicProfile').then(page => ({ default: page.CodicPublicProfile })))
 const DownloadMacPage = lazy(() => import('@pages/public/DownloadMacPage'))
@@ -71,7 +72,6 @@ const AuthCallbackPage = lazy(() => import('@pages/auth/AuthCallbackPage'))
 const ExtensionConnectPage = lazy(() => import('@pages/auth/ExtensionConnectPage'))
 
 const ChatPage = lazy(() => import('@pages/app/ChatPage'))
-const AnonymousChatPage = lazy(() => import('@pages/app/AnonymousChatPage'))
 const SettingsPage = lazy(() => import('@pages/app/SettingsPage'))
 const OrgDashboardPage = lazy(() => import('@pages/app/OrgDashboardPage'))
 const ProfilePage = lazy(() => import('@pages/app/ProfilePage'))
@@ -264,13 +264,13 @@ function App() {
 
           {/* ── Protected App Routes (no Lenis — native scroll for chat) ── */}
           <Route path="/chat/:threadId?" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
-          <Route path="/anonymous-chat" element={<ProtectedRoute><AnonymousChatPage /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
           <Route path="/app/org" element={<ProtectedRoute><OrgDashboardPage /></ProtectedRoute>} />
           {/* Catch-all for every settings sub-tab (account, connectors, usage,
               capabilities, billing, api-keys, personas, security, invite…) so no
               tab ever renders a blank screen. SettingsPage maps the path → tab. */}
           <Route path="/settings/*" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
+          <Route path="/workspace" element={<ProtectedRoute><WorkspaceHome /></ProtectedRoute>} />
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
           <Route path="/library" element={<ProtectedRoute><LibraryPage /></ProtectedRoute>} />
           <Route path="/agents" element={<ProtectedRoute><AgentsPage /></ProtectedRoute>} />

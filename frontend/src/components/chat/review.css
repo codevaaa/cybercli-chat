@@ -1,0 +1,11 @@
+.kk-review{background:radial-gradient(ellipse at 50% 36%,#352522,#181719 56%)!important;overflow:auto}
+.kk-review [class*="text-red-500"]{color:#faab8d}
+.kk-review h2{font:400 clamp(30px,3.4vw,54px)/1.1 Georgia,serif;color:#fff6ee}
+.kk-review h2+p{color:#c7bcb6;text-transform:none;font:14px/1.6 system-ui;letter-spacing:0;text-align:center}
+.kk-review .kk-prompts button{background:#272423;border:1px solid #51413d;border-radius:18px;padding:19px}
+.kk-review .kk-prompts button:hover{border-color:#ed986f;background:#322925}
+.kk-prompts button h3{color:#ffefe9;font-size:15px}
+.kk-prompts button p{font-size:12px;color:#c4bcb6!important}
+.kk-review textarea::placeholder{color:#ae9c99}
+.kk-review [class*="bg-[#0A0205]"]{background:#191819}
+@media(max-width:660px){.kk-review .kk-prompts button{padding:12px}.kk-review h2+p{margin-bottom:16px}}
