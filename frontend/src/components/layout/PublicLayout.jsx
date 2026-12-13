@@ -1,8 +1,73 @@
 import { useEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import {groups} from './siteLinks'
+import { groups } from './siteLinks'
+import { ArrowUpRight, BookOpen, Code2, ShieldCheck, Boxes, Newspaper, Headphones, MonitorDown } from 'lucide-react'
+
 import Lenis from 'lenis'
 import { applyAppearanceTheme } from '@lib/theme.js'
+
+const paths = [
+  { match: /^\/(legal\/|trust|privacy-policy|terms-of-service|gdpr|cookie-policy|responsible-disclosure-policy|acceptable-use)/,
+    title: 'Privacy and trust', icon: ShieldCheck, links: [
+      ['Trust center','/trust','Review security practices.'],
+      ['Privacy policy','/privacy-policy','See how your information is handled.'],
+      ['Responsible disclosure','/responsible-disclosure-policy','Report a security concern.'],
+      ['Acceptable use','/acceptable-use','Understand the rules for using Codeva.']
+    ] },
+  { match: /^\/(blog|research|about|company|careers|affiliate|contact)/,
+    title: 'Inside Codeva', icon: Newspaper, links: [
+      ['Research','/research','Explore the ideas behind our tools.'],
+      ['Blog','/blog','Read product stories and guides.'],
+      ['Changelog','/docs/changelog','Track changes across releases.'],
+      ['Contact','/contact','Reach the team with a question.']
+    ] },
+  { match: /^\/(codic|chrome-extension|downloads|product|docs\/vscode-extension)/,
+    title: 'Set up your tools', icon: MonitorDown, links: [
+      ['Downloads','/downloads','Choose an app for your device.'],
+      ['Codic desktop','/codic','Work with a project on your computer.'],
+      ['Editor guide','/docs/vscode-extension','Set up the VS Code extension.'],
+      ['Help center','/help','Troubleshoot installation and sign-in.']
+    ] },
+  { match: /^\/(docs\/|api-reference|providers)/,
+    title: 'Developer resources', icon: Code2, links: [
+      ['Documentation','/docs','Browse setup guides and examples.'],
+      ['API reference','/api-reference','Check request and response formats.'],
+      ['Playground','/playground','Try a request in your workspace.'],
+      ['System status','/status','Check service availability.']
+    ] },
+  { match: /^\/(pricing|usage-limit-best-practices|status|help)/,
+    title: 'Plans and support', icon: Headphones, links: [
+      ['Usage','/usage','Check activity on your account.'],
+      ['Pricing','/pricing','Compare plans and included features.'],
+      ['System status','/status','Check service availability.'],
+      ['Help center','/help','Find answers about your account.']
+    ] },
+  { match: /^\/(features\/|models|madhav|ravan|council-mode)/,
+    title: 'Explore Codeva', icon: Boxes, links: [
+      ['Models','/models','Compare models for your next prompt.'],
+      ['Council Mode','/council-mode','See how several models work together.'],
+      ['All features','/features','Browse tools for different tasks.'],
+      ['Documentation','/docs','Follow a guide to get started.']
+    ] }
+]
+
+function RelatedPages({ pathname }) {
+  const path = pathname.replace(/\/+$/, '')
+  const group = { '/features': 'Product', '/developers': 'Developers', '/docs': 'Resources' }[path]
+  const section = paths.find(item => item.match.test(path))
+  if (!group && !section) return null
+  const Icon = section?.icon ?? BookOpen
+  const canonical = { '/legal/privacy': '/privacy-policy', '/legal/aup': '/acceptable-use' }[path] ?? path
+  const links = (groups[group] ?? section.links).filter(([, url]) => url !== canonical)
+  return <section className="cv-related cv-wrap" aria-labelledby="cv-related-title">
+    <h2 id="cv-related-title"><Icon aria-hidden size={26}/>{{Product:'Explore products',Developers:'Developer tools',Resources:'More resources'}[group] ?? section.title}</h2>
+    <div className={group ? 'cv-hub-links' : 'cv-next-links'}>
+      {links.map(([label,url,description]) => <Link key={url} to={url}>
+        <span>{label}{description && <small>{description}</small>}</span><ArrowUpRight aria-hidden size={18}/>
+      </Link>)}
+    </div>
+  </section>
+}
 
 /**
  * PublicLayout — wrapper for all public-facing pages.
@@ -54,15 +119,10 @@ export default function PublicLayout({ children }) {
     }
   }, [])
 
-  const group = {'/features':'Product','/developers':'Developers','/docs':'Resources'}[pathname]
   return (
     <div data-kind={pathname === '/' ? 'home' : 'page'} className="cv-public min-h-screen bg-background-primary text-foreground-primary">
       {children}
-      {group && <section className="cv-related cv-wrap" aria-label={group+' links'}>
-        <h2>{{Product:'Explore products',Developers:'Developer tools',Resources:'More resources'}[group]}</h2>
-        <div>{groups[group].filter(([,url])=>url!==pathname).map(([label,url])=>
-          <Link key={url} to={url}>{label}<span aria-hidden>↗</span></Link>)}</div>
-      </section>}
+      <RelatedPages pathname={pathname}/>
     </div>
   )
 }

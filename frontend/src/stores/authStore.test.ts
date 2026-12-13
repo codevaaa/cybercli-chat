@@ -144,3 +144,17 @@ test('desktop session delivery is bound once and verifies the delivered account'
     await deliver!({ token: 'invalid', refresh: 'invalid' }); expect(useAuthStore.getState().accountReady).toBe(false)
   } finally { delete (window as any).electronAPI }
 })
+
+test.each([200,401,403])('HTML response %i keeps an unverified session locked and retryable', async status => {
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('<html>Checking browser</html>', {
+    status, headers:{'Content-Type':'text/html; charset=utf-8'}
+  }))
+  const {useAuthStore}=await import('./authStore.js')
+  await useAuthStore.getState().initialize()
+  expect(useAuthStore.getState().accountReady).toBe(false)
+  expect(useAuthStore.getState().error).toMatch(/web page/)
+  expect(localStorage.getItem('codeva-account-ready')).toBe('false')
+  expect(sdk.auth.signOut).not.toHaveBeenCalled()
+  await useAuthStore.getState().initialize()
+  expect(useAuthStore.getState().accountReady).toBe(true)
+})

@@ -10,6 +10,7 @@ import './providers.css'
 
 const presets = [
   ['OpenAI','openai','https://api.openai.com/v1','#1db396'],
+  ['CanTrustAI','cantrustai','https://api.cantrustai.xyz/v1','#d97757'],
   ['Claude','claude','https://api.anthropic.com/v1','#da7954'],
   ['Gemini','gemini','https://generativelanguage.googleapis.com/v1beta/openai','#689fff'],
   ['Grok','grok','https://api.x.ai/v1','#ababab'],
@@ -114,7 +115,7 @@ function Setup({initial,existing,onClose,onSaved}:{initial?:Endpoint;existing:st
           <label><span>API key<small>Encrypted on this device. Leave blank for a service without a key.</small></span>
             <input className="cx-input" {...fieldProps('apiKey')} aria-label="API key" type="password" autoComplete="new-password" disabled={clearKey} maxLength={4096} value={input.apiKey??''} placeholder={initial?.hasKey?'Keep stored key':'Paste API key'} onChange={e=>update({apiKey:e.target.value})}/>{feedback('apiKey')}</label>
           {initial?.hasKey && <label><span>Remove stored key</span><input type="checkbox" checked={clearKey} onChange={e=>{setClearKey(e.target.checked);setError(undefined)}}/></label>}
-          <label><span>Models<small>Comma-separated IDs. Leave empty to discover models. Context defaults to 128,000 tokens per model.</small></span>
+          <label><span>Models<small>{input.baseURL.startsWith('https://api.cantrustai.xyz/v1')?'Leave blank for the public catalog. The API key is checked on your first chat. Use full IDs like z-ai/glm-5.3-flash.':'Comma-separated IDs. Leave empty to discover models. Context defaults to 128,000 tokens per model.'}</small></span>
             <textarea {...fieldProps('models')} aria-label="Models" className="cx-input" rows={2} value={input.models} placeholder="model-a, model-b=1000000" onChange={e=>update({models:e.target.value})}/>{feedback('models')}</label>
           <label><span>Sync usage to Codeva<small>Share instance ID, model ID, a random request ID and token counts for 90 days. Requires streaming usage support. Offline or missing reports are skipped.</small></span>
             <input type="checkbox" aria-label="Sync usage to Codeva" checked={input.syncUsage} onChange={e=>update({syncUsage:e.target.checked})}/></label>

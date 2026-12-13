@@ -175,6 +175,31 @@
 }
 
 .cv-tools .cv-agent-glyph { display:none; }
+.cv-prompt-rail {
+  position:absolute; z-index:2; left:4px; top:50%; transform:translateY(-50%);
+  display:flex; flex-direction:column; max-height:85%; width:32px; pointer-events:none;
+}
+.cv-prompt-rail nav {
+  position:relative; overflow-y:auto; scrollbar-width:none;
+  overscroll-behavior:contain; pointer-events:auto;
+}
+.cv-prompt-rail button {
+  display:flex; align-items:center; width:100%; height:24px; padding-left:4px;
+  border-radius:6px; color:var(--chat-dim);
+}
+.cv-prompt-rail button::before {
+  content:""; width:12px; height:2px; background:currentColor; border-radius:2px; opacity:.65;
+}
+.cv-prompt-rail button:is(:hover,:focus-visible,[aria-current])::before {
+  width:23px; opacity:1; color:var(--chat-ink);
+}
+.cv-prompt-rail span {
+  position:absolute; left:100%; transform:translateY(-50%); width:max-content; max-width:min(64vw,320px);
+  padding:7px 11px; border-radius:9px; border:1px solid var(--chat-line);
+  background:var(--chat-surface); color:var(--chat-ink); font-size:13px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 3px 12px #0002;
+}
+.cv-chat .cv-prompt-rail + .chat-messages-scroll { padding-left:40px!important; }
 @media(max-width:440px) {
   .cv-tools .cv-agent-glyph { display:block; }
   .cv-tools .cv-agent-glyph ~ * { display:none; }

@@ -1,3 +1,4 @@
+import { PromptRail } from './PromptRail'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SlashAction } from '../../../shared/slashCommands'
 import { COMMAND_EVENT } from '../commandEvents'
@@ -34,11 +35,6 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
   const settings = useDesktopSettings()
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
-  const [tick,setTick]=useState<{preview:string;left:number;top:number}|null>(null)
-  const showTick=(el:HTMLButtonElement,preview:string)=>{
-    const bounds=el.getBoundingClientRect()
-    setTick({preview,left:bounds.right+9,top:bounds.top+bounds.height/2})
-  }
   const [findOpen, setFindOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -69,7 +65,12 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
 
   // Keep the newest output in view while a turn streams.
   const itemCount = turns.reduce((n, t) => n + t.items.length, 0)
-  useEffect(() => { const el = scrollRef.current; if (el && activeTurn) el.scrollTop = el.scrollHeight }, [itemCount, activeTurn, state.items])
+  const following = useRef(true)
+  useEffect(() => { following.current = true }, [threadId, activeTurn])
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el && activeTurn && following.current) el.scrollTop = el.scrollHeight
+  }, [itemCount, activeTurn, state.items])
 
   const allItems = useMemo(() => turns.flatMap((t) => t.items), [turns])
   const matches = useMemo(() => {
@@ -217,62 +218,46 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
           <button type="button" className="cx-link" onClick={() => { setFindOpen(false); setQuery('') }}>Close</button>
         </div>
       )}
-      {turns.length > 1 && <nav className="cx-turn-ticks" onMouseLeave={()=>setTick(null)} onScroll={()=>setTick(null)} aria-label="Conversation timeline">
-        {turns.map(({ turn,items },i) => {
-          const first = items.find(it=>it.type==='userMessage')
-          const preview = (first && itemSearchText(first).slice(0,150)) || 'Turn '+(i+1)
-          return <button key={turn.id}
-            onMouseEnter={e=>showTick(e.currentTarget,preview)}
-            onFocus={e=>showTick(e.currentTarget,preview)} onBlur={()=>setTick(null)}
-            onKeyDown={e=>{
-              if(e.key==='Escape') setTick(null)
-              if(e.key==='ArrowDown'||e.key==='ArrowUp'){
-                e.preventDefault()
-                const next=e.key==='ArrowDown'?e.currentTarget.nextElementSibling:e.currentTarget.previousElementSibling
-                if(next instanceof HTMLElement) next.focus()
-              }
-            }} aria-label={'Jump to '+preview} onClick={()=>{
-            setTick(null)
-            scrollRef.current?.querySelectorAll('.cx-turn')[i]?.scrollIntoView({block:'start'})
-          }}><span/></button>
-        })}
-      </nav>}
-      {tick && turns.length>1 && <div role="tooltip" className="cx-turn-preview" style={{left:tick.left,top:tick.top}}>{tick.preview}</div>}
-      <div className="cx-transcript" ref={scrollRef} aria-live="polite">
-        {loadError && <p className="cx-notice" role="alert">{loadError}</p>}
-        {turns.map(({ turn, items, status, error }) => (
-          <section key={turn.id} className="cx-turn" data-status={status}>
-            {items.map((it) => (
-              <div key={it.id} className={matches ? (matches.has(it.id) ? 'cx-match' : 'cx-dim') : undefined}>
-                <ItemView item={it} plain={plain} diffView={diffView} onStopHelper={(agentId) => void runAction(callAppServer('codic/subagent/cancel', { threadId, agentId }), 'Stopping helper…')} />
-              </div>
-            ))}
-            {state.plans[turn.id]?.length ? <PlanChecklist steps={state.plans[turn.id]} /> : null}
-            {!activeTurn && checkpoints.filter((c) => c.turnId === turn.id).map((c) => (
-              <div key={c.seq} className="cx-banner">
-                Checkpoint: {c.label}{' '}
-                <button type="button" className="cx-link" onClick={() => {
-                  if (!window.confirm('Restore your files to this checkpoint? Changes made after it are undone.')) return
-                  callAppServer<{ restored: number; deleted: number }>('codic/checkpoint/restore', { threadId, turnId: turn.id, seq: c.seq })
-                    .then((r) => setNotice(`Restored ${r.restored} file${r.restored === 1 ? '' : 's'}${r.deleted ? `, removed ${r.deleted}` : ''}.`))
-                    .catch((e) => setNotice(e instanceof Error ? e.message : String(e)))
-                }}>Restore</button>
-              </div>
-            ))}
-            {!activeTurn && status === 'completed' && turn.id === turns[turns.length - 1]?.turn.id && items[items.length - 1]?.type === 'plan' && (
-              <div className="cx-banner">
-                <button type="button" className="cx-button primary" onClick={() => void send(threadId, [{ type: 'text', text: 'Implement the plan above.' }], {}, 'queue').catch((e) => setNotice(e instanceof Error ? e.message : String(e)))}>Implement this plan</button>
-              </div>
-            )}
-            {status === 'interrupted' && <div className="cx-banner">Turn interrupted.</div>}
-            {status === 'failed' && <div className="cx-banner cx-error" role="alert">Turn failed{error ? `: ${error}` : '.'}</div>}
-          </section>
-        ))}
-        {activeTurn && <div className="cx-working" aria-live="polite">Working...</div>}
-        {pending.map((req) => req.method === 'item/tool/requestUserInput'
-          ? <UserInputCard key={String(req.id)} req={req} onAnswer={(answers) => void respondToRequest(req, { answers }).catch((e) => setNotice(String(e.message)))} />
-          : <ApprovalCard key={String(req.id)} req={req} onDecide={(d) => void respondToRequest(req, d).catch((e) => setNotice(String(e.message)))} />)}
-        {state.errors.length > 0 && <p className="cx-error" role="alert">{state.errors[state.errors.length - 1]}</p>}
+      <div className="cx-transcript-area">
+        <PromptRail key={threadId} items={allItems} transcript={scrollRef} />
+        <div className="cx-transcript" ref={scrollRef} aria-live="polite" onScroll={({ currentTarget: el }) => {
+          following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 2
+        }}>
+          {loadError && <p className="cx-notice" role="alert">{loadError}</p>}
+          {turns.map(({ turn, items, status, error }) => (
+            <section key={turn.id} className="cx-turn" data-status={status}>
+              {items.map((it) => (
+                <div key={it.id} data-user-prompt={it.type === 'userMessage' || undefined} className={matches ? (matches.has(it.id) ? 'cx-match' : 'cx-dim') : undefined}>
+                  <ItemView item={it} plain={plain} diffView={diffView} onStopHelper={(agentId) => void runAction(callAppServer('codic/subagent/cancel', { threadId, agentId }), 'Stopping helper…')} />
+                </div>
+              ))}
+              {state.plans[turn.id]?.length ? <PlanChecklist steps={state.plans[turn.id]} /> : null}
+              {!activeTurn && checkpoints.filter((c) => c.turnId === turn.id).map((c) => (
+                <div key={c.seq} className="cx-banner">
+                  Checkpoint: {c.label}{' '}
+                  <button type="button" className="cx-link" onClick={() => {
+                    if (!window.confirm('Restore your files to this checkpoint? Changes made after it are undone.')) return
+                    callAppServer<{ restored: number; deleted: number }>('codic/checkpoint/restore', { threadId, turnId: turn.id, seq: c.seq })
+                      .then((r) => setNotice(`Restored ${r.restored} file${r.restored === 1 ? '' : 's'}${r.deleted ? `, removed ${r.deleted}` : ''}.`))
+                      .catch((e) => setNotice(e instanceof Error ? e.message : String(e)))
+                  }}>Restore</button>
+                </div>
+              ))}
+              {!activeTurn && status === 'completed' && turn.id === turns[turns.length - 1]?.turn.id && items[items.length - 1]?.type === 'plan' && (
+                <div className="cx-banner">
+                  <button type="button" className="cx-button primary" onClick={() => void send(threadId, [{ type: 'text', text: 'Implement the plan above.' }], {}, 'queue').catch((e) => setNotice(e instanceof Error ? e.message : String(e)))}>Implement this plan</button>
+                </div>
+              )}
+              {status === 'interrupted' && <div className="cx-banner">Turn interrupted.</div>}
+              {status === 'failed' && <div className="cx-banner cx-error" role="alert">Turn failed{error ? `: ${error}` : '.'}</div>}
+            </section>
+          ))}
+          {activeTurn && <div className="cx-working" aria-live="polite">Working...</div>}
+          {pending.map((req) => req.method === 'item/tool/requestUserInput'
+            ? <UserInputCard key={String(req.id)} req={req} onAnswer={(answers) => void respondToRequest(req, { answers }).catch((e) => setNotice(String(e.message)))} />
+            : <ApprovalCard key={String(req.id)} req={req} onDecide={(d) => void respondToRequest(req, d).catch((e) => setNotice(String(e.message)))} />)}
+          {state.errors.length > 0 && <p className="cx-error" role="alert">{state.errors[state.errors.length - 1]}</p>}
+        </div>
       </div>
       {notice && <p className="cx-notice" role="status" onClick={() => setNotice('')}>{notice}</p>}
       {followUps.length > 0 && <div className="cx-followups" aria-label="Queued messages" role="region">

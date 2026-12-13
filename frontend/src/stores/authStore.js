@@ -1,11 +1,14 @@
+import { transfer } from '../lib/desktopAuthStorage.js'
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase } from '../lib/supabase.js'
 import { authPagePath, authCallbackUrl, authErrorMessage, checkAuthAvailability } from '../lib/authFlow.js'
 import { authApiBase, clearAccountSync, syncAccountSession } from '../lib/authSession.js'
+const accountStorage = transfer?.storage ?? localStorage
 let initializing = null, authSubscription = null, desktopBound = false, sessionWork = null, authRevision = 0
 
 const dispatchAuthSync = (session) => {
+  if (transfer) return
   if (typeof window !== 'undefined') {
     const payload = {
       type: 'CYBERCLI_AUTH_SYNC',
@@ -27,13 +30,13 @@ const dispatchAuthSync = (session) => {
 }
 
 function cacheSession(session) {
-  if (!session?.access_token || localStorage.getItem('sb-access-token') !== session.access_token) clearAccountSync()
+  if (!session?.access_token || accountStorage.getItem('sb-access-token') !== session.access_token) clearAccountSync()
   if (session?.access_token) {
-    localStorage.setItem('codeva-account-ready', 'false')
-    localStorage.setItem('sb-access-token', session.access_token)
-    localStorage.setItem('user_name', session.user?.user_metadata?.name || session.user?.email || '')
-    localStorage.setItem('user_email', session.user?.email || '')
-  } else for (const key of ['sb-access-token', 'user_name', 'user_email', 'codeva-account-ready']) localStorage.removeItem(key)
+    accountStorage.setItem('codeva-account-ready', 'false')
+    accountStorage.setItem('sb-access-token', session.access_token)
+    accountStorage.setItem('user_name', session.user?.user_metadata?.name || session.user?.email || '')
+    accountStorage.setItem('user_email', session.user?.email || '')
+  } else for (const key of ['sb-access-token', 'user_name', 'user_email', 'codeva-account-ready']) accountStorage.removeItem(key)
 }
 async function establishSession(session, set, get) {
   if (!session?.access_token) {
@@ -53,14 +56,14 @@ async function establishSession(session, set, get) {
     try {
       await syncAccountSession(session, new URLSearchParams(window.location.search).get('from') === 'extension' ? 'extension' : 'web')
       if (revision !== authRevision) return
-      localStorage.setItem('codeva-account-ready', 'true')
+      accountStorage.setItem('codeva-account-ready', 'true')
       set({ loading: false, accountReady: true, error: null }); dispatchAuthSync(session)
     } catch (error) {
       if (revision !== authRevision) return
       set({ loading: false, accountReady: false, error: authErrorMessage(error) })
       sessionWork = null
       if ([401, 403].includes(error.status)) {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         cacheSession(null); set({ session: null, user: null }); dispatchAuthSync(null)
       }
     }
@@ -178,26 +181,26 @@ export const useAuthStore = create(
         set({ loading: true, accountReady: false })
 
         try {
-          await supabase.auth.signOut()
+          await supabase.auth.signOut({ scope: 'local' })
         } catch (error) {
           console.error('[AuthStore] Supabase signOut error:', error)
         } finally {
           // Clear all localStorage keys related to supabase auth to prevent session restore
           const keysToRemove = []
-          for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i)
+          for (let i = 0; i < accountStorage.length; i++) {
+            const key = accountStorage.key(i)
             if (key && (key.startsWith('sb-') || key.includes('supabase') || key.includes('sb-access-token'))) {
               keysToRemove.push(key)
             }
           }
-          keysToRemove.forEach(key => localStorage.removeItem(key))
-          localStorage.removeItem('sb-access-token')
-          localStorage.removeItem('user_name')
-          localStorage.removeItem('user_email')
+          keysToRemove.forEach(key => accountStorage.removeItem(key))
+          accountStorage.removeItem('sb-access-token')
+          accountStorage.removeItem('user_name')
+          accountStorage.removeItem('user_email')
           // Clear Zustand persist storage so auth state isn't restored on reload
-          localStorage.removeItem('auth-storage')
+          accountStorage.removeItem('auth-storage')
           // Wipe sb- and supabase cookies to prevent Supabase SDK from restoring session
-          document.cookie.split(';').forEach(c => {
+          if (!transfer) document.cookie.split(';').forEach(c => {
             const name = c.split('=')[0].trim()
             if (name.startsWith('sb-') || name.includes('supabase')) {
               document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`
@@ -263,7 +266,7 @@ export const useAuthStore = create(
           const { data, error } = await supabase.auth.updateUser({ data: { name } })
           if (error) throw error
           if (data?.user) {
-            localStorage.setItem('user_name', name)
+            accountStorage.setItem('user_name', name)
             set({ user: data.user })
           }
           return { success: true }
@@ -277,6 +280,7 @@ export const useAuthStore = create(
     }),
     {
       name: 'auth-storage',
+      ...(transfer && {storage: createJSONStorage(() => transfer.storage)}),
       partialize: (state) => ({ user: state.user, session: state.session }),
     }
   )

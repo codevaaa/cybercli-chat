@@ -49,16 +49,11 @@ const hasSupabaseConfig = Boolean(supabaseUrl && supabaseAnonKey)
 const supabase: SupabaseClient | null = hasSupabaseConfig
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
+        // Only validate incoming handoffs here. Main owns the encrypted session
+        // and serializes token rotation across windows, even after sleep.
         storageKey: 'codic-auth',
-        storage: {
-          // Desktop uses the main-process verifier. The SDK probes optional
-          // web PKCE/user storage keys during cleanup, which are never persisted here.
-          getItem: (key) => key === 'codic-auth' ? window.codic.auth.getItem(key) : Promise.resolve(null),
-          setItem: (key, value) => window.codic.auth.setItem(key, value),
-          removeItem: (key) => key === 'codic-auth' ? window.codic.auth.removeItem(key) : Promise.resolve(),
-        },
-        persistSession: true,
-        autoRefreshToken: true,
+        persistSession: false,
+        autoRefreshToken: false,
         detectSessionInUrl: false,
         flowType: 'pkce',
       },
@@ -579,22 +574,14 @@ export default function App() {
     })
     if (authClient) {
       let disposed = false
-      void authClient.auth.getSession().then(({ data }) => {
-        if (!disposed && data.session && !completingHandoff.current) void acceptSession(data.session)
+      void window.codic.auth.getItem('codic-auth').then(raw => {
+        if (!disposed && raw && !completingHandoff.current) void acceptSession(JSON.parse(raw) as Session)
       }).catch(() => undefined).finally(() => { if (!disposed) setAuthReady(true) })
-      const { data } = authClient.auth.onAuthStateChange((_event, session) => {
-        if (session && (_event === 'INITIAL_SESSION' || completingHandoff.current)) return
-        if (session) void acceptSession(session)
-        else {
-          setUserEmail('')
-        }
-      })
       return () => {
         disposed = true
         onEvent()
         onAuthCallback()
         onSignedOut()
-        data.subscription.unsubscribe()
       }
     }
     return () => {
@@ -1028,7 +1015,7 @@ export default function App() {
     try {
       const result = verified ? { banned: false, plan: undefined } : await window.codic.api.syncAccount()
       if (result.banned) {
-        await authClient?.auth.signOut({ scope: 'local' })
+        await window.codic.auth.removeItem('codic-auth')
         setUserEmail('')
         setShowAuth(true)
         registeredDeviceRef.current = false
@@ -1062,6 +1049,7 @@ export default function App() {
       const { data, error: sessionError } = await authClient.auth.setSession(handoff)
       if (sessionError) throw sessionError
       if (!data.session) throw new Error('Codeva did not return a signed-in session. Try again.')
+      await window.codic.auth.setItem('codic-auth', JSON.stringify(data.session))
       void acceptSession(data.session, true)
       window.dispatchEvent(new Event('codic-session-ready'))
       setShowAuth(false)
@@ -1120,7 +1108,7 @@ export default function App() {
     } catch (caught) {
       revokeError = caught instanceof Error ? caught.message : 'The device could not be revoked on the server.'
     }
-    await authClient?.auth.signOut()
+    await window.codic.auth.removeItem('codic-auth')
     registeredDeviceRef.current = false
     setUserEmail('')
     setIsLocalPreview(false)

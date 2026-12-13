@@ -177,3 +177,31 @@ it('returns clear errors on interrupted requests and refuses unrecognized tool c
   const second=await provider.chat({messages:[],model:'b'}).next()
   expect(second.value).toMatchObject({type:'done',reason:'error'})
 })
+
+it('discovers the public CanTrustAI catalog without credentials and uses the qualified ID in chat',async()=>{
+  const store=setup()
+  const request=vi.fn().mockResolvedValueOnce(Response.json({models:[{id:'z-ai/glm-5.3-flash'}]}))
+    .mockResolvedValueOnce(Response.json({choices:[{message:{content:'OK'},finish_reason:'stop'}]}))
+  vi.stubGlobal('fetch',request)
+  const baseURL='https://api.cantrustai.xyz/v1'
+  const saved=await store.change('save',{...input,baseURL:baseURL+'/',models:''})
+  expect(saved?.models[0].id).toBe('z-ai/glm-5.3-flash')
+  expect(request.mock.calls[0][0]).toBe(baseURL+'/agent/models')
+  expect(request.mock.calls[0][1].headers.Authorization).toBeUndefined()
+  const {provider}=store.resolve('endpoint:local:z-ai/glm-5.3-flash')
+  const chunks=[]
+  for await(const chunk of provider.chat({model:'z-ai/glm-5.3-flash',messages:[{role:'user',content:'Test'}]})) chunks.push(chunk)
+  expect(chunks.at(-1)).toMatchObject({reason:'end_turn'})
+  expect(request.mock.calls[1][0]).toBe(baseURL+'/chat/completions')
+  expect(request.mock.calls[1][1].headers.Authorization).toBe('Bearer '+input.apiKey)
+  expect(JSON.parse(request.mock.calls[1][1].body).model).toBe('z-ai/glm-5.3-flash')
+})
+it('lets users skip unavailable discovery on manual endpoints',async()=>{
+  const store=setup()
+  const request=vi.fn().mockResolvedValueOnce(new Response(null,{status:404}))
+  vi.stubGlobal('fetch',request)
+  await expect(store.change('save',{...input,models:''})).rejects.toThrow(/manually/)
+  await store.change('save',input)
+  await store.change('refresh',input)
+  expect(request).toHaveBeenCalledTimes(1)
+})

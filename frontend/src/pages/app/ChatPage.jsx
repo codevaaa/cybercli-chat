@@ -274,13 +274,91 @@ function CodeBlock({ language, value, codeExecutionEnabled }) {
 
 // ─── Message Bubble ──────────────────────────────────────────────────────────
 
+function PromptRail({ messages, viewportRef, followEnd }) {
+  const prompts = messages.filter(message => message.role === 'user')
+  const [active, setActive] = useState(0)
+  const [preview, setPreview] = useState(null)
+  const rail = useRef(null)
+  const jump = useRef(null)
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    const targets = viewport.querySelectorAll('[data-chat-prompt]')
+    if (!targets.length) return
+    function update() {
+      // Several short turns can share the same clamped scroll position.
+      if (jump.current?.top === viewport.scrollTop && targets[jump.current.index]) return
+      jump.current = null
+      const atEnd = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2
+      if (atEnd) followEnd.current = true
+      let index = targets.length - 1
+      if (!atEnd) {
+        const threshold = viewport.getBoundingClientRect().top + 26
+        while (index > 0 && targets[index].getBoundingClientRect().top > threshold) index--
+      }
+      setActive(index)
+    }
+    update()
+    viewport.addEventListener('scroll', update)
+    const observer = new ResizeObserver(update)
+    observer.observe(viewport)
+    observer.observe(targets[0].parentElement)
+    return () => {
+      viewport.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [messages.length, prompts.length, viewportRef, followEnd])
+
+  useEffect(() => {
+    const nav = rail.current
+    const button = nav?.children[active]
+    if (!button || nav.matches(':hover, :focus-within')) return
+    nav.scrollTop = button.offsetTop - (nav.clientHeight - button.offsetHeight) / 2
+  }, [active, prompts.length])
+
+  function goTo(index) {
+    const viewport = viewportRef.current
+    const target = viewport.querySelectorAll('[data-chat-prompt]')[index]
+    const top = viewport.scrollTop + target.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 24
+    viewport.scrollTo({ top, behavior: 'instant' })
+    jump.current = { index, top: viewport.scrollTop }
+    followEnd.current = index === prompts.length - 1 && viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2
+    setActive(index)
+  }
+
+  function showPreview(event, index) {
+    const top = event.currentTarget.getBoundingClientRect().top - rail.current.getBoundingClientRect().top
+    setPreview({ index, top: top + 12 })
+  }
+
+  if (!prompts.length) return null
+  return (
+    <div className="cv-prompt-rail">
+      <nav ref={rail} aria-label="Conversation prompts" onScroll={() => setPreview(null)}
+        onKeyDown={event => { if (event.key === 'Escape') setPreview(null) }}>
+        {prompts.map((prompt, index) => (
+          <button key={prompt._id || index} type="button"
+            aria-label={`Jump to prompt ${index + 1}: ${prompt.content?.slice(0, 160) || 'Attachment'}`}
+            aria-current={index === active ? 'location' : undefined}
+            onMouseEnter={event => showPreview(event, index)} onMouseLeave={() => setPreview(null)}
+            onFocus={event => showPreview(event, index)} onBlur={() => setPreview(null)}
+            onClick={() => goTo(index)} />
+        ))}
+      </nav>
+      {preview && <span aria-hidden="true" style={{ top: preview.top }}>
+        {prompts[preview.index]?.content?.slice(0, 160) || 'Attachment'}
+      </span>}
+    </div>
+  )
+}
+
 function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onFork, onStop, ttsLoading, isPlaying, copied, codeExecutionEnabled, onSuggestionClick }) {
   const isUser = msg.role === 'user'
   const isAssistant = msg.role === 'assistant'
   const [councilExpanded, setCouncilExpanded] = useState(false)
 
   return (
-    <div className={`cv-message flex w-full ${isUser ? 'justify-end' : 'justify-start'} mb-8 group`}>
+    <div data-chat-prompt={isUser || undefined} className={`cv-message flex w-full ${isUser ? 'justify-end' : 'justify-start'} mb-8 group`}>
       <div className={`flex min-w-0 ${isUser ? "max-w-[86%]" : "w-full"} ${isUser ? 'flex-row-reverse gap-3' : 'gap-4'} relative`}>
         
         {/* Assistant Avatar */}
@@ -3740,6 +3818,8 @@ export default function ChatPage() {
   }, [inlineSpeechListening, input])
 
   const messagesEndRef = useRef(null)
+  const viewportRef = useRef(null)
+  const followEnd = useRef(true)
   const creatingThreadRef = useRef(null)
 
   const {
@@ -3869,7 +3949,11 @@ export default function ChatPage() {
   }, [])
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    followEnd.current = true
+  }, [activeThreadId, messages.length])
+
+  useEffect(() => {
+    if (followEnd.current) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, streamingIndex])
 
   const handleNewChat = useCallback(() => {
@@ -5613,7 +5697,9 @@ export default function ChatPage() {
                   </div>
                 ) : (
                   <div className="flex-1 flex flex-col min-h-0">
-                    <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6 chat-messages-scroll">
+                    <div className="relative flex-1 min-h-0">
+                    <PromptRail key={activeThreadId} messages={messages} viewportRef={viewportRef} followEnd={followEnd} />
+                    <div ref={viewportRef} className="h-full overflow-y-auto px-4 py-6 space-y-6 chat-messages-scroll">
                       {loading && messages.length === 0 ? (
                         <div className="flex items-center justify-center py-12">
                           <motion.div
@@ -5643,6 +5729,7 @@ export default function ChatPage() {
                         </div>
                       )}
                       <div ref={messagesEndRef} />
+                    </div>
                     </div>
                     {/* Input pinned at bottom */}
                     <div className="cv-bottom px-3 py-3 sm:px-4 sm:py-4 flex-shrink-0 chat-input-safe">

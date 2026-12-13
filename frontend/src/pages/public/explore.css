@@ -1,0 +1,117 @@
+.cx-explore {
+  background: radial-gradient(ellipse 42% 430px at 76% 350px,#63352385,transparent),#141413;
+  color:#faf7ef;
+  font-family:Inter,system-ui,sans-serif;
+}
+.cx-hero {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  align-items:center;
+  gap:5vw;
+  padding-block:clamp(140px,12vw,190px) clamp(68px,8vw,120px);
+}
+.cx-hero > div {min-width:0}
+.cx-label {
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  font:12px/1.4 ui-monospace,monospace;
+  text-transform:uppercase;
+  letter-spacing:.12em;
+}
+.cx-hero .cx-label,.cx-hero em,.cx-links a:hover {color:#ffa37f}
+.cx-hero h1,.cx-explore h2 {
+  font:400 clamp(48px,6.2vw,91px)/1.04 Georgia,serif;
+  letter-spacing:-.045em;
+  margin:26px 0;
+}
+.cx-explore p {font-size:clamp(16px,1.3vw,19px);line-height:1.6}
+.cx-hero p {color:#c9c3bb;max-width:45ch}
+.cx-links,.cx-links a,.cx-tools,.cx-tools > span,.cx-tools button,.cx-explore [role=group] {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  flex-wrap:wrap;
+}
+.cx-links {gap:22px;margin-top:30px;font-size:15px}
+.cx-links a:first-child {padding:14px 20px;background:#faf7ef;color:#191817;border-radius:30px;font-weight:550}
+.cx-links a:first-child:hover {background:#ffb798}
+.cx-explore :is(button,a):focus-visible {outline:3px solid currentColor;outline-offset:4px}
+.cx-explore [role=group] button {
+  padding:10px 18px;
+  border-radius:30px;
+  font-size:14px;
+  border:1px solid #211b173d;
+}
+.cx-explore [role=group] button:hover {border-color:currentColor}
+.cx-explore [role=group] button[aria-pressed=true] {background:#211c18;color:#faf7ef}
+.cx-hero [role=group] button {border-color:#ffffff47}
+.cx-hero [role=group] button[aria-pressed=true] {background:#ffaa84;color:#211710}
+.cx-branch,.cx-console {
+  background:linear-gradient(135deg,#312923,#1a1918);
+  border:1px solid #ffffff33;
+  border-radius:22px;
+  padding:clamp(22px,3.8vw,56px);
+  box-shadow:0 20px 60px #0005;
+}
+.cx-branch {
+  position:relative;
+  isolation:isolate;
+  background:#201b18;
+  margin:18px 0;
+}
+.cx-branch::before,.cx-branch::after {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  border:1px solid #ffb09680;
+  border-radius:inherit;
+  inset:0;
+  transform:rotate(-5deg);
+  mask-image:linear-gradient(135deg,#000,transparent 38%,transparent 62%,#000);
+}
+.cx-branch::after {transform:rotate(5deg);mask-image:linear-gradient(45deg,#000,transparent 38%,transparent 62%,#000)}
+.cx-branch h2 {font-size:clamp(28px,3vw,46px);line-height:1.13;margin:22px 0 28px}
+.cx-branch p {margin-top:24px;padding-left:18px;border-left:2px solid #ed926b;min-height:4.8em}
+.cx-console {padding:16px clamp(14px,2vw,28px)}
+.cx-tools {justify-content:space-between;font-size:13px;color:#ddd6ce}
+.cx-tools > button {padding-block:10px}
+.cx-tools > button:hover {color:#ffb798}
+.cx-tools [role=group] button {padding:8px 12px;font-size:13px}
+.cx-console pre {
+  background:transparent;
+  border-block:1px solid #ffffff26;
+  padding:20px 0;
+  margin:14px 0 8px;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  font:clamp(12px,1vw,15px)/1.65 ui-monospace,monospace;
+  color:#ffb58f;
+}
+.cx-hero .cx-note {margin-top:22px;font-size:14px;max-width:none;overflow-wrap:anywhere}
+.cx-directory {background:#f3efe6;color:#211d18;padding-block:clamp(54px,6vw,96px)}
+.cx-directory h2 {font-size:clamp(40px,4.6vw,72px);margin:0 0 32px}
+.cx-directory [role=group] {margin-bottom:32px}
+.cx-entry {
+  display:grid;
+  align-items:center;
+  grid-template-columns:4% 31% 1fr auto;
+  gap:3%;
+  padding:30px 0;
+  border-top:1px solid #221d1938;
+}
+.cx-entry:last-child {border-bottom:1px solid #221d1938}
+.cx-entry h3 {font-size:clamp(21px,2.1vw,32px);line-height:1.2;font-weight:500}
+.cx-entry p {font-size:16px;color:#5a514b;max-width:53ch}
+.cx-entry:hover,.cx-entry > :first-child {color:#a44526}
+@media(max-width:840px) {
+  .cx-hero {grid-template-columns:100%;gap:42px;padding-block:124px 56px}
+  .cx-hero h1 {font-size:clamp(41px,12vw,76px);margin:20px 0}
+  .cx-branch {margin-inline:8px}
+  .cx-branch::before {transform:rotate(-3deg)}
+  .cx-branch::after {transform:rotate(3deg)}
+  .cx-entry {grid-template-columns:26px 1fr auto;gap:10px;padding:22px 0}
+  .cx-entry p {grid-area:2/2/3/4;font-size:15px}
+  .cx-links {gap:15px;font-size:14px}
+  .cx-explore [role=group] button {padding:10px 13px;font-size:13px}
+}

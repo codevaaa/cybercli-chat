@@ -71,10 +71,13 @@
 .cx-project-card section span { float: right; }
 .cx-project-card section button { justify-content: center; border: 1px solid var(--cx-border); background: var(--cx-surface-2); }
 .cx-project-card progress { width: 100%; accent-color: var(--cx-accent); }
-.cx-turn-ticks { position: absolute; left: 6px; top: 20%; max-height: 46%; overflow-y: auto; scrollbar-width: none; z-index: 2; }
-.cx-turn-ticks button { display: block; background: transparent; padding: 4px; border: 0; width: 24px; }
+.cx-transcript-area { position: relative; display: flex; flex: 1; min-height: 0; }
+.cx-transcript-area [data-user-prompt] { scroll-margin-top: 16px; }
+.cx-turn-ticks { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); max-height: 90%; overflow-y: auto; scrollbar-width: none; z-index: 2; }
+.cx-turn-ticks button { display: block; background: transparent; padding: 8px 4px; border: 0; width: 24px; cursor: pointer; }
+.cx-turn-ticks button:focus-visible { outline: 1px solid var(--cx-fg); outline-offset: -1px; border-radius: 4px; }
 .cx-turn-ticks span { background: var(--cx-muted); opacity: .45; width: 9px; height: 2px; border-radius: 2px; display: block; }
-.cx-turn-ticks button:is(:focus-visible,:hover) span, .cx-turn-ticks button:last-child span { opacity: 1; width: 16px; background: var(--cx-fg); }
+.cx-turn-ticks button:is(:focus-visible,:hover) span, .cx-turn-ticks button[aria-current] span { opacity: 1; width: 16px; background: var(--cx-fg); }
 .cx-thread:has(.cx-turn-ticks) .cx-transcript { padding-left: 35px; }
 
 
@@ -330,4 +333,4 @@
 .cx-image-chips > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .cx-turn-preview { position:fixed; z-index:5; pointer-events:none; transform:translateY(-50%); max-width:min(320px,40vw); overflow:hidden; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow-wrap:anywhere; padding:10px 13px; background:var(--cx-surface); color:var(--cx-fg); border:1px solid var(--cx-border); border-radius:13px; box-shadow:0 6px 18px #0002; font-size:13px; }
-.cx-turn-ticks:has(button:hover) button:has(+button:hover) span,.cx-turn-ticks button:hover+button span { width:13px; opacity:.75 }
+.cx-turn-ticks:has(button:hover) button:not([aria-current]):has(+button:hover) span,.cx-turn-ticks button:hover+button:not([aria-current]) span { width:13px; opacity:.75 }

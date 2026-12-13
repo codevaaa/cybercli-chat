@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Tooltip } from '@components/ui/Tooltip'
-import { Search, BookOpen, Terminal, Code2, Mic, Layers, Mail, MessageSquare, ChevronDown, ExternalLink } from 'lucide-react'
+import { Search, BookOpen, Terminal, Code2, Mic, Layers, Mail, MessageSquare, ChevronDown, Monitor } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import SEOHead from '@components/seo/SEOHead'
 
@@ -17,8 +17,18 @@ const CATEGORIES = [
     items: [
       { q: 'How do I create an account?', a: 'Go to /auth/signup and sign up with email or Google. No credit card required.' },
       { q: 'How do I get an API key?', a: 'Sign in → go to /api-keys → create a key. Use it in the CLI (cm login --key …) or VS Code extension.' },
-      { q: 'What models are available for free?', a: 'Over 30 models across Groq, Gemini, Cerebras, HuggingFace, and more. Free tier gets 50 messages/hour with fast + balanced models.' },
+      { q: 'What models are available for free?', a: 'Check the model catalog for available options and the pricing page for current plan limits.' },
     ],
+  },
+  {
+    title: 'Codic desktop',
+    icon: Monitor,
+    items: [
+      { q: 'How do I sign in to Codic?', a: 'Choose Continue with Codeva in Codic. Sign in on the website, then allow your browser to open Codic. Use Create account in the app if this is your first visit.' },
+      { q: 'What if my browser does not open Codic?', a: 'Return to the sign-in window and choose Paste sign-in link. Use the link from the most recent attempt. Keep this link private.' },
+      { q: 'Why do I see HTTP 404 when adding a custom provider?', a: 'Check that the base URL points to the API root. Leave off the chat/completions suffix. If the service does not publish a model list, enter the exact model IDs from your provider, including any provider prefix.' },
+      { q: 'How do I switch to a custom model?', a: 'In Settings, open Providers and enable your saved endpoint. Choose a model from that endpoint in the composer before sending your next message.' }
+    ]
   },
   {
     title: 'CyberCoder CLI',
@@ -51,8 +61,8 @@ const CATEGORIES = [
     title: 'Billing & Plans',
     icon: Layers,
     items: [
-      { q: 'Is the free plan really free?', a: 'Yes. 50 messages/hour, 30+ models, voice, image gen, web search, CLI — all free, no credit card.' },
-      { q: 'How do I upgrade?', a: 'Go to /upgrade. Pro ($15/mo) unlocks reasoning models, Council Mode, 500 msg/hr. Max ($90/mo) adds premium models and 2000 msg/hr.' },
+      { q: 'Is the free plan really free?', a: 'Check the free plan on the pricing page for current features and usage limits.' },
+      { q: 'How do I upgrade?', a: 'Open Pricing, compare the plans and choose the upgrade option for your account.' },
       { q: 'Can I cancel anytime?', a: 'Yes. Settings → Billing → Manage. You keep access until the end of the billing cycle.' },
     ],
   },
@@ -63,7 +73,7 @@ function FaqItem({ q, a }) {
   return (
     <div className="border-b border-white/[0.05]">
       <Tooltip content={open ? "Collapse answer" : "Expand answer"}>
-        <button onClick={() => setOpen(!open)} className="w-full py-4 flex items-center justify-between text-left group">
+        <button aria-expanded={open} onClick={() => setOpen(!open)} className="w-full py-4 flex items-center justify-between text-left group">
           <span className="text-sm text-[#f5f4ef] group-hover:text-[#C96442] transition-colors">{q}</span>
           <ChevronDown className={`w-4 h-4 text-gray-500 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
@@ -81,23 +91,23 @@ function FaqItem({ q, a }) {
 
 export default function HelpPage() {
   const [search, setSearch] = useState('')
-  const q = search.toLowerCase()
+  const q = search.trim().toLowerCase()
   const filtered = q
-    ? CATEGORIES.map((c) => ({ ...c, items: c.items.filter((i) => i.q.toLowerCase().includes(q) || i.a.toLowerCase().includes(q)) })).filter((c) => c.items.length)
+    ? CATEGORIES.map((c) => ({ ...c, items: c.items.filter((i) => c.title.toLowerCase().includes(q) || i.q.toLowerCase().includes(q) || i.a.toLowerCase().includes(q)) })).filter((c) => c.items.length)
     : CATEGORIES
 
   return (
     <div className="min-h-screen bg-[#1a1a18] pt-32 pb-20 px-6">
       <SEOHead title="Help Center — Codeva & CyberCoder" path="/help" />
-      <div className="max-w-3xl mx-auto">
-        <h1 className="text-3xl font-serif font-normal text-[#f5f4ef] text-center mb-3" style={{ fontFamily: "'Instrument Serif', serif" }}>Help Center</h1>
-        <p className="text-center text-sm text-gray-400 mb-8">Find answers about Codeva, CyberCoder CLI, the VS Code extension, and billing.</p>
+      <div className="max-w-6xl mx-auto">
+        <h1 className="text-5xl sm:text-7xl font-serif font-normal text-[#f5f4ef] text-center mb-3" style={{ fontFamily: "'Instrument Serif', serif" }}>Help Center</h1>
+        <p className="text-center text-sm text-gray-400 mb-8">Search sign-in help, Codic setup, developer tools and billing.</p>
 
         {/* Search */}
         <div className="relative mb-10 max-w-md mx-auto">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
           <input
-            type="text"
+            type="search" aria-label="Search help articles"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search help articles…"
@@ -106,11 +116,11 @@ export default function HelpPage() {
         </div>
 
         {/* Categories */}
-        <div className="space-y-10">
+        <div className="grid lg:grid-cols-2 gap-x-8 gap-y-12 items-start">
           {filtered.map((cat) => {
             const Icon = cat.icon
             return (
-              <div key={cat.title}>
+              <div key={cat.title} className="min-w-0 [overflow-wrap:anywhere]">
                 <div className="flex items-center gap-2.5 mb-4">
                   <Icon className="w-5 h-5 text-[#C96442]" />
                   <h2 className="text-lg font-semibold text-[#f5f4ef]">{cat.title}</h2>
@@ -122,7 +132,7 @@ export default function HelpPage() {
             )
           })}
           {filtered.length === 0 && (
-            <p className="text-center text-gray-500 py-8">No results for "{search}". Try a different search or <Link to="/contact" className="text-[#C96442] hover:underline">contact support</Link>.</p>
+            <p role="status" className="col-span-full text-center text-gray-400 py-8 [overflow-wrap:anywhere]">No results for "{search}". Try a different search or <Link to="/contact" className="text-[#C96442] hover:underline">contact support</Link>.</p>
           )}
         </div>
 
