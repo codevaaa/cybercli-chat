@@ -115,3 +115,16 @@
   .codic-actions a { padding: 0 9px }
   .codic-limit input { width: 80px }
 }
+
+.codic-first{display:grid;grid-template-columns:1fr 1.3fr;gap:6vw;align-items:center;margin:80px auto}
+.codic-first h2{font:clamp(40px,4vw,68px)/1.1 Georgia,serif;letter-spacing:-.045em;margin:14px 0}
+.codic-first p{color:#bfbab5;font-size:17px;line-height:1.6;margin:18px 0}
+.codic-first a,.codic-first small{display:block;color:#eeac8a;font-size:14px;margin:12px 0}
+.codic-first a:hover{text-decoration:underline}
+.codic-draft{background:linear-gradient(110deg,#252221,#191817);border:1px solid #ffffff20;border-radius:22px;padding:clamp(18px,3vw,40px)}
+.codic-draft div{display:flex;gap:6px;flex-wrap:wrap}
+.codic-draft button{padding:10px 13px;border-radius:12px;background:#ffffff0c;font-size:14px}
+.codic-draft button[aria-pressed=true],.codic-draft>button{color:#21140f;background:#f5ad88}
+.codic-draft p{padding-block:22px;border-block:1px solid #ffffff20;color:#fff4ec}
+.codic-draft small{color:#b9b3ab}.codic-draft input{accent-color:#f5ad88}
+@media(max-width:790px){.codic-first{grid-template-columns:1fr}}

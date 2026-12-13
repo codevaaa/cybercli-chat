@@ -194,6 +194,7 @@ router.post('/:id/fork', requireAuth, async (req, res) => {
       content: m.content,
       model: m.model,
       provider: m.provider,
+      councilResponses: m.councilResponses,
     }))
     
     if (clonedMessages.length > 0) {
@@ -309,7 +310,7 @@ router.get('/:id/messages', requireAuth, async (req, res) => {
     if (!thread) {
       return res.status(404).json({ error: 'Thread not found' })
     }
-    const messages = await Message.find({ thread_id: req.params.id }).sort({ createdAt: 1 })
+    const messages = await Message.find({ thread_id: req.params.id, user_id: req.user.id }).sort({ createdAt: 1 })
     res.json({ messages })
   } catch (error) {
     res.status(500).json({ error: error.message })
@@ -593,6 +594,7 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
     let assistantReply = ''
     let chosenProvider = ''
     let reportedUsage = {}
+    let councilResponses
     let chosenModel = ''
     let isExecuting = false
 
@@ -618,8 +620,14 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
           chosenModel = chunk.model || chosenModel
         }
       } else if (chunk.type === 'council_responses') {
-        // Forward council individual responses for visualization
-        res.write(`data: ${JSON.stringify({ type: 'council_responses', content: chunk.content })}\n\n`)
+        // Keep model replies available when the client reloads the persisted transcript.
+        if (model !== 'council') continue
+        try {
+          const replies = JSON.parse(chunk.content)
+          if (!Array.isArray(replies)) continue
+          councilResponses = replies.filter(reply => typeof reply?.content === 'string' && typeof reply.label === 'string')
+        } catch { continue }
+        res.write(`data: ${JSON.stringify({ type: 'council_responses', content: JSON.stringify(councilResponses) })}\n\n`)
       } else if (chunk.type === 'done') {
         
         // Save assistant response to DB
@@ -630,6 +638,7 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
           content: assistantReply,
           model: chosenModel || model || thread.model_id,
           provider: chosenProvider,
+          councilResponses,
           ...reportedUsage,
         })
         await assistantMsg.save()

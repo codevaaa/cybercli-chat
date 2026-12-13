@@ -1,6 +1,6 @@
 import {useEffect,useRef} from 'react'
 
-// Perspective projection of a stack of elliptical fins along a twisted loop.
+// Rotating wave field sampled on a sphere, with inclined satellite tracks.
 export default function Orbit({phase=0,paused=false}){
   const canvas=useRef(null)
   const angle=useRef(0)
@@ -19,47 +19,57 @@ export default function Orbit({phase=0,paused=false}){
       tilt+=(target-tilt)*.08
       const s=el.width,t=angle.current+phase*1.63
       ctx.clearRect(0,0,s,s)
-      const fins=[]
-      const a=.6+sin(t)*.34+tilt,b=-.63+phase*.51+sin(t*.6)*.12
+      const hue=[17,37,192][phase], spin=t*.72, pitch=.33+tilt
       const project=(x,y,z)=>{
-        const h=y*cos(a)-z*sin(a),d=y*sin(a)+z*cos(a),k=s*.295/(1-d*.18)
-        return [s*.5+(x*cos(b)-h*sin(b))*k,s*.5+(h*cos(b)+x*sin(b))*k,d]
+        const h=y*cos(pitch)-z*sin(pitch),d=y*sin(pitch)+z*cos(pitch)
+        const k=s*.355/(1-d*.22)
+        return [s*.5+(x*.894+h*.448)*k,s*.5+(h*.894-x*.448)*k,d]
       }
-      for(let i=0;i<134;i++){
-        const u=2*PI*i/134,twist=u*1.5+t
-        const r=1+.09*sin(3*u+t),z=.30*sin(2*u+t)
-        const pts=[]
-        for(let j=0;j<46;j++){
-          const v=2*PI*j/46
-          const m=.55*cos(v),n=.29*sin(v)
-          const radius=r+m*cos(twist)-n*sin(twist)
-          pts.push(project(radius*cos(u),radius*sin(u),z+m*sin(twist)+n*cos(twist)))
+      ctx.save()
+      ctx.globalCompositeOperation='lighter'
+      const halo=ctx.createRadialGradient(s*.42,s*.42,0,s*.5,s*.5,s*.5)
+      halo.addColorStop(0,'hsla('+hue+' 95% 50% / .19)')
+      halo.addColorStop(.7,'hsla('+hue+' 95% 50% / .06)')
+      halo.addColorStop(1,'transparent')
+      ctx.fillStyle=halo
+      ctx.fillRect(0,0,s,s)
+      for(let j=-38;j<=38;j++){
+        const lat=j*PI/78,r=cos(lat),y=sin(lat)
+        const n=Math.ceil(r*155)
+        for(let i=0;i<n;i++){
+          const lon=(i+j*.25)*2*PI/n+spin
+          const wave=sin(lon*3+lat*5+t)*cos(lat*4-t)*r
+          const radius=r*(1+.13*wave+.03*cos(lon*8+lat*7))
+          const [u,v,z]=project(radius*cos(lon),y+.045*wave,radius*sin(lon))
+          const intensity=Math.min(1,.42+.41*z+.3*wave+.18*cos(lat*12+lon*2))
+          if(intensity<.07)continue
+          ctx.fillStyle='hsl('+(hue+wave*8)+' 96% '+(44+intensity*39)+'%)'
+          ctx.globalAlpha=intensity
+          const size=s*(.001+.004*intensity)
+          ctx.fillRect(u,v,size,size)
         }
-        fins.push({pts,d:project(r*cos(u),r*sin(u),z)[2],u})
       }
-      fins.sort((a,b)=>a.d-b.d)
-      for(const {pts,d,u} of fins){
-        const [x,y]=pts[0],[xx,yy]=pts[23]
-        const g=ctx.createLinearGradient(x,y,xx,yy)
-        const light=.5+.5*cos(u*3+t*1.6)
-        const hue=[16,28,197][phase]
-        const shade=(l)=>'hsl('+hue+' 86% '+l+'%)'
-        g.addColorStop(0,shade(28+light*43+d*9))
-        g.addColorStop(.22,shade(13+light*22))
-        g.addColorStop(.6,shade(6+light*8))
-        g.addColorStop(1,shade(23+(1-light)*40+d*9))
+      for(let i=0;i<3;i++){
+        const orbit=u=>project((1.26+i*.04)*cos(u),(.08+i*.16)*sin(u),1.15*sin(u))
         ctx.beginPath()
-        for(const [x,y] of pts)ctx.lineTo(x,y)
-        ctx.closePath()
-        ctx.fillStyle=g
-        ctx.fill()
-        ctx.strokeStyle='hsla('+(hue+8)+' 96% '+(68+light*20)+'% / '+(.46+.21*d+.21*light)+')'
-        ctx.lineWidth=s*.00115
+        for(let k=0;k<=180;k++)ctx.lineTo(...orbit(k*PI/90).slice(0,2))
+        ctx.globalAlpha=.34-i*.08
+        ctx.strokeStyle='#ffe6d6'
+        ctx.lineWidth=s*.0012
         ctx.stroke()
+        const [x,y]=orbit(t*(1+i*.4)+i*2.2)
+        const star=ctx.createRadialGradient(x,y,0,x,y,s*.048)
+        star.addColorStop(0,'white')
+        star.addColorStop(.16,'hsl('+hue+' 100% 71%)')
+        star.addColorStop(1,'transparent')
+        ctx.globalAlpha=.97
+        ctx.fillStyle=star
+        ctx.fillRect(x-s*.05,y-s*.05,s*.1,s*.1)
       }
+      ctx.restore()
     }
     function resume(){cancelAnimationFrame(frame);prev=0;draw(0)}
-    function pointer(e){target=(e.offsetX/el.clientWidth-.5)*.55}
+    function pointer(e){if(!paused&&!motion.matches)target=(e.offsetX/el.clientWidth-.5)*.55}
     const resize=new ResizeObserver(()=>{
       el.width=el.height=Math.min(1450,Math.round(el.clientWidth*Math.min(2,devicePixelRatio)))
       resume()

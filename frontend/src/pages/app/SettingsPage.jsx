@@ -323,6 +323,9 @@ function AccountTab({ settings, onUpdate, onChangePassword, onDeleteAccount }) {
       <FieldRow label="Email address" hint="Your sign-in email">
         <span className="text-sm">{settings.email || 'Unavailable'}</span>
       </FieldRow>
+      <FieldRow label="Organizations" hint="View your teams and respond to invitations">
+        <Link className="text-accent" to="/app/org">Manage teams →</Link>
+      </FieldRow>
       <FieldRow label="Codic desktop" hint="Manage linked devices and pending sign-ins">
         <Link className="text-accent" to="/codic/account">Codic account →</Link>
       </FieldRow>

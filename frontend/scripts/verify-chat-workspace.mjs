@@ -75,6 +75,12 @@ try {
     if(url.pathname.endsWith('/api-keys') && route.request().resourceType()!=='document') return route.fulfill({json:[]})
     if(url.pathname.endsWith('/dossier')) return route.fulfill({status:404,json:{error:'No dossier'}})
     if(url.pathname.endsWith('/auth/me/stats')) return route.fulfill({json:{messagesSent:1234,threadsCreated:15,plan:'pro'}})
+    const team={_id:'studio',name:'Studio North',status:'active',plan:'team',seats_standard:5,seats_premium:2}
+    if(url.pathname.endsWith('/orgs')) return route.fulfill({json:{organizations:[team],invitations:[]}})
+    if(url.pathname.endsWith('/orgs/studio')) return route.fulfill({json:{
+      organization:team,my_role:'owner',membership_id:'owner',seats:{standard:1,premium:0},
+      members:[{id:'owner',full_name:'Avery',email:'avery@example.test',role:'owner',seat_type:'standard',status:'active'}]
+    }})
     if(url.pathname.endsWith('/usage/history')) return route.fulfill({json:{history:url.searchParams.get('days')==='7'?[]:[
       {date:new Date().toISOString().slice(0,10),model:'Studio',requests:6,measured:4,tokens_in:820,tokens_out:570}
     ]}})
@@ -172,6 +178,36 @@ try {
   await page.goto(origin+'/chat',{waitUntil:'domcontentloaded', timeout:45000})
   const message=page.getByLabel('Message Codeva',{exact:true})
   await message.waitFor()
+  const replies=[{label:'Writer',content:'A clear answer',elapsed:10},{label:'Reader',content:'It works',elapsed:7}]
+  const transcript=[{role:'user',content:'Compare'},{role:'assistant',content:'The summary',councilResponses:replies}]
+  await page.route('**/api/v1/chat',route=>route.request().method()==='POST'
+    ?route.fulfill({json:{_id:'reply',title:'Comparison',model_id:'council'}}):route.fallback())
+  let model
+  await page.route('**/api/v1/chat/reply/messages',route=>{
+    if(route.request().method()==='GET') return route.fulfill({json:{messages:transcript}})
+    model=route.request().postDataJSON().model
+    const chunks=[{type:'council_responses',content:JSON.stringify(replies)},{type:'token',content:'The summary'},{type:'done'}]
+    return route.fulfill({contentType:'text/event-stream',body:chunks.map(c=>'data: '+JSON.stringify(c)+'\n\n').join('')})
+  })
+  await page.goto(origin+'/chat?mode=council')
+  await page.getByLabel('Choose model, Council').waitFor()
+  await page.getByRole('button',{name:'Chats',exact:true}).click()
+  await page.getByRole('button',{name:'Learn',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Council Mode',exact:true}).click()
+  await page.getByLabel('Choose model, Council').waitFor()
+  await page.getByRole('button',{name:'Compare',exact:true}).click()
+  await page.screenshot({path:path.join(shots,'council.png')})
+  await message.press('Enter')
+  await page.getByText('The summary').waitFor()
+  assert.equal(model,'council')
+  await page.reload()
+  await page.getByLabel('Choose model, Council').waitFor()
+  await page.getByRole('button',{name:/Council Responses/}).click()
+  await page.getByText('Writer',{exact:true}).click()
+  await page.getByText('A clear answer').waitFor()
+  await page.screenshot({path:path.join(shots,'reply.png')})
+  await page.getByRole('button',{name:'New chat',exact:true}).click()
+  await page.unroute('**/api/v1/chat')
   for(const width of [1360,768,390,320]){
     await page.setViewportSize({width,height:850})
     await page.waitForTimeout(550)
@@ -264,7 +300,7 @@ try {
     await page.getByText('Create your first '+label).waitFor()
   }
   const failures=[]
-  for (const route of ['settings','settings/account','settings/security','settings/personas','settings/connectors','settings/extensions','settings/invite','settings/billing','settings/api-keys','settings/usage','projects','projects/studio/demo','workflows','app/org','playground','voice','voice-chat','voice-settings','anonymous-chat','agents','library']) {
+  for (const route of ['settings','settings/account','settings/security','settings/personas','settings/connectors','settings/extensions','settings/invite','settings/billing','settings/api-keys','settings/usage','projects','projects/studio/demo','workflows','workspace','app/org','playground','voice','voice-chat','voice-settings','agents','library']) {
     await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'})
     for (const width of [1360,390]) {
       await page.setViewportSize({width,height:900})
@@ -273,6 +309,14 @@ try {
         path:location.pathname,overflow:document.documentElement.scrollWidth-innerWidth,
         text:document.body.innerText.trim().slice(0,60)
       }))
+      if(route==='workspace'){
+        await page.getByRole('heading',{name:'Your workspace'}).waitFor()
+        await page.locator('.workspace-history a').first().waitFor()
+      }
+      if(route==='app/org'){
+        await page.getByRole('heading',{name:'Studio North'}).waitFor()
+        await page.getByRole('button',{name:'Invite member'}).waitFor()
+      }
       if(route.startsWith('settings')) {
         if(width===390) await page.getByLabel('Settings section').waitFor()
         const overflow=await page.locator('.cv-settings-panel').evaluate(el=>el.scrollWidth-el.clientWidth)

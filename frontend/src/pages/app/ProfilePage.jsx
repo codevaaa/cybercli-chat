@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowUpRight, CreditCard, Laptop, Pencil, Settings, ChartColumn } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, CreditCard, Users, Laptop, Pencil, Settings, ChartColumn } from 'lucide-react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useAuthStore } from '@stores/authStore.js'
 import { CodevaWordmark } from '../../components/ui/CodevaLogo'
@@ -10,6 +10,7 @@ import './profile.css'
 
 const destinations = [
   ['/codic/account', 'Codic account', Laptop],
+  ['/app/org', 'Organizations', Users],
   ['/usage', 'Usage stats', ChartColumn],
   ['/settings/billing', 'Billing & plan', CreditCard],
   ['/settings', 'Account settings', Settings],

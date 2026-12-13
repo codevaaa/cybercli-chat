@@ -1,324 +1,203 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { Users, Settings, CreditCard, Building, LogOut, Check, Mail, ShieldAlert } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowLeft, ArrowUpRight, Check, Pencil, RefreshCw, Search, Users } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Skeleton } from '../../components/ui/Skeleton.jsx'
-import { Tooltip } from '../../components/ui/Tooltip.jsx'
-import api from '../../lib/api.js'
-import SEOHead from '@components/seo/SEOHead'
+import { useAuthStore } from '@stores/authStore.js'
+import { CodevaWordmark } from '../../components/ui/CodevaLogo'
+import api from '../../lib/api'
+import './directory.css'
+import './organization.css'
+
+const canJoin = team => ['active','trialing'].includes(team.status)
+const seatTypes = ['standard','premium']
+const seatLabel = type => type==='premium'?'Premium':'Standard'
+
+function TeamArt() {
+  return <div aria-hidden="true" className="team-orbit">
+    <i/><i/><i/><b><Users size={28}/></b>
+  </div>
+}
+
+function SeatMeter({tier, total, used}) {
+  return <div className="team-meter">
+    <div><strong>{seatLabel(tier)}</strong><small>{used} of {total} reserved</small></div>
+    <progress aria-label={seatLabel(tier)+' seat usage'} value={Math.min(used,total)} max={total||1}/>
+    <p>{Math.max(0,total-used)} available</p>
+  </div>
+}
+
+function TeamPanel({data, perform, pending}) {
+  const {organization:team, members, seats, my_role:role} = data
+  const [search,setSearch] = useState('')
+  const [filter,setFilter] = useState('all')
+  const [rename,setRename] = useState(false)
+  const [invite,setInvite] = useState(false)
+  const [removing,confirm] = useState(null)
+  const admin = role==='owner' || role==='admin'
+  const available = seatTypes.filter(t=>seats[t]<team['seats_'+t])
+  const rows = members.filter(person=>
+    (filter==='all'||person.status===filter) &&
+    [person.full_name,person.email,person.role,person.seat_type].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+  const base='/orgs/'+team._id
+  function submitName(event) {
+    event.preventDefault()
+    const name = new FormData(event.currentTarget).get('name').trim()
+    if (name) perform({method:'put',url:base,data:{name},notice:'Organization renamed.'}, {onSuccess:()=>setRename(false)})
+  }
+  function submitInvite(event) {
+    event.preventDefault()
+    const fields = Object.fromEntries(new FormData(event.currentTarget))
+    perform({method:'post',url:base+'/members/invite',data:fields,notice:'Invitation saved. Your teammate can respond in Organizations.'},{
+      onSuccess:()=>{setInvite(false);setSearch('');setFilter('all')}
+    })
+  }
+  return <>
+    <div className="team-heading">
+      <small>{team.plan} plan · {team.status} · {role}</small>
+      {rename ? <form onSubmit={submitName}>
+        <input aria-label="Organization name" name="name" autoFocus required pattern=".*\S.*" maxLength={100} defaultValue={team.name}/>
+        <button className="team-primary" disabled={pending}>Save name</button>
+        <button type="button" onClick={()=>setRename(false)}>Cancel</button>
+      </form> :
+      <div className="team-name">
+        <h1>{team.name}</h1>
+        {admin && <button aria-label="Rename organization" onClick={()=>setRename(true)}><Pencil size={17}/></button>}
+      </div>}
+    </div>
+    <div className="team-overview">
+      <div className="team-size">
+        <TeamArt/>
+        <div><strong>{members.filter(m=>m.status==='active').length}</strong><p>Active members</p></div>
+      </div>
+      {seatTypes.map(t=><SeatMeter key={t} tier={t} total={team['seats_'+t]} used={seats[t]}/>)}
+    </div>
+    <div className="team-row team-section">
+      <div><h2>People</h2><p>Pending invitations reserve a seat until accepted, declined or canceled.</p></div>
+      {admin && <button className="team-primary" disabled={pending || !canJoin(team) || !available.length}
+        aria-expanded={invite} onClick={()=>setInvite(!invite)}>{invite?'Close invitation':'Invite member'}</button>}
+    </div>
+    {admin && !canJoin(team) && <p>Invitations are paused while the plan is inactive.</p>}
+    {admin && !available.length && <p>All seats are reserved.</p>}
+    {admin && invite && canJoin(team) && available.length>0 &&
+      <form className="team-invite" onSubmit={submitInvite}>
+        <p>Invite an existing Codeva account. This appears in the app. No email is sent.</p>
+        <input name="email" aria-label="Member email" type="email" required maxLength={254} placeholder="Teammate’s email"/>
+        <select name="role" aria-label="Invitation role">
+          <option value="member">Member</option>
+          {role==='owner' && <option value="admin">Admin</option>}
+        </select>
+        <select name="seat_type" aria-label="Seat type">
+          {available.map(t=><option key={t} value={t}>{seatLabel(t)}</option>)}
+        </select>
+        <button className="team-primary" disabled={pending}>Create invitation</button>
+      </form>}
+    <div className="cv-tools">
+      <label><Search size={17}/><input type="search" aria-label="Search members" value={search} placeholder="Search by name, email or role" onChange={e=>setSearch(e.target.value)}/></label>
+      {admin && <select aria-label="Membership status" value={filter} onChange={e=>setFilter(e.target.value)}>
+        <option value="all">All statuses</option><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option>
+      </select>}
+    </div>
+    {!rows.length && <p>No people match your filters. <button onClick={()=>{setSearch('');setFilter('all')}}>Clear filters</button></p>}
+    <ul className="team-members">
+      {rows.map(m=>{
+        const url=base+'/members/'+m.id
+        const name=m.full_name || m.email || 'Former member'
+        const action=m.status==='pending'?'Cancel invitation':'Remove'
+        const permitted=admin && m.role!=='owner' && (role==='owner'||m.role==='member')
+        return <li key={m.id}>
+          <div className="team-person">
+            <b aria-hidden="true">{Array.from(name)[0].toUpperCase()}</b>
+            <div><strong>{name}{m.id===data.membership_id?' (you)':''}</strong>{m.full_name && <p>{m.email}</p>}</div>
+          </div>
+          <div className="team-tier">{seatLabel(m.seat_type)} · {m.status}</div>
+          {permitted && role==='owner' && m.status==='active' ?
+            <select aria-label={'Role for '+name} value={m.role} disabled={pending} onChange={e=>{
+              const next=e.target.value
+              if(window.confirm('Change '+name+' to '+next+'?')) perform({method:'patch',url,data:{role:next},notice:'Role updated.'})
+            }}><option value="member">Member</option><option value="admin">Admin</option></select> :
+            <div className="team-role">{m.role}</div>}
+          {permitted && (removing===m.id ?
+            <div className="team-confirm"><button disabled={pending} onClick={()=>perform({method:'delete',url,notice:m.status==='pending'?'Invitation canceled.':'Member removed.'},{onSuccess:()=>confirm(null)})}>Confirm</button>
+              <button onClick={()=>confirm(null)}>Keep</button></div> :
+            <button className="team-remove" disabled={pending} aria-label={action+' '+name} onClick={()=>confirm(m.id)}>{action}</button>)}
+        </li>
+      })}
+    </ul>
+    {role==='owner' && <Link to="/settings/billing" className="team-billing">Billing settings <ArrowUpRight size={16}/></Link>}
+  </>
+}
 
 export default function OrgDashboardPage() {
-  const navigate = useNavigate()
-  const [activeTab, setActiveTab] = useState('overview')
-  const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteRole, setInviteRole] = useState('member')
-  const [inviteMessage, setInviteMessage] = useState(null)
-  const queryClient = useQueryClient()
-
-  const { data: orgs = [], isLoading: orgsLoading } = useQuery({
-    queryKey: ['orgs'],
-    queryFn: async () => {
-      const { data } = await api.get('/orgs')
-      return data.organizations || []
-    }
-  })
-
-  const defaultOrgId = orgs[0]?._id
-  const currentOrgId = defaultOrgId
-
-  const { data: orgDetails, isLoading: detailsLoading } = useQuery({
-    queryKey: ['orgDetails', currentOrgId],
-    queryFn: async () => {
-      if (!currentOrgId) return null
-      const { data } = await api.get(`/orgs/${currentOrgId}`)
+  const account=useAuthStore(s=>s.user?.id)
+  const cache=useQueryClient()
+  const [selection,select]=useState('')
+  const [notice,announce]=useState('')
+  const key=['teams',account]
+  const list=useQuery({
+    queryKey:key,enabled:!!account,retry:1,
+    queryFn:async ({signal})=>{
+      const {data}=await api.get('/orgs',{signal})
+      if (!Array.isArray(data?.organizations)) throw new Error('Missing organization list')
       return data
-    },
-    enabled: !!currentOrgId
-  })
-
-  const activeOrg = orgDetails?.organization || orgs[0] || null
-  const members = orgDetails?.members || []
-
-  const inviteMutation = useMutation({
-    mutationFn: async (payload) => await api.post(`/orgs/${currentOrgId}/members/invite`, payload),
-    onSuccess: () => {
-      setInviteMessage({ type: 'success', text: 'Member invited successfully.' })
-      setInviteEmail('')
-      queryClient.invalidateQueries({ queryKey: ['orgDetails', currentOrgId] })
-    },
-    onError: (err) => {
-      setInviteMessage({ type: 'error', text: err.response?.data?.error || 'Failed to invite member.' })
     }
   })
-
-  const removeMutation = useMutation({
-    mutationFn: async (memberId) => await api.delete(`/orgs/${currentOrgId}/members/${memberId}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['orgDetails', currentOrgId] }),
-    onError: (err) => alert(err.response?.data?.error || 'Failed to remove member.')
+  const teams=list.data?.organizations || []
+  const invitations=list.data?.invitations || []
+  const active=teams.find(team=>team._id===selection) || teams[0]
+  const details=useQuery({
+    queryKey:[...key,active?._id],enabled:!!active,retry:1,
+    queryFn:async ({signal})=>{
+      const {data}=await api.get('/orgs/'+active._id,{signal})
+      if (!data?.organization || !Array.isArray(data.members) || !data.seats) throw new Error('Incomplete organization')
+      return data
+    }
   })
-
-  const handleInvite = (e) => {
-    e.preventDefault()
-    setInviteMessage(null)
-    if (!currentOrgId) return
-    inviteMutation.mutate({ email: inviteEmail, role: inviteRole })
-  }
-
-  const handleRemove = (memberId) => {
-    if (!currentOrgId || !window.confirm('Remove this member from the organization?')) return
-    removeMutation.mutate(memberId)
-  }
-
-  const loading = orgsLoading || detailsLoading
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#1a1a18] flex items-center justify-center p-6">
-        <div className="w-full max-w-6xl mx-auto space-y-8">
-          <Skeleton variant="rectangular" className="w-48 h-8 rounded-lg" />
-          <div className="flex gap-8">
-            <Skeleton variant="rectangular" className="w-64 h-[400px] rounded-xl hidden md:block" />
-            <div className="flex-1 space-y-6">
-              <Skeleton variant="rectangular" className="w-full h-32 rounded-xl" />
-              <Skeleton variant="rectangular" className="w-full h-64 rounded-xl" />
-            </div>
-          </div>
+  const refresh=()=>cache.invalidateQueries({queryKey:key})
+  const update=useMutation({
+    mutationFn:async ({method,url,data})=>api.request({method,url,data}),
+    onMutate:()=>announce(''),
+    onSuccess:async (_,action)=>{
+      if(action.select)select(action.select)
+      await refresh()
+      announce(action.notice)
+    },
+    onError:()=>refresh()
+  })
+  const busy=update.isPending
+  return <main className="cv-directory cv-team">
+    <header><Link to="/chat"><CodevaWordmark size={31}/></Link><Link to="/chat"><ArrowLeft size={16}/>Back to chat</Link></header>
+    <section>
+      <div className="team-row">
+        <small>Workspace / Organizations</small>
+        <div className="team-row">
+          {teams.length>1 && <select aria-label="Switch organization" value={active._id} disabled={busy}
+            onChange={e=>{select(e.target.value);announce('');update.reset()}}>
+            {teams.map(team=><option key={team._id} value={team._id}>{team.name}</option>)}
+          </select>}
+          <button aria-label="Refresh organizations" disabled={busy || list.isFetching || details.isFetching}
+            onClick={()=>{announce('');update.reset();refresh()}}><RefreshCw size={17}/></button>
         </div>
       </div>
-    )
-  }
-
-  if (orgs.length === 0) {
-    return (
-      <div className="min-h-screen bg-[#1a1a18] pt-24 px-4 sm:px-6 flex flex-col items-center">
-        <SEOHead title="Organization" path="/app/org" />
-        <Building className="w-16 h-16 text-[#c96442] mb-6 opacity-80" />
-        <h1 className="text-3xl font-serif text-[#f5f4ef] mb-4" style={{ fontFamily: "'Instrument Serif', serif" }}>No Organization Found</h1>
-        <p className="text-gray-400 max-w-md text-center mb-8">
-          You are not currently part of any Team or Enterprise organization. Upgrade to a Team plan to unlock the organization dashboard.
-        </p>
-        <button onClick={() => navigate('/upgrade')} className="px-6 py-2.5 rounded-lg bg-[#f5f4ef] text-[#1a1a18] hover:bg-white text-sm font-semibold transition-colors">
-          Upgrade to Team
-        </button>
-      </div>
-    )
-  }
-
-  const TABS = [
-    { id: 'overview', label: 'Overview', icon: Building },
-    { id: 'members', label: 'Members', icon: Users },
-    { id: 'billing', label: 'Billing', icon: CreditCard },
-    { id: 'settings', label: 'Settings', icon: Settings },
-  ]
-
-  return (
-    <div className="min-h-screen bg-[#1a1a18] text-[#f5f4ef]">
-      <SEOHead title={`${activeOrg?.name || 'Organization'} | Admin`} path="/app/org" />
-
-      {/* Top Nav */}
-      <div className="sticky top-0 z-20 bg-[#1a1a18]/90 backdrop-blur-sm border-b border-white/[0.08] px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Tooltip content="Return to Chat" position="right">
-            <button onClick={() => navigate('/chat')} className="text-gray-400 hover:text-white transition-colors">
-              &larr; Back to Chat
-            </button>
-          </Tooltip>
-          <div className="h-4 w-px bg-white/[0.1]"></div>
-          <h1 className="text-lg font-serif" style={{ fontFamily: "'Instrument Serif', serif" }}>{activeOrg?.name}</h1>
-          <span className="px-2 py-0.5 rounded text-[10px] font-medium uppercase tracking-wider bg-[#c96442]/10 text-[#c96442] border border-[#c96442]/20">
-            {activeOrg?.plan}
-          </span>
+      {invitations.map(item=><article className="team-request team-row" key={item.membership_id}>
+        <div><h2>Join {item.name}</h2><p>{seatLabel(item.my_seat_type)} seat · {item.my_role}</p></div>
+        <div className="team-row">
+          {['accept','decline'].map(action=><button key={action} className={action==='accept'?'team-primary':''}
+            disabled={busy || (action==='accept'&&!canJoin(item))}
+            onClick={()=>update.mutate({method:'post',url:'/orgs/'+item._id+'/invitations/'+item.membership_id,
+              data:{action},select:action==='accept'?item._id:null,notice:action==='accept'?'Joined '+item.name+'.':'Invitation declined.'})}>
+            {action==='accept'?'Accept':'Decline'}</button>)}
         </div>
-      </div>
-
-      <div className="max-w-6xl mx-auto flex flex-col md:flex-row gap-8 py-10 px-6">
-        
-        {/* Sidebar Tabs */}
-        <div className="w-full md:w-64 flex flex-col gap-1">
-          {TABS.map(t => (
-            <button
-              key={t.id}
-              onClick={() => setActiveTab(t.id)}
-              className={`flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                activeTab === t.id ? 'bg-[#2b2b27] text-white' : 'text-gray-400 hover:text-gray-200 hover:bg-white/[0.03]'
-              }`}
-            >
-              <t.icon className="w-4 h-4" />
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Content Area */}
-        <div className="flex-1 min-w-0">
-          
-          {activeTab === 'overview' && (
-            <div className="space-y-6">
-              <h2 className="text-2xl font-serif" style={{ fontFamily: "'Instrument Serif', serif" }}>Organization Overview</h2>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-[#211f1c] border border-white/[0.06] rounded-xl p-5">
-                  <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Total Seats</p>
-                  <p className="text-3xl font-light text-white">{activeOrg?.seats_standard + activeOrg?.seats_premium}</p>
-                </div>
-                <div className="bg-[#211f1c] border border-white/[0.06] rounded-xl p-5">
-                  <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Active Members</p>
-                  <p className="text-3xl font-light text-white">{members.length}</p>
-                </div>
-                <div className="bg-[#211f1c] border border-white/[0.06] rounded-xl p-5">
-                  <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Status</p>
-                  <p className="text-xl font-medium text-emerald-400 capitalize">{activeOrg?.status}</p>
-                </div>
-              </div>
-
-              <div className="bg-[#211f1c] border border-white/[0.06] rounded-xl p-6 mt-6">
-                <h3 className="text-lg font-medium text-white mb-2">Pooled Usage (Coming Soon)</h3>
-                <p className="text-sm text-gray-400">Track API requests, message limits, and token usage aggregated across all members of your organization.</p>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'members' && (
-            <div className="space-y-8">
-              <div>
-                <h2 className="text-2xl font-serif mb-1" style={{ fontFamily: "'Instrument Serif', serif" }}>Members</h2>
-                <p className="text-sm text-gray-400">Manage who has access to {activeOrg?.name}.</p>
-              </div>
-
-              <div className="bg-[#211f1c] border border-white/[0.06] rounded-xl p-6">
-                <h3 className="text-sm font-medium text-white mb-4">Invite New Member</h3>
-                <form onSubmit={handleInvite} className="flex gap-3">
-                  <input
-                    type="email"
-                    placeholder="colleague@company.com"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    required
-                    className="flex-1 bg-[#0e0e0c] border border-white/[0.08] rounded-lg px-4 py-2 text-sm text-white focus:outline-none focus:border-[#c96442]/50"
-                  />
-                  <select 
-                    value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value)}
-                    className="bg-[#0e0e0c] border border-white/[0.08] rounded-lg px-4 py-2 text-sm text-white focus:outline-none focus:border-[#c96442]/50"
-                  >
-                    <option value="member">Member</option>
-                    <option value="admin">Admin</option>
-                  </select>
-                  <button type="submit" className="px-6 py-2 rounded-lg bg-[#f5f4ef] text-[#1a1a18] hover:bg-white text-sm font-semibold transition-colors flex items-center gap-2">
-                    <Mail className="w-4 h-4" /> Send Invite
-                  </button>
-                </form>
-                {inviteMessage && (
-                  <p className={`mt-3 text-sm ${inviteMessage.type === 'success' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    {inviteMessage.text}
-                  </p>
-                )}
-              </div>
-
-              <div className="bg-[#211f1c] border border-white/[0.06] rounded-xl overflow-hidden">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-white/[0.06] bg-white/[0.02]">
-                      <th className="px-6 py-4 text-xs font-medium text-gray-500 uppercase tracking-wider">User</th>
-                      <th className="px-6 py-4 text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
-                      <th className="px-6 py-4 text-xs font-medium text-gray-500 uppercase tracking-wider">Seat</th>
-                      <th className="px-6 py-4 text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                      <th className="px-6 py-4"></th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.06]">
-                    {members.map(m => (
-                      <tr key={m.id} className="hover:bg-white/[0.01]">
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-[#c96442]/20 flex items-center justify-center text-[#c96442] font-semibold text-xs">
-                              {m.email?.charAt(0).toUpperCase()}
-                            </div>
-                            <div>
-                              <p className="text-sm font-medium text-white">{m.full_name || m.email}</p>
-                              <p className="text-xs text-gray-500">{m.email}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 text-sm text-gray-300 capitalize">{m.role}</td>
-                        <td className="px-6 py-4 text-sm text-gray-300 capitalize">{m.seat_type}</td>
-                        <td className="px-6 py-4 text-sm">
-                           <span className="px-2 py-1 rounded text-xs bg-emerald-400/10 text-emerald-400">{m.status}</span>
-                        </td>
-                        <td className="px-6 py-4 text-right">
-                          {m.role !== 'owner' && (
-                             <Tooltip content="Remove Member" position="left">
-                               <button onClick={() => handleRemove(m.id)} className="text-xs text-rose-400 hover:text-rose-300">Remove</button>
-                             </Tooltip>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'billing' && (
-            <div className="space-y-6">
-              <h2 className="text-2xl font-serif" style={{ fontFamily: "'Instrument Serif', serif" }}>Billing & Plan</h2>
-              <div className="bg-[#211f1c] border border-white/[0.06] rounded-xl p-6">
-                <div className="flex justify-between items-start mb-6">
-                  <div>
-                    <h3 className="text-lg font-medium text-white">Current Plan: {activeOrg?.plan.toUpperCase()}</h3>
-                    <p className="text-sm text-gray-400 mt-1">Managed via Stripe checkout.</p>
-                  </div>
-                  <button onClick={() => navigate('/settings/billing')} className="px-4 py-2 rounded-lg bg-[#2b2b27] text-white hover:bg-[#3a3934] text-sm font-medium transition-colors">
-                    Manage in Stripe
-                  </button>
-                </div>
-                
-                <div className="grid grid-cols-2 gap-4 border-t border-white/[0.06] pt-6 mt-6">
-                   <div>
-                      <p className="text-xs text-gray-500">Standard Seats Allocated</p>
-                      <p className="text-lg font-medium text-white">{activeOrg?.seats_standard}</p>
-                   </div>
-                   <div>
-                      <p className="text-xs text-gray-500">Premium Seats Allocated</p>
-                      <p className="text-lg font-medium text-white">{activeOrg?.seats_premium}</p>
-                   </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'settings' && (
-            <div className="space-y-6">
-              <h2 className="text-2xl font-serif" style={{ fontFamily: "'Instrument Serif', serif" }}>Security & Settings</h2>
-              
-              <div className="bg-[#211f1c] border border-white/[0.06] rounded-xl p-6 space-y-6">
-                
-                <div className="flex items-start gap-4 pb-6 border-b border-white/[0.06]">
-                   <ShieldAlert className="w-5 h-5 text-[#c96442] mt-0.5" />
-                   <div>
-                      <h4 className="text-sm font-medium text-white">Enforce 2FA</h4>
-                      <p className="text-xs text-gray-400 mt-1 mb-3">Require all members of this organization to have two-factor authentication enabled.</p>
-                      <button className="px-3 py-1.5 rounded-md bg-[#2b2b27] text-xs font-medium text-gray-300">Enable (Coming Soon)</button>
-                   </div>
-                </div>
-
-                <div className="flex items-start gap-4">
-                   <Building className="w-5 h-5 text-[#c96442] mt-0.5" />
-                   <div>
-                      <h4 className="text-sm font-medium text-white">SCIM & SSO</h4>
-                      <p className="text-xs text-gray-400 mt-1 mb-3">Connect your identity provider (Okta, Azure AD) for automated provisioning.</p>
-                      <button className="px-3 py-1.5 rounded-md bg-[#2b2b27] text-xs font-medium text-gray-300">Configure Identity Provider</button>
-                   </div>
-                </div>
-
-              </div>
-            </div>
-          )}
-
-        </div>
-      </div>
-    </div>
-  )
+      </article>)}
+      {update.isError && <p role="alert">{typeof update.error.response?.data?.error==='string'?update.error.response.data.error:'Could not save. Please try again.'}</p>}
+      {notice && <p role="status"><Check size={17}/>{notice}</p>}
+      {list.isError || (active && details.isError) ? <p role="alert">Could not load your team. <button onClick={refresh}>Retry</button></p> :
+       list.isLoading || (active && details.isLoading) ? <p role="status">Loading organizations…</p> :
+       active && details.data ? <TeamPanel key={active._id} data={details.data} pending={busy} perform={update.mutate}/> :
+       !invitations.length && <div className="team-empty">
+         <TeamArt/><h1>Organizations</h1>
+         <p>Ask a team owner to invite your Codeva account. Your invitations will appear here.</p>
+         <Link className="team-primary" to="/upgrade">Explore team plans <ArrowUpRight size={16}/></Link>
+       </div>}
+    </section>
+  </main>
 }

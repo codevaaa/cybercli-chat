@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { supabase } from '../lib/supabase.js'
-import { authCallbackUrl, authErrorMessage, checkAuthAvailability } from '../lib/authFlow.js'
+import { authPagePath, authCallbackUrl, authErrorMessage, checkAuthAvailability } from '../lib/authFlow.js'
 import { authApiBase, clearAccountSync, syncAccountSession } from '../lib/authSession.js'
 let initializing = null, authSubscription = null, desktopBound = false, sessionWork = null, authRevision = 0
 
@@ -213,12 +213,12 @@ export const useAuthStore = create(
         return { success: true }
       },
 
-      resetPassword: async (email) => {
+      resetPassword: async (email, params = '') => {
         set({ loading: true, error: null })
 
         try {
           await checkAuthAvailability(authApiBase())
-          const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/auth/reset-password` })
+          const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin + authPagePath('reset-password',params) })
           if (error) throw error
 
           set({ loading: false })

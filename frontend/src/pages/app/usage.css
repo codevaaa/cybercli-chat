@@ -19,3 +19,9 @@
 .cv-usage .recharts-wrapper span{display:inline}
 .cv-usage .recharts-wrapper{font-variant-numeric:tabular-nums}
 @media(max-width:420px){.cv-usage-row button{padding:8px}.cv-usage table{font-size:12px}}
+
+.usage-insights{display:flex;flex-wrap:wrap;gap:10px 28px;padding:18px 0;margin-top:12px;border-top:1px solid var(--border-medium);font-size:14px}
+.usage-insights strong{color:var(--text-primary);font-variant-numeric:tabular-nums}
+.usage-filter{padding:14px 18px;background:var(--bg-secondary);border-radius:18px}
+.usage-filter select{max-width:min(48vw,400px);text-overflow:ellipsis}
+.usage-line{display:block;background:#dd8968;height:3px;border-radius:4px;margin-top:7px;min-width:2px}

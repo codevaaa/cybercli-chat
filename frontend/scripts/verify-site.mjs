@@ -52,8 +52,26 @@ try{
             await page.keyboard.press('Escape')
           }
         }
+        if(path==='/'){
+          await page.getByRole('button',{name:'Design',exact:true}).click()
+          await page.getByText('How should a dashboard look before the first project?').waitFor()
+          await page.locator('.cv-footer').screenshot({path:resolve(out,'footer-'+width+'.png')})
+          await page.locator('.cv-footer button').click()
+          await page.waitForFunction(()=>window.scrollY===0)
+          await page.waitForFunction(()=>{
+            const el=document.querySelector('.cv-orbit')
+            return el?.getContext('2d').getImageData(el.width/2,el.height/2,1,1).data[3]>0
+          })
+        }
+        if(path==='/kali-kal'){
+          await page.getByRole('checkbox').first().check()
+          await page.getByRole('button',{name:'Recovery',exact:true}).click()
+          await page.getByRole('checkbox').last().check()
+          const file=decodeURIComponent(await page.locator('.kk-sheet a').getAttribute('href'))
+          assert.equal(file.split('[x]').length-1,2)
+        }
         const state=await page.evaluate(()=>({loaded:location.pathname,overflow:document.documentElement.scrollWidth-innerWidth,title:document.querySelector('h1')?.innerText?.slice(0,65),fallback:/Something went wrong|Unexpected Application Error/.test(document.body.innerText)}))
-        if(['/','/auth/login','/pricing','/codic','/features','/auth/signup','/docs','/models'].includes(path))await page.screenshot({path:resolve(out,(path.slice(1).replaceAll('/','-')||'home')+'-'+width+'.png')})
+        if(['/','/auth/login','/pricing','/codic','/features','/kali-kal','/upgrade','/auth/signup','/docs','/models'].includes(path))await page.screenshot({path:resolve(out,(path.slice(1).replaceAll('/','-')||'home')+'-'+width+'.png')})
         report.push({path,width,...state,errors:[...errors]})
       }catch(e){report.push({path,width,errors:[...errors,e.message.slice(0,120)]})}
     }

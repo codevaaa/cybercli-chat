@@ -2,7 +2,7 @@ import './chatWorkspace.css'
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import {
-  Plus, Search, MessageSquare, FolderOpen, Layers, Code2, Sliders,
+  Users, Plus, Search, MessageSquare, FolderOpen, Layers, Code2, Sliders,
   ChevronLeft, ChevronRight, ChevronDown, Mic, Paperclip, Radio,
   Copy, Check, GitBranch, Volume2, VolumeX, Trash2, Pin, X, RotateCcw,
   Download, Zap, Settings, AlertCircle, Globe, Terminal, Image as ImageIcon, Brain, Folder, Camera,
@@ -79,18 +79,19 @@ const EXTRA_MODELS = [
 const NAV_ITEMS = [
   { id: 'search',         label: 'Search',         icon: Search        },
   { id: 'chats',          label: 'Chats',           icon: MessageSquare },
-  { id: 'projects',       label: 'Chat folders',    icon: Folder    },
+  { id: 'council', label:'Council Mode', icon:Users },
+  { id: 'projects',       label: 'Folders',    icon: Folder    },
   { id: 'workspaceProjects', label:'Projects', path:'/projects', icon:FolderOpen },
   { id: 'workflows', label:'Workflows', path:'/workflows', icon:GitBranch },
   { id: 'discover', label:'Discover', path:'/discover', icon:Sparkles },
   { id: 'library', label:'Library', path:'/library', icon:BookOpen },
   { id: 'agents', label:'Agents', path:'/agents', icon:Brain },
+  { id: 'usage', label:'Usage', path:'/usage', icon:LineChart },
   { id: 'artifacts',      label: 'Artifacts',       icon: Layers        },
   { id: 'kali_kal',       label: 'Kali_Kal',        icon: Terminal      },
   { id: 'voice',          label: 'Voice',           icon: Radio         },
   { id: 'api_keys',       label: 'API Keys',        icon: Code2         },
   { id: 'customize',      label: 'Customize',       icon: Sliders       },
-  { id: 'anonymous_chat', label: 'Anonymous Chat',  icon: Ghost         },
 ]
 
 const LANGUAGES = [
@@ -429,8 +430,8 @@ function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onF
 
           {/* Council Mode — Individual Model Responses */}
           {isAssistant && !isStreaming && msg.councilResponses && msg.councilResponses.length > 0 && (
-            <div className="mt-3 w-full">
-              <button
+            <div className="cv-council-panel mt-3 w-full">
+              <button aria-expanded={councilExpanded}
                 onClick={() => setCouncilExpanded(!councilExpanded)}
                 className="flex items-center gap-2 text-[11px] font-semibold text-foreground-muted hover:text-foreground-secondary transition-colors uppercase tracking-wider"
               >
@@ -445,11 +446,11 @@ function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onF
                       <summary className="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-white/5 transition-colors select-none">
                         <span className="text-base">{cr.emoji}</span>
                         <span className="text-xs font-semibold text-foreground-primary">{cr.label}</span>
-                        <span className="text-[10px] text-foreground-muted capitalize">({cr.role?.replace('_', ' ')})</span>
+                        {cr.role && <span className="text-[10px] text-foreground-muted capitalize">({cr.role.replaceAll('_', ' ')})</span>}
                         <span className="ml-auto text-[10px] text-foreground-muted">{cr.elapsed}ms</span>
                       </summary>
                       <div className="px-3 pb-3 text-xs text-foreground-secondary leading-relaxed whitespace-pre-wrap border-t border-border-subtle pt-2 max-h-60 overflow-y-auto">
-                        {cr.content.slice(0, 1500)}{cr.content.length > 1500 ? '...' : ''}
+                        {cr.content}
                       </div>
                     </details>
                   ))}
@@ -751,7 +752,7 @@ function AgentSelector({ selectedAgentId, onSelect }) {
             : 'text-foreground-secondary hover:text-foreground-primary hover:bg-black/5 dark:hover:bg-white/5'
         }`}
       >
-        <span>{selectedAgent ? `${selectedAgent.emoji} ${selectedAgent.name}` : 'Agent'}</span>
+        <Users size={16} className="cv-agent-glyph"/><span>{selectedAgent ? `${selectedAgent.emoji || ''} ${selectedAgent.name}` : 'Agent'}</span>
         <ChevronDown className={`w-3.5 h-3.5 text-foreground-muted transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -1301,28 +1302,13 @@ function InputArea({
 // ─── Thread Item ──────────────────────────────────────────────────────────────
 
 function ThreadItem({ thread, isActive, onSelect, onDelete, onPin }) {
-  const [hovering, setHovering] = useState(false)
-
   return (
-    <div
-      className={`flex items-center gap-2 px-2 py-2 rounded-xl cursor-pointer transition-colors group ${
-        isActive ? 'bg-background-tertiary text-foreground-primary' : 'hover:bg-background-secondary text-foreground-secondary hover:text-foreground-primary'
-      }`}
-      onClick={onSelect}
-      onMouseEnter={() => setHovering(true)}
-      onMouseLeave={() => setHovering(false)}
-    >
-      <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 text-foreground-muted" />
-      <span className="text-[13px] truncate flex-1">{thread.title || 'Untitled Chat'}</span>
-      <AnimatePresence>
-        {hovering && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="flex items-center gap-0.5 flex-shrink-0"
-            onClick={(e) => e.stopPropagation()}
-          >
+    <div className="cv-thread">
+      <button aria-current={isActive?'page':undefined} onClick={onSelect} title={thread.title || 'Untitled Chat'}>
+        {thread.model_id==='council'?<Users size={15}/>:<MessageSquare size={14}/>}
+        <span className="truncate">{thread.title || 'Untitled Chat'}</span>
+      </button>
+      <div className="cv-thread-actions">
             <button
               onClick={onPin}
               className={`p-1 rounded hover:bg-background-elevated transition-colors ${thread.is_pinned ? 'text-accent' : 'text-foreground-muted'}`}
@@ -1337,9 +1323,7 @@ function ThreadItem({ thread, isActive, onSelect, onDelete, onPin }) {
             >
               <Trash2 className="w-3 h-3" />
             </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </div>
     </div>
   )
 }
@@ -2020,6 +2004,12 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
 
 // ─── Hero State ───────────────────────────────────────────────────────────────
 
+const councilSuggestions = [
+  {icon:Layers,label:'Compare',query:'Compare two options from different perspectives. Ask me for the options and constraints first.'},
+  {icon:Search,label:'Review',query:'Review my proposal for assumptions and gaps. Ask me to share the proposal first.'},
+  {icon:Users,label:'Debate',query:'Give me strong arguments for and against a decision, then explain what could change the outcome. Ask me for the decision first.'},
+]
+
 export const chatSuggestions = [
   { icon: Code2, label: 'Code', query: 'Help me debug this code. Ask me for the expected behavior and the error first.' },
   { icon: GraduationCap, label: 'Learn', query: 'Teach me a topic with a short example, then quiz me. Ask which topic to begin with.' },
@@ -2028,14 +2018,17 @@ export const chatSuggestions = [
   { icon: Lightbulb, label: 'Brainstorm', query: 'Help me brainstorm three different approaches. Ask me about the problem first.' },
 ]
 
-function HeroState({ userName }) {
+function HeroState({ userName, council }) {
   const name = userName?.trim().split(/\s+/)[0]
   return (
-    <div className="cv-intro">
-      <div className="cv-orbit" aria-hidden="true">
-        <div>{Array.from({length:36}, (_, i) => <i key={i} style={{'--angle': (i * 10)+'deg'}} />)}</div>
+    <div className="cv-chat-intro">
+      <div className="cv-prism" aria-hidden="true">
+        <div>{Array.from({length:16}, (_, i) => <i key={i} style={{'--n':i}} />)}</div>
       </div>
-      <h1>{name && name!=='User' && name.length<=18 ? <>Hello, <em>{name}.</em></> : <>What's on your <em>mind?</em></>}</h1>
+      {council ? <>
+        <h1>Ask the <em>council.</em></h1>
+        <p>Compare replies from several models and read a combined answer.</p>
+      </> : <h1>{name && name!=='User' && name.length<=18 ? <>Hello, <em>{name}.</em></> : <>What's on your <em>mind?</em></>}</h1>}
     </div>
   )
 }
@@ -3408,7 +3401,15 @@ export default function ChatPage() {
     const params = new URLSearchParams(location.search)
     const project = params.get('project')
     const id = project || params.get('workflow')
-    if (!id) { setLaunch(null); setActiveProject(null); return }
+    if (!id) {
+      setLaunch(null)
+      setActiveProject(null)
+      if (params.get('mode') === 'council') {
+        setSelectedModel('council')
+        setActiveNav('chats')
+      }
+      return
+    }
     const controller = new AbortController()
     setLaunch({pending:true})
     const path = project ? '/projects/' : '/workflows/'
@@ -3874,6 +3875,7 @@ export default function ChatPage() {
   const handleNewChat = useCallback(() => {
     navigate('/chat')
     setMessages([])
+    setSelectedModel(model=>model==='council'?'codeva/abhimanyu':model)
     setActiveNav('chats')
   }, [navigate])
 
@@ -3915,7 +3917,9 @@ export default function ChatPage() {
       if (activeThreadIdRef.current !== id) return
       setMessages(data.messages || [])
       const thread = threads.find(t => t._id === id)
-      if (thread?.model_id) setSelectedModel(thread.model_id)
+      const lastAnswer = data.messages?.findLast(message => message.role === 'assistant')
+      if (lastAnswer?.model === 'council' || lastAnswer?.councilResponses?.length) setSelectedModel('council')
+      else if (thread?.model_id) setSelectedModel(thread.model_id)
       if (thread?.mode === 'kali_kal') {
         setActiveNav('kali_kal')
       }
@@ -4378,7 +4382,7 @@ export default function ChatPage() {
     }
 
     // ── IMAGE GENERATION AUTO-INTERCEPT ──
-    const isImageRequest = activeModel === 'image-gen' || (imageGenerationEnabled && /^(draw|generate image|create an image|make an image|paint)/i.test(userText.trim()))
+    const isImageRequest = activeModel === 'image-gen' || (activeModel !== 'council' && imageGenerationEnabled && /^(draw|generate image|create an image|make an image|paint)/i.test(userText.trim()))
     
     if (isImageRequest) {
       const isGuest = !token
@@ -4941,7 +4945,7 @@ export default function ChatPage() {
             {/* New Chat */}
             <div className="px-3 pb-4 pt-1 flex-shrink-0">
               <button
-                onClick={() => { navigate('/chat'); setMessages([]); setActiveNav('chats'); if(isMobile) setSidebarOpen(false) }}
+                onClick={() => { handleNewChat(); if(isMobile) setSidebarOpen(false) }}
                 className="cv-new-chat w-full flex items-center justify-between px-4 py-2 rounded-full text-[13px] font-medium transition-colors bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.02] text-foreground-primary shadow-sm"
               >
                 <div className="flex items-center gap-2">
@@ -4953,10 +4957,11 @@ export default function ChatPage() {
 
             {/* Nav items */}
             <nav className="cv-navigation" aria-label="Chat navigation">
-              {NAV_ITEMS.filter(item => !!window.electronAPI ? ['search', 'chats', 'projects', 'artifacts', 'kali_kal', 'voice', 'customize'].includes(item.id) : true).map(item => (
+              {NAV_ITEMS.filter(item => !!window.electronAPI ? ['search', 'chats', 'council', 'projects', 'artifacts', 'kali_kal', 'voice', 'customize'].includes(item.id) : true).map(item => (
                 <button
                   key={item.id}
-                  aria-current={activeNav===item.id?"page":undefined}
+                  aria-current={(activeNav==='chats' && selectedModel==='council' ? 'council' : activeNav)===item.id?'page':undefined}
+                  data-item={item.id}
                   onClick={() => {
                     if(isMobile) setSidebarOpen(false)
                     if (item.path) {
@@ -4967,8 +4972,14 @@ export default function ChatPage() {
                       setVoiceChatOpen(true)
                     } else if (item.id === 'search') {
                       setIsSearchModalOpen(true)
-                    } else if (item.id === 'anonymous_chat') {
-                      navigate('/anonymous-chat')
+                    } else if (item.id === 'council' || item.id === 'chats') {
+                      if (activeNav !== 'chats') handleNewChat()
+                      if (item.id === 'council') {
+                        setSelectedModel('council')
+                      } else if (selectedModel === 'council') {
+                        setSelectedModel('codeva/abhimanyu')
+                      }
+                      requestAnimationFrame(() => inputRef.current?.focus())
                     } else {
                       if (activeNav !== item.id && activeThreadId) {
                         navigate('/chat')
@@ -5339,8 +5350,8 @@ export default function ChatPage() {
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <Link to="/" className="flex items-center group transition-opacity hover:opacity-90">
-                <CodevaWordmark size={24} />
+              <Link to="/" aria-label="Codeva home" className="flex items-center group transition-opacity hover:opacity-90">
+                {activeThreadId && isMobile ? <CodevaMark size={24}/> : <CodevaWordmark size={24} />}
               </Link>
             </div>
           )}
@@ -5403,7 +5414,7 @@ export default function ChatPage() {
                 </span>
               </div>
             )}
-            {imageUsage && imageUsage.limit !== 'unlimited' && (
+            {Number.isFinite(imageUsage?.limit) && Number.isFinite(imageUsage?.count) && (
               <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-medium mr-2 shadow-sm">
                 <span className="text-yellow-400">⚡ Images:</span>
                 <span className={imageUsage.count >= imageUsage.limit ? 'text-rose-400 font-bold' : 'text-gray-300'}>
@@ -5536,8 +5547,8 @@ export default function ChatPage() {
               )}
               {activeNav === 'chats' ? (
                 messages.length === 0 && !loading ? (
-                  <div className="cv-blank chat-input-safe">
-                    <HeroState userName={userName} />
+                  <div className="cv-blank chat-input-safe" data-mode={selectedModel==='council'?'council':'chat'}>
+                    <HeroState userName={userName} council={selectedModel==='council'} />
                     {(launch || activeProject) && <div className="flex flex-wrap justify-center items-center gap-3 mt-3 text-sm max-w-full">
                       {launch?.pending ? <span role="status">Opening workspace…</span> :
                         launch?.failed ? <><span role="alert">This item could not be opened.</span><button className="underline" onClick={()=>retryLaunch(n=>n+1)}>Retry</button></> :
@@ -5590,12 +5601,12 @@ export default function ChatPage() {
                       transition={{ duration: 0.4, delay: 0.1 }}
                       className="cv-prompts"
                     >
-                      {chatSuggestions.map(({icon: Icon,label,query}) => (
+                      {(selectedModel==='council'?councilSuggestions:chatSuggestions).map(({icon: Icon,label,query}) => (
                         <button key={label} title={query} onClick={() => {
                           setInput(current=>current.trim()?current+'\n'+query:query)
                           inputRef.current?.focus()
                         }}>
-                          <Icon size={16}/>{label}
+                          <Icon size={18}/>{label}<ArrowUp size={14} aria-hidden="true"/>
                         </button>
                       ))}
                     </motion.div>

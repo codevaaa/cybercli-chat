@@ -13,6 +13,9 @@ const count = n => n.toLocaleString()
 const dateLabel = date => new Date(date).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'})
 function Activity({ rows, days }) {
   const [metric, setMetric] = useState('Replies')
+  const [filter, setFilter] = useState('')
+  const options = [...new Set(rows.map(r=>r.model))].sort()
+  const active = options.includes(filter) ? filter : ''
   const dates = new Map()
   const models = new Map()
   const today = new Date()
@@ -23,7 +26,7 @@ function Activity({ rows, days }) {
   const total = { replies:0, input:0, output:0, measured:0 }
   for (const row of rows) {
     const day = dates.get(row.date)
-    if (!day) continue
+    if ((active && row.model !== active) || !day) continue
     day.Replies += row.requests
     day.Input += row.tokens_in
     day.Output += row.tokens_out
@@ -36,8 +39,17 @@ function Activity({ rows, days }) {
     }
     models.set(row.model, summary)
   }
-  if (!total.replies) return <article>No saved replies in this period. <Link to="/chat">Start a chat</Link></article>
+  if (!total.replies && !active) return <article>No saved replies in this period. <Link to="/chat">Start a chat</Link></article>
+  const activity = [...dates.values()]
+  const peak = activity.reduce((a,b)=>a.Replies>=b.Replies?a:b)
+  const report = {days, timeZone:'UTC',model:active||null,total,activity,models:Object.fromEntries(models)}
   return <>
+    <div className="cv-usage-row usage-filter">
+      <label>Model <select aria-label="Filter usage by model" value={active} onChange={e=>setFilter(e.target.value)}>
+        <option value="">All models</option>{options.map(name=><option key={name}>{name}</option>)}
+      </select></label>
+      <a download={'codeva-usage-'+days+'d.json'} href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(report,null,2))}>Download JSON ↓</a>
+    </div>
     <article>
       <div className="cv-counts">
         <div>Saved replies<strong>{count(total.replies)}</strong></div>
@@ -51,7 +63,7 @@ function Activity({ rows, days }) {
         </select>
       </div>
       <ResponsiveContainer width="100%" height={230}>
-        <BarChart data={[...dates.values()]}>
+        <BarChart data={activity}>
           <XAxis dataKey="date" tickFormatter={dateLabel} minTickGap={22} tickLine={false} stroke="currentColor" fontSize={11}/>
           <YAxis width={42} allowDecimals={false} tickFormatter={n=>Intl.NumberFormat('en',{notation:'compact'}).format(n)} axisLine={false} tickLine={false} stroke="currentColor" fontSize={11}/>
           <Tooltip labelFormatter={dateLabel} cursor={{fill:'#d977571c'}} contentStyle={{background:'var(--bg-secondary)',borderRadius:12,border:'1px solid var(--border-medium)'}}/>
@@ -59,13 +71,16 @@ function Activity({ rows, days }) {
             <><Bar stackId="tokens" dataKey="Input" fill="#da7858"/><Bar stackId="tokens" dataKey="Output" fill="#79aea3" radius={[4,4,0,0]}/></>}
         </BarChart>
       </ResponsiveContainer>
+      <div className="usage-insights"><span><strong>{activity.filter(day=>day.Replies>0).length}</strong> active days</span>
+        <span>Peak day <strong>{dateLabel(peak.date)}</strong> · {count(peak.Replies)} replies</span>
+        <span>Token coverage <strong>{Math.round(100*total.measured/total.replies)}%</strong></span></div>
       <p>Days use UTC. Providers reported tokens for {count(total.measured)} of {count(total.replies)} replies.</p>
     </article>
     <article>
       <h2>By model</h2>
       <table><thead><tr><th>Model</th><th>Replies</th><th>Tokens</th></tr></thead>
         <tbody>{[...models].sort((a,b)=>b[1].replies-a[1].replies).map(([model,item])=>
-          <tr key={model}><th scope="row">{model}</th><td>{count(item.replies)}</td><td>{item.measured ? count(item.input + item.output) : '—'}</td></tr>)}</tbody>
+          <tr key={model}><th scope="row">{model}<span className="usage-line" style={{width:(item.replies/total.replies*100)+'%'}}/></th><td>{count(item.replies)}</td><td>{item.measured ? count(item.input + item.output) : '—'}</td></tr>)}</tbody>
       </table>
     </article>
   </>

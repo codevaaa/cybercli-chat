@@ -24,6 +24,14 @@ test('streamed usage reaches daily chat history without counting other users or 
         yield {type:'done'}
       },
     }}})
+    const replies = [{modelId:'alpha',label:'Writer',content:'First take',elapsed:8},{modelId:'beta',label:'Reader',content:'Another view',elapsed:17}]
+    mock.module('../services/llm/councilEngine.js',{exports:{
+      async *runCouncilStream() {
+        yield {type:'council_responses',content:JSON.stringify(replies)}
+        yield {type:'token',content:'Summary'}
+        yield {type:'done'}
+      },
+    }})
     const app = express()
     app.use(express.json())
     app.use('/chat',(await import('./chat.routes.js')).default)
@@ -39,6 +47,13 @@ test('streamed usage reaches daily chat history without counting other users or 
     assert.equal(body.history.length,1)
     const {model,measured,requests,tokens_in,tokens_out} = body.history[0]
     assert.deepEqual([model,measured,requests,tokens_in,tokens_out],['Studio',1,2,18,6])
+    const council = await request(app).post('/chat/'+thread.id+'/messages')
+      .send({messages:[{role:'user',content:'Compare options'}],model:'council'}).expect(200)
+    assert.ok(council.text.includes('council_responses'))
+    const {body:{messages}} = await request(app).get('/chat/'+thread.id+'/messages').expect(200)
+    assert.ok(messages.every(m=>m.user_id==='demo'))
+    assert.deepEqual(messages.find(m=>m.content==='Summary').councilResponses,replies)
+    assert.equal(messages.find(m=>m.content==='Hello').councilResponses,undefined)
   } finally {
     await mongoose.disconnect()
     await mongo.stop()

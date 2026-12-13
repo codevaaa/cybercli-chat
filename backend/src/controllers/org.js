@@ -1,146 +1,178 @@
+import { z } from 'zod'
+import { isObjectIdOrHexString } from 'mongoose'
 import Organization from '../models/Organization.js'
-import OrganizationMember from '../models/OrganizationMember.js'
+import Member from '../models/OrganizationMember.js'
 import User from '../models/User.js'
 
-export const getMyOrgs = async (req, res) => {
-  try {
-    const userDoc = await User.findOne({ supabase_id: req.user.id })
-    if (!userDoc) return res.status(404).json({ error: 'User not found' })
-    
-    const memberships = await OrganizationMember.find({ user_id: userDoc._id }).populate('org_id')
-    const orgs = memberships.map(m => ({
-      ...m.org_id.toObject(),
-      my_role: m.role,
-      my_seat_type: m.seat_type
-    }))
-    res.json({ organizations: orgs })
-  } catch (error) {
-    console.error('Error fetching orgs:', error)
-    res.status(500).json({ error: 'Failed to fetch organizations' })
-  }
+const summaryFields = 'name slug plan status seats_standard seats_premium'
+const manager = member => ['admin', 'owner'].includes(member.role)
+const canJoin = org => ['active', 'trialing'].includes(org.status)
+const role = z.enum(['admin', 'member'])
+const invite = z.object({
+  email: z.string().trim().email().max(254),
+  role: role.default('member'),
+  seat_type: z.enum(['standard', 'premium']).default('standard'),
+}).strict()
+
+function fail(res, status, error) {
+  return res.status(status).json({ error })
 }
 
-export const getOrgDetails = async (req, res) => {
-  try {
-    const { orgId } = req.params
-    const userDoc = await User.findOne({ supabase_id: req.user.id })
-    if (!userDoc) return res.status(404).json({ error: 'User not found' })
-
-    const membership = await OrganizationMember.findOne({ org_id: orgId, user_id: userDoc._id })
-    if (!membership) {
-      return res.status(403).json({ error: 'Not a member of this organization' })
-    }
-
-    const org = await Organization.findById(orgId)
-    const members = await OrganizationMember.find({ org_id: orgId }).populate('user_id', 'full_name email avatar_url')
-
-    res.json({
-      organization: org,
-      members: members.map(m => ({
-        id: m._id,
-        user_id: m.user_id._id,
-        full_name: m.user_id.full_name,
-        email: m.user_id.email,
-        avatar_url: m.user_id.avatar_url,
-        role: m.role,
-        seat_type: m.seat_type,
-        status: m.status,
-        joined_at: m.createdAt
-      })),
-      my_role: membership.role
-    })
-  } catch (error) {
-    console.error('Error fetching org details:', error)
-    res.status(500).json({ error: 'Failed to fetch organization details' })
-  }
+export function validateId(req, res, next, id) {
+  if (!isObjectIdOrHexString(id)) return fail(res, 400, 'Invalid identifier.')
+  next()
 }
 
-export const updateOrgSettings = async (req, res) => {
+export async function loadOrganization(req, res, next, orgId) {
+  if (!isObjectIdOrHexString(orgId)) return fail(res, 400, 'Invalid organization.')
   try {
-    const { orgId } = req.params
-    const { name, settings } = req.body
-    
-    const userDoc = await User.findOne({ supabase_id: req.user.id })
-    if (!userDoc) return res.status(404).json({ error: 'User not found' })
-
-    const membership = await OrganizationMember.findOne({ org_id: orgId, user_id: userDoc._id })
-    if (!membership || !['owner', 'admin'].includes(membership.role)) {
-      return res.status(403).json({ error: 'Requires admin privileges' })
-    }
-
-    const updates = {}
-    if (name) updates.name = name
-    if (settings) updates.settings = settings
-
-    const org = await Organization.findByIdAndUpdate(orgId, { $set: updates }, { new: true })
-    res.json({ organization: org })
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to update organization' })
-  }
+    const account = await User.findOne({supabase_id:req.user.id}).select('_id')
+    if (!account) return fail(res, 404, 'Account not found.')
+    const membership = await Member.findOne({org_id:orgId, user_id:account._id, status:{$in:['active','pending']}})
+    if (!membership) return fail(res, 403, 'Organization unavailable.')
+    const org = await Organization.findById(orgId).select(summaryFields)
+    if (!org) return fail(res, 404, 'Organization not found.')
+    req.team = {org, membership}
+    next()
+  } catch (err) { next(err) }
 }
 
-export const inviteMember = async (req, res) => {
+export async function getMyOrgs(req, res, next) {
   try {
-    const { orgId } = req.params
-    const { email, role = 'member', seat_type = 'standard' } = req.body
-    
-    const userDoc = await User.findOne({ supabase_id: req.user.id })
-    if (!userDoc) return res.status(404).json({ error: 'User not found' })
-
-    const membership = await OrganizationMember.findOne({ org_id: orgId, user_id: userDoc._id })
-    if (!membership || !['owner', 'admin'].includes(membership.role)) {
-      return res.status(403).json({ error: 'Requires admin privileges to invite' })
+    const account = await User.findOne({supabase_id:req.user.id}).select('_id')
+    if (!account) return fail(res, 404, 'Account not found.')
+    const rows = await Member.find({user_id:account._id, status:{$in:['active','pending']}})
+      .sort({createdAt:-1}).populate('org_id', summaryFields)
+    const organizations = []
+    const invitations = []
+    for (const row of rows) {
+      if (!row.org_id) continue
+      const org = row.org_id
+      const details = {my_role:row.role, my_seat_type:row.seat_type, membership_id:row._id}
+      if (row.status==='active') organizations.push({...org.toObject(), ...details})
+      else invitations.push({_id:org._id, name:org.name, status:org.status, ...details})
     }
-
-    const targetUser = await User.findOne({ email })
-    if (!targetUser) {
-      // In a real system, you'd send an email to sign up, but for now we require them to exist
-      return res.status(404).json({ error: 'User with this email not found. They must sign up first.' })
-    }
-
-    const existingMember = await OrganizationMember.findOne({ org_id: orgId, user_id: targetUser._id })
-    if (existingMember) {
-      return res.status(400).json({ error: 'User is already in this organization' })
-    }
-
-    const newMember = await OrganizationMember.create({
-      org_id: orgId,
-      user_id: targetUser._id,
-      role,
-      seat_type,
-      status: 'active' // Auto active for simplicity in this MVP
-    })
-
-    res.json({ message: 'Member invited successfully', member: newMember })
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to invite member' })
-  }
+    res.json({organizations, invitations})
+  } catch (err) { next(err) }
 }
 
-export const removeMember = async (req, res) => {
+export async function getOrgDetails(req, res, next) {
+  const {org, membership} = req.team
+  if (membership.status!=='active') return fail(res,403,'Accept your invitation first.')
   try {
-    const { orgId, memberId } = req.params
-    
-    const userDoc = await User.findOne({ supabase_id: req.user.id })
-    if (!userDoc) return res.status(404).json({ error: 'User not found' })
-
-    const membership = await OrganizationMember.findOne({ org_id: orgId, user_id: userDoc._id })
-    if (!membership || !['owner', 'admin'].includes(membership.role)) {
-      return res.status(403).json({ error: 'Requires admin privileges' })
+    const rows = await Member.find({org_id:org._id}).sort({createdAt:1}).populate('user_id','name email')
+    const seats = {standard:0, premium:0}
+    const members = []
+    for (const row of rows) {
+      seats[row.seat_type]++
+      if (!manager(membership) && row.status!=='active') continue
+      members.push({
+        id:row._id, full_name:row.user_id?.name || '', email:row.user_id?.email || '',
+        role:row.role, seat_type:row.seat_type, status:row.status, joined_at:row.createdAt,
+      })
     }
+    res.json({organization:org, seats, members, my_role:membership.role, membership_id:membership._id})
+  } catch (err) { next(err) }
+}
 
-    const targetMembership = await OrganizationMember.findById(memberId)
-    if (!targetMembership) {
-      return res.status(404).json({ error: 'Member not found' })
-    }
-    
-    if (targetMembership.role === 'owner' && membership.role !== 'owner') {
-      return res.status(403).json({ error: 'Cannot remove the owner' })
-    }
+export async function updateOrgSettings(req, res, next) {
+  const {org, membership} = req.team
+  if (membership.status!=='active' || !manager(membership)) return fail(res,403,'Administrator access required.')
+  const parsed = z.object({name:z.string().trim().min(1).max(100)}).strict().safeParse(req.body)
+  if (!parsed.success) return fail(res,400,'Enter a name of up to 100 characters.')
+  try {
+    const updated = await Organization.findByIdAndUpdate(org._id, {$set:parsed.data}, {returnDocument:'after',runValidators:true}).select(summaryFields)
+    res.json({organization:updated})
+  } catch (err) { next(err) }
+}
 
-    await OrganizationMember.findByIdAndDelete(memberId)
-    res.json({ message: 'Member removed successfully' })
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to remove member' })
-  }
+export async function inviteMember(req, res, next) {
+  const {org, membership} = req.team
+  if (membership.status!=='active' || !manager(membership)) return fail(res,403,'Administrator access required.')
+  const parsed = invite.safeParse(req.body)
+  if (!parsed.success) return fail(res,400,'Check the invitation details.')
+  const {email, seat_type, role} = parsed.data
+  if (role==='admin' && membership.role!=='owner') return fail(res,403,'Only owners can invite admins.')
+  if (!canJoin(org)) return fail(res,409,'The organization plan is inactive.')
+  try {
+    const targets = await User.find({email, status:'active'}).collation({locale:'en',strength:2}).select('_id').limit(2)
+    if (targets.length!==1) return fail(res,404,'Use the email of an existing Codeva account.')
+    const user_id = targets[0]._id
+    const org_id = org._id
+    const capacity = org['seats_'+seat_type]
+    if (await Member.exists({org_id,user_id})) return fail(res,409,'This account is already a member or has an invitation.')
+    // Pending invitations reserve seats. Unnumbered existing members count towards capacity.
+    // The unique slot index resolves simultaneous invitations from multiple server instances.
+    const rows = await Member.find({org_id,seat_type}).select('seat_number')
+    const used = new Set(rows.map(row=>row.seat_number))
+    // Downgrades can leave occupied slots beyond capacity. Limit candidates
+    // to the first N free numbers, where N counts actual remaining seats.
+    let available = capacity - rows.length
+    for (let slot=1; slot<=capacity && available>0; slot++) {
+      if (used.has(slot)) continue
+      available--
+      try {
+        const member = await Member.create({org_id,user_id,role,seat_type,status:'pending',seat_number:slot})
+        return res.status(201).json({member:{id:member._id,status:member.status}})
+      } catch (err) {
+        if (err.code!==11000) throw err
+        if (err.keyPattern?.user_id) return fail(res,409,'This account already has an invitation.')
+        if (!err.keyPattern?.seat_number) throw err
+      }
+    }
+    return fail(res,409,'No '+seat_type+' seats available.')
+  } catch (err) { next(err) }
+}
+
+export async function respondToInvite(req, res, next) {
+  const {org,membership} = req.team
+  const action = req.body?.action
+  if (!['accept','decline'].includes(action)) return fail(res,400,'Choose accept or decline.')
+  if (membership.status!=='pending' || !membership._id.equals(req.params.memberId)) return fail(res,404,'Invitation not found.')
+  if (action==='accept' && !canJoin(org)) return fail(res,409,'The organization plan is inactive.')
+  const filter = {_id:membership._id,org_id:org._id,user_id:membership.user_id,status:'pending'}
+  try {
+    if (action==='accept') {
+      // After a downgrade, existing members keep priority, then the oldest
+      // pending reservations. Simultaneous responses use the same ordering.
+      const tier = membership.seat_type
+      const seats = await Member.find({org_id:org._id,seat_type:tier})
+        .select('status').sort({createdAt:1,_id:1}).lean()
+      const reserved = seats.filter(seat=>seat.status!=='pending').length
+      const position = seats.filter(seat=>seat.status==='pending')
+        .findIndex(seat=>seat._id.equals(membership._id))
+      if (position<0) return fail(res,409,'Invitation already handled.')
+      if (reserved+position>=org['seats_'+tier]) return fail(res,409,'No '+tier+' seats available.')
+    }
+    const row = action==='accept'
+      ? await Member.findOneAndUpdate(filter,{$set:{status:'active'}})
+      : await Member.findOneAndDelete(filter)
+    if (!row) return fail(res,409,'Invitation already handled.')
+    res.json({success:true})
+  } catch (err) { next(err) }
+}
+
+export async function changeRole(req, res, next) {
+  const {org,membership} = req.team
+  if (membership.status!=='active' || membership.role!=='owner') return fail(res,403,'Owner access required.')
+  const parsed = role.safeParse(req.body?.role)
+  if (!parsed.success) return fail(res,400,'Choose admin or member.')
+  try {
+    const member = await Member.findOneAndUpdate(
+      {_id:req.params.memberId,org_id:org._id,role:{$ne:'owner'},status:'active'},
+      {$set:{role:parsed.data}}, {runValidators:true})
+    if (!member) return fail(res,404,'Member unavailable.')
+    res.json({success:true})
+  } catch (err) { next(err) }
+}
+
+export async function removeMember(req, res, next) {
+  const {org,membership} = req.team
+  if (membership.status!=='active' || !manager(membership)) return fail(res,403,'Administrator access required.')
+  const allowed = membership.role==='owner' ? ['admin','member'] : ['member']
+  try {
+    const removed = await Member.findOneAndDelete({_id:req.params.memberId,org_id:org._id,role:{$in:allowed}})
+    if (!removed) return fail(res,404,'Member unavailable.')
+    res.json({success:true})
+  } catch (err) { next(err) }
 }

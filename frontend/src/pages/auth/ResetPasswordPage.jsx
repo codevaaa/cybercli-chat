@@ -1,5 +1,6 @@
+import { authPagePath } from '../../lib/authFlow.js'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Lock, Eye, EyeOff, ArrowRight, Loader2, Check } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuthStore } from '../../stores/authStore.js'
@@ -24,6 +25,7 @@ export default function ResetPasswordPage() {
 }
 
 function ResetPasswordContent() {
+  const [params] = useSearchParams()
   const { updatePassword, loading, error, clearError } = useAuthStore()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -73,7 +75,7 @@ function ResetPasswordContent() {
                   </p>
                 </div>
                 <Link
-                  to="/auth/login"
+                  to={authPagePath('login',params)}
                   className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold text-white bg-accent hover:bg-accent-dark transition-all shadow-sm"
                 >
                   Sign in
