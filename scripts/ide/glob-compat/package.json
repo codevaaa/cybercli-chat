@@ -1,0 +1,9 @@
+{
+  "name": "codeva-build-glob-adapter",
+  "private": true,
+  "version": "1.0.0",
+  "main": "index.cjs",
+  "dependencies": {
+    "glob-modern": "npm:glob@15.0.3"
+  }
+}

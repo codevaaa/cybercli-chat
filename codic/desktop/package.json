@@ -1,7 +1,8 @@
 {
   "name": "codic-desktop",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "private": true,
+  "homepage": "https://www.cybermindcli.info/codic",
   "author": "Codeva",
   "description": "Codic coding workbench for macOS, Windows, and Linux",
   "type": "module",
@@ -82,7 +83,6 @@
     ],
     "mac": {
       "identity": null,
-      "sign": false,
       "notarize": false,
       "icon": "assets/brand/codic-icon.icns",
       "protocols": [
@@ -166,6 +166,7 @@
           ]
         }
       ],
+      "maintainer": "Codeva <codevaaa@users.noreply.github.com>",
       "category": "Development",
       "synopsis": "AI coding workbench"
     }
