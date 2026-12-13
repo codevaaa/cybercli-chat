@@ -71,6 +71,9 @@ function ensurePool(provider) {
   const prefixMap = {
     apinex: 'APINEX',
     seek100: 'SEEK100',
+    crowllm: 'CROWLLM',
+    cantrustai: 'CANTRUSTAI',
+    bazaarlink: 'BAZAARLINK',
     freemodel: 'FREEMODEL',
     unorouter: 'UNOROUTER',
     aihubmix: 'AIHUBMIX',
@@ -134,14 +137,8 @@ export function getKey(provider) {
     return entry.key
   }
 
-  // All keys are in cooldown — return the one that cools down soonest
-  // (better to retry with a possibly-recovered key than to fail entirely)
-  let soonest = pool[0]
-  for (const entry of pool) {
-    if (entry.cooldownUntil < soonest.cooldownUntil) soonest = entry
-  }
-  indices[provider] = (pool.indexOf(soonest) + 1) % pool.length
-  return soonest.key
+  // Respect the cooldown even if all keys failed. Let the gateway fail over.
+  return null
 }
 
 /**

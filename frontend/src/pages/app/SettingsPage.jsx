@@ -1,17 +1,17 @@
+import ApiKeysPage from '../public/ApiKeysPage'
+import {UsagePanel} from './UsagePage'
 import './workspaceSettings.css'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, createContext, useContext } from 'react'
 import { useNavigate, Link, useLocation } from 'react-router-dom'
 import useSettingsStore from '../../stores/settingsStore.js'
 import {
-  X, User, Shield, CreditCard, Zap, Plug, Settings2,
+  Search, X, User, Shield, CreditCard, Zap, Plug, Settings2,
   Moon, Sun, Monitor, ChevronLeft, Check, Bell, Volume2,
   Type, Palette, Save, Camera, AlertCircle, Code2, Copy, Activity,
   Gift, Users, Terminal
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Skeleton } from '../../components/ui/Skeleton.jsx'
-import { Tooltip } from '../../components/ui/Tooltip.jsx'
+import { useQuery } from '@tanstack/react-query'
 import api from '../../lib/api.js'
 import { useAuthStore } from '../../stores/authStore.js'
 import InviteFriendsModal from '../../components/invite/InviteFriendsModal.jsx'
@@ -44,6 +44,19 @@ function SectionHeading({ children }) {
   )
 }
 
+const RowLabel = createContext(undefined)
+const descriptions={
+  general:'Name, appearance, chat font, language, voice and notifications',
+  account:'Sign-in details, password and account deletion',
+  privacy:'Chat history, personalization and data exports',
+  billing:'Your current plan and subscription',
+  capabilities:'Tools and features for your assistant',
+  connectors:'Services connected to your workspace',
+  usage:'Replies, token counts and model activity',
+  'api-keys':'Create and revoke developer keys',
+  extensions:'Tools for desktop, browsers and code editors',
+  invite:'Share your referral link and invite friends',
+}
 function FieldRow({ label, hint, children }) {
   return (
     <div className="cv-setting-row flex items-start justify-between gap-6 py-4 border-b border-border-subtle last:border-0">
@@ -51,7 +64,7 @@ function FieldRow({ label, hint, children }) {
         <p className="text-sm font-medium text-foreground-primary">{label}</p>
         {hint && <p className="text-xs text-foreground-muted mt-0.5">{hint}</p>}
       </div>
-      <div className="flex-shrink-0">{children}</div>
+      <div className="flex-shrink-0"><RowLabel.Provider value={label}>{children}</RowLabel.Provider></div>
     </div>
   )
 }
@@ -60,6 +73,7 @@ function Toggle({ checked, onChange }) {
   return (
     <button
       role="switch"
+      aria-label={useContext(RowLabel)}
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       className={`relative w-10 h-5.5 rounded-full transition-colors duration-200 focus:outline-none ${
@@ -88,6 +102,7 @@ function ThemePills({ value, onChange }) {
       {opts.map(opt => (
         <button
           key={opt.id}
+          aria-pressed={value===opt.id}
           onClick={() => onChange(opt.id)}
           className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors ${
             value === opt.id
@@ -110,6 +125,7 @@ function SpeedPills({ value, onChange }) {
       {opts.map(opt => (
         <button
           key={opt}
+          aria-pressed={value===opt}
           onClick={() => onChange(opt)}
           className={`px-3 py-1.5 text-xs font-medium transition-colors ${
             value === opt
@@ -127,6 +143,7 @@ function SpeedPills({ value, onChange }) {
 function SelectInput({ value, onChange, options, className = '' }) {
   return (
     <select
+      aria-label={useContext(RowLabel)}
       value={value}
       onChange={e => onChange(e.target.value)}
       className={`text-sm text-foreground-primary bg-background-tertiary border border-border-subtle rounded-xl px-3 py-2 focus:outline-none focus:border-accent transition-colors appearance-none pr-8 ${className}`}
@@ -490,249 +507,6 @@ function ConnectorsTab() {
   )
 }
 
-function UsageTab() {
-  const userId = useAuthStore(s => s.user?.id)
-  const { data: history = [], isLoading: loading, isError, refetch } = useQuery({
-    queryKey: ['usageHistory', userId, 'all'],
-    queryFn: async () => {
-      const { data } = await api.get('/usage/history')
-      return data.history || []
-    }
-  })
-
-  return (
-    <div className="space-y-6">
-      <SectionHeading>Model Analytics</SectionHeading>
-      <p className="text-sm text-foreground-muted mb-4 leading-relaxed">
-        Saved replies by day and model. <Link to="/usage" className="text-accent underline">Explore chat usage</Link>
-      </p>
-
-      {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-border-subtle gap-4" style={{ background: 'var(--bg-secondary)' }}>
-              <div className="space-y-2">
-                <Skeleton variant="text" width="200px" />
-                <Skeleton variant="text" width="100px" />
-              </div>
-              <Skeleton variant="rectangular" width="80px" height="24px" className="rounded-full" />
-            </div>
-          ))}
-        </div>
-      ) : isError ? <button onClick={() => refetch()}>Could not load usage. Retry</button> : history.length === 0 ? (
-        <div className="p-6 text-center border border-border-subtle rounded-2xl" style={{ background: 'var(--bg-secondary)' }}>
-          <Activity className="w-8 h-8 mx-auto text-foreground-muted mb-3 opacity-50" />
-          <p className="text-sm text-foreground-muted">No usage data found.</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {history.map((row, i) => (
-            <div
-              key={i}
-              className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-border-subtle gap-4"
-              style={{ background: 'var(--bg-secondary)' }}
-            >
-              <div>
-                <p className="text-sm font-bold text-foreground-primary truncate max-w-[200px] sm:max-w-[300px]">
-                  {row.model}
-                </p>
-                <p className="text-xs text-foreground-muted mt-1">
-                  {row.date}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold text-orange-400 uppercase tracking-widest px-2.5 py-1 rounded-full bg-orange-500/10 border border-orange-500/20">
-                  {row.requests} replies
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function DeveloperTab() {
-  const userId = useAuthStore(s => s.user?.id)
-  const queryClient = useQueryClient()
-  const [keyName, setKeyName] = useState('')
-  const [newKey, setNewKey] = useState(null)
-  const [error, setError] = useState(null)
-  const [copySuccess, setCopySuccess] = useState(false)
-
-  const { data: keys = [], isLoading: loading, isError: keysFailed, refetch: reloadKeys } = useQuery({
-    queryKey: ['apiKeys', userId],
-    queryFn: async () => {
-      const { data } = await api.get('/api-keys')
-      if (!Array.isArray(data)) throw new Error('Invalid key list')
-      return data
-    }
-  })
-
-  const createMutation = useMutation({
-    mutationFn: async (name) => {
-      const { data } = await api.post('/api-keys', { name })
-      return data
-    },
-    onSuccess: (data) => {
-      setNewKey(data.key)
-      setKeyName('')
-      queryClient.invalidateQueries({ queryKey: ['apiKeys', userId] })
-    },
-    onError: (err) => setError(err.response?.data?.error || 'Failed to create API key.')
-  })
-
-  const revokeMutation = useMutation({
-    mutationFn: async (id) => await api.delete(`/api-keys/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['apiKeys', userId] }),
-    onError: () => setError('Failed to revoke API key.')
-  })
-
-  const handleCreate = (e) => {
-    e.preventDefault()
-    if (!keyName.trim()) return
-    setError(null)
-    createMutation.mutate(keyName.trim())
-  }
-
-  const handleRevoke = (id) => {
-    if (!confirm('Are you sure you want to revoke this API key? This cannot be undone.')) return
-    setError(null)
-    revokeMutation.mutate(id)
-  }
-
-  const handleCopy = () => {
-    if (!newKey) return
-    navigator.clipboard.writeText(newKey)
-    setCopySuccess(true)
-    setTimeout(() => setCopySuccess(false), 2000)
-  }
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-sm text-foreground-muted mb-4 leading-relaxed">
-          API keys allow you to integrate Codeva completions programmatically into your scripts, CLI tools, and development workflows. Keep your keys secret.
-        </p>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 p-3 rounded-xl text-sm border" style={{ background: 'rgba(220,38,38,0.08)', borderColor: 'rgba(220,38,38,0.2)', color: '#FCA5A5' }}>
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* New Key Display Box */}
-      <AnimatePresence>
-        {newKey && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0 }}
-            className="rounded-2xl border p-5 relative overflow-hidden mb-4"
-            style={{ borderColor: 'rgba(217,119,87,0.25)', background: 'rgba(217,119,87,0.05)' }}
-          >
-            <div className="relative z-10">
-              <h4 className="text-sm font-semibold mb-2 flex items-center gap-1.5" style={{ color: '#D97757' }}>
-                <Zap className="w-4 h-4" />
-                API Key Generated Successfully
-              </h4>
-              <p className="text-xs text-foreground-muted mb-3">
-                Make sure to copy your API key now. You won't be able to see it again!
-              </p>
-              <div className="flex items-center gap-2 bg-background-tertiary border border-border-subtle rounded-xl p-2.5">
-                <code className="text-xs font-mono text-foreground-primary flex-1 break-all select-all">
-                  {newKey}
-                </code>
-                <button
-                  onClick={handleCopy}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors shrink-0"
-                  style={{ background: '#D97757' }}
-                >
-                  {copySuccess ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copySuccess ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-              <button
-                onClick={() => setNewKey(null)}
-                className="mt-3 text-xs text-foreground-muted hover:text-foreground-secondary underline"
-              >
-                Close
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Create Key Form */}
-      <form onSubmit={handleCreate} className="flex gap-2 items-center">
-        <TextInput
-          value={keyName}
-          onChange={setKeyName}
-          placeholder="Key name (e.g. VS Code Extension)"
-          className="flex-1"
-        />
-        <button
-          type="submit"
-          disabled={!keyName.trim()}
-          className="px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-colors shrink-0 disabled:opacity-50"
-          style={{ background: '#D97757' }}
-        >
-          Create key
-        </button>
-      </form>
-
-      {/* Keys List */}
-      <div className="space-y-3 mt-6">
-        <SectionHeading>Active Keys</SectionHeading>
-        {loading ? (
-          <div className="space-y-2">
-            {[1, 2].map(i => (
-              <div key={i} className="flex items-center justify-between p-4 rounded-xl border border-border-subtle" style={{ background: 'var(--bg-secondary)' }}>
-                <div className="space-y-2">
-                  <Skeleton variant="text" width="150px" />
-                  <Skeleton variant="text" width="250px" />
-                  <Skeleton variant="text" width="180px" className="h-2" />
-                </div>
-                <Skeleton variant="rectangular" width="60px" height="30px" className="rounded-lg" />
-              </div>
-            ))}
-          </div>
-        ) : keysFailed ? <button onClick={() => reloadKeys()}>Could not load keys. Retry</button> : keys.length === 0 ? (
-          <p className="text-sm text-foreground-muted italic">No active API keys found.</p>
-        ) : (
-          <div className="space-y-2">
-            {keys.map(k => (
-              <div
-                key={k._id}
-                className="flex items-center justify-between p-4 rounded-xl border border-border-subtle"
-                style={{ background: 'var(--bg-secondary)' }}
-              >
-                <div>
-                  <p className="text-sm font-medium text-foreground-primary">{k.name}</p>
-                  <code className="text-xs font-mono text-foreground-muted">{k.key}</code>
-                  <p className="text-[10px] text-foreground-muted mt-1">
-                    Created {new Date(k.created_at).toLocaleDateString()}
-                    {k.last_used_at && ` · Last used ${new Date(k.last_used_at).toLocaleDateString()}`}
-                  </p>
-                </div>
-                <button
-                  onClick={() => handleRevoke(k._id)}
-                  className="text-xs font-medium text-red-500 hover:text-red-400 transition-colors px-3 py-1.5 rounded-lg border border-red-500/20 bg-red-500/5 hover:bg-red-500/10"
-                >
-                  Revoke
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
 function InviteTab({ onOpenModal }) {
   const [copied, setCopied] = useState(false)
 
@@ -912,6 +686,8 @@ const DEFAULT_SETTINGS = {
 export default function SettingsPage() {
   const navigate = useNavigate()
   const location = useLocation()
+  const [query,setQuery]=useState('')
+  const visibleTabs=TABS.filter(tab=>(tab.label+' '+descriptions[tab.id]).toLowerCase().includes(query.trim().toLowerCase()))
   const [activeTab, setActiveTab] = useState('general')
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
   const [saving, setSaving] = useState(false)
@@ -970,6 +746,8 @@ export default function SettingsPage() {
   }, [location.pathname])
 
   const handleTabChange = (tabId) => {
+    setQuery('')
+    window.scrollTo(0,0)
     if (tabId === 'general') navigate('/settings')
     else if (tabId === 'privacy') navigate('/settings/security')
     else if (tabId === 'capabilities') navigate('/settings/personas')
@@ -1255,13 +1033,14 @@ export default function SettingsPage() {
   }
 
   const tabContent = {
+    usage: <UsagePanel/>,
     general:      <GeneralTab      settings={settings} onUpdate={handleUpdate} />,
     account:      <AccountTab      settings={settings} onUpdate={handleUpdate} onChangePassword={handleChangePassword} onDeleteAccount={handleDeleteAccount} />,
     privacy:      <PrivacyTab      settings={settings} onUpdate={handleUpdate} onDownloadData={handleDownloadData} />,
     billing:      <BillingTab      userPlan={userPlan} onUpgrade={handleUpgradeToPro} onManageBilling={handleManageBilling} />,
     capabilities: <CapabilitiesTab settings={settings} onUpdate={handleUpdate} />,
     connectors:   <ConnectorsTab />,
-    'api-keys':   <DeveloperTab />,
+    'api-keys':   <ApiKeysPage embedded/>,
     extensions:   <ExtensionsTab />,
     invite:       <InviteTab       onOpenModal={() => setShowInviteModal(true)} />,
   }
@@ -1276,7 +1055,7 @@ export default function SettingsPage() {
         initial={{ opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-5xl rounded-2xl border border-border-subtle overflow-hidden"
+        className="cv-settings-frame"
         style={{ background: 'var(--bg-elevated)', minHeight: '600px' }}
       >
         <div className="cv-settings-layout flex h-full min-h-[600px]">
@@ -1301,8 +1080,13 @@ export default function SettingsPage() {
               {TABS.map(tab=><option key={tab.id} value={tab.id}>{tab.label}</option>)}
             </select>
             {/* Nav items */}
-            <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto">
-              {TABS.map(tab => (
+            <nav aria-label="Settings categories">
+              <label className="cv-preference-search"><Search size={16}/><input type="search" value={query} aria-label="Find settings" placeholder="Find settings" onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{
+                if(e.key==='Enter' && visibleTabs.length) handleTabChange(visibleTabs[0].id)
+                if(e.key==='Escape') setQuery('')
+              }}/></label>
+              {!visibleTabs.length && <p role="status">No matching sections.</p>}
+              {visibleTabs.map(tab => (
                 <button
                   key={tab.id}
                   aria-current={activeTab===tab.id ? "page" : undefined}
@@ -1338,13 +1122,15 @@ export default function SettingsPage() {
           </div>
 
           {/* Right panel */}
-          <div className="cv-settings-panel flex-1 min-w-0">
+          <div className="cv-settings-panel flex-1 min-w-0" aria-busy={saving}>
             <div className="p-8">
               {/* Tab heading */}
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-semibold text-foreground-primary">
-                  {TABS.find(t => t.id === activeTab)?.label}
-                </h2>
+              <div className="cv-settings-heading">
+                <div>
+                  <Link to="/profile">Your profile ↗</Link>
+                  <h1>{TABS.find(t => t.id === activeTab)?.label}</h1>
+                  <p>{descriptions[activeTab]}</p>
+                </div>
                 {saving && (
                   <motion.div
                     className="w-4 h-4 rounded-full border-2 border-accent border-t-transparent"
@@ -1366,7 +1152,7 @@ export default function SettingsPage() {
                   >
                     <AlertCircle className="w-4 h-4 flex-shrink-0" />
                     {error}
-                    <button onClick={() => setError(null)} className="ml-auto">
+                    <button aria-label="Dismiss error" onClick={() => setError(null)} className="ml-auto">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </motion.div>

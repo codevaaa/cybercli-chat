@@ -1,5 +1,5 @@
 
-.cv-profile-content{max-width:970px;margin:clamp(36px,10vh,110px) auto;display:grid;grid-template-columns:1fr 1.2fr;gap:24px}
+.cv-profile-content{max-width:1080px;margin:clamp(26px,5vh,58px) auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px}
 .cv-profile-content section,.cv-profile-content nav{border:1px solid var(--border-medium);border-radius:25px;background:var(--bg-secondary);padding:26px;overflow:hidden;margin:0}
 .cv-profile-content>section{padding:0}
 .cv-profile-cover{height:165px;position:relative;overflow:hidden;background:linear-gradient(125deg,#331f2a,#b25038 55%,#ffb077);perspective:480px}
@@ -21,9 +21,18 @@
 .cv-profile dt{color:var(--text-secondary);font-size:13px}
 .cv-profile dd{font:30px Georgia;margin-top:5px;text-transform:capitalize}
 .cv-profile-content nav{margin-top:20px;padding:6px 24px}
-.cv-profile nav a{display:flex;align-items:center;gap:15px;padding:20px 0}
+.cv-profile nav a{display:flex;align-items:center;gap:15px;padding:15px 0}
 .cv-profile nav a+a{border-top:1px solid var(--border-subtle)}
 .cv-profile nav a svg:last-child{margin-left:auto}
 .cv-profile nav a:hover,.cv-profile nav svg:first-child{color:#d97757}
 @media(max-width:740px){.cv-profile-content{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.cv-profile-cover i{animation:none}}
+
+.cv-account-home #profile-usage{max-width:1080px;margin:auto;scroll-margin-top:32px;border-top:1px solid var(--border-medium);padding-top:24px}
+.cv-account-label,.cv-account-label a{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:14px}
+.cv-account-label a,.cv-account-label svg{color:#d97757}
+.cv-account-home .cv-usage section{padding-top:20px;max-width:none}
+.cv-account-home .cv-usage section>h2{font:clamp(30px,4vw,44px) Georgia,serif;letter-spacing:-.04em}
+.cv-account-home .cv-profile-cover{background:radial-gradient(circle at 70% 130%,#f2b17d,transparent 52%),linear-gradient(115deg,#1a2336,#914339 65%,#dc8661)}
+.cv-profile-content .cv-profile-identity>button{color:var(--text-primary);background:var(--bg-tertiary);border-radius:30px}
+.cv-profile-content dd{font-variant-numeric:tabular-nums}

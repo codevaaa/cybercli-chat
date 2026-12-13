@@ -1,3 +1,4 @@
+import { resolveAgentModel as resolveModel } from '../services/llm/codevaRoutes.js'
 import { Router } from 'express'
 import { checkLimiter, writingHandler } from './writing.routes.js'
 import { requestLifetime } from '../services/llm/requestLifetime.js'
@@ -33,7 +34,7 @@ router.post('/', optionalAuth, async (req, res) => {
   }
   res.setHeader('Cache-Control', 'no-store, no-transform')
   // Public catalog friendly name uses the same Madhav route as the agent API.
-  const model = requestedModel === 'madhav' ? 'llm7/deepseek-v3.1:671b-terminus' : requestedModel
+  const model = typeof requestedModel === 'string' ? resolveModel(requestedModel) : requestedModel
   if (model != null && typeof model !== 'string') return res.status(400).json({ error: 'model must be a string' })
   if (model === 'council' && !getPlan(req.user?.plan).features.council) {
     return res.status(403).json({ error: 'Council requires a paid Codeva plan. Choose Automatic routing or upgrade your account.' })

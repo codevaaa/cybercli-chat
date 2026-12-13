@@ -1,3 +1,4 @@
+import { resolveAgentModel as resolveModel } from '../services/llm/codevaRoutes.js'
 import { Router } from 'express'
 import { randomUUID } from 'crypto'
 import { authenticateCLI, requireAuth } from '../middleware/auth.js'
@@ -18,22 +19,6 @@ router.use((req, res, next) => {
   Promise.resolve(authenticate(req, res, next)).catch(next)
 })
 
-/** Friendly Codeva names → gateway model ids (same map as agent.routes). */
-const MODEL_NAME_MAP = {
-  ravan: 'codeva-ravan-v1',
-  abhimanyu: 'cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  madhav: 'llm7/deepseek-v3.1:671b-terminus',
-  yudhishthir: 'nvidia/llama-3.1-nemotron-70b',
-  bheem: 'llm7/qwen3-235b',
-  arjun: 'llm7/codestral-latest',
-  nakul: 'llm7/GLM-4.6V-Flash',
-  sahadeva: 'gemini/gemini-2.5-pro',
-  chanakya: 'groq/deepseek-r1-distill-70b',
-  shiv: 'llm7/kimi-k2.6',
-  panchayat: 'council',
-  auto: 'auto',
-}
-
 /** In-memory IDE session registry (machine/workspace metadata). */
 const ideSessions = new Map()
 
@@ -51,15 +36,6 @@ async function resolveIdeAuth(req, res) {
   const err = new Error('Authentication required (Bearer token or x-cli-session)')
   err.status = 401
   throw err
-}
-
-function resolveModel(model) {
-  if (!model) return 'auto'
-  const lower = String(model).toLowerCase()
-  if (MODEL_NAME_MAP[lower]) return MODEL_NAME_MAP[lower]
-  // codeva/ravan → ravan
-  const short = lower.replace(/^codeva\//, '')
-  return MODEL_NAME_MAP[short] || model
 }
 
 function openaiMessageFromResult(result) {

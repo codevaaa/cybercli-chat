@@ -87,6 +87,10 @@ function Activity({ rows, days }) {
 }
 
 export default function UsagePage() {
+  return <main className="cv-directory"><WorkspaceBar/><UsagePanel standalone/></main>
+}
+
+export function UsagePanel({standalone = false}) {
   const userId = useAuthStore(s=>s.user?.id)
   const [days, setDays] = useState(28)
   const { data, isError, isFetching, refetch } = useQuery({
@@ -96,13 +100,11 @@ export default function UsagePage() {
       if (!Array.isArray(data?.history)) throw new Error('Missing history')
       return data.history
     },
-    retry:1,
+    enabled:Boolean(userId), retry:1,
   })
-  return <main className="cv-directory cv-usage">
-    <WorkspaceBar/>
-    <section>
-      <small>Workspace / Analytics</small>
-      <h1>Chat usage</h1>
+  return <div className="cv-usage">
+    <section aria-label="Chat activity">
+      {standalone ? <><small>Workspace / Analytics</small><h1>Chat usage</h1></> : <h2>Chat usage</h2>}
       <div className="cv-usage-row">
         <div><Link to="/codic/account">Codic usage ↗</Link><Link to="/settings/api-keys">API keys ↗</Link></div>
         <div>{[7,28,90].map(n=><button key={n} aria-pressed={days===n} onClick={()=>setDays(n)}>{n} days</button>)}
@@ -111,5 +113,5 @@ export default function UsagePage() {
       {isError && <p role="alert">Unable to refresh usage. <button onClick={()=>refetch()}>Retry</button></p>}
       {data ? <Activity key={days} rows={data} days={days}/> : isFetching && <p role="status">Loading usage…</p>}
     </section>
-  </main>
+  </div>
 }

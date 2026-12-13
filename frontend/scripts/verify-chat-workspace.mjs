@@ -51,6 +51,9 @@ try {
       if(!id) records.push(item)
       return route.fulfill({json:kind==='projects'?item:{workflow:item}})
     }
+    if(url.pathname==='/api/v1/models') return route.fulfill({json:{models:[
+      {id:'crowllm/configured/particle-1:free',provider:'CrowLLM',model:'particle-1:free',tier:'free'}
+    ]}})
     if(url.pathname==='/api/v1/agent/models') return route.fulfill({json:{models:[
       {id:'auto',name:'Auto'},{id:'codeva/arjun',name:'Arjun'},{id:'locked',name:'Premium',locked:true}
     ]}})
@@ -178,6 +181,11 @@ try {
   await page.goto(origin+'/chat',{waitUntil:'domcontentloaded', timeout:45000})
   const message=page.getByLabel('Message Codeva',{exact:true})
   await message.waitFor()
+  await page.getByLabel('Choose model, Abhimanyu').click()
+  await page.getByText('More models',{exact:true}).click()
+  await page.getByLabel('Find a model or provider').fill('crowllm')
+  await page.getByText('particle-1:free',{exact:true}).click()
+  await page.getByLabel('Choose model, particle-1:free').waitFor()
   const replies=[{label:'Writer',content:'A clear answer',elapsed:10},{label:'Reader',content:'It works',elapsed:7}]
   const transcript=[{role:'user',content:'Compare'},{role:'assistant',content:'The summary',councilResponses:replies}]
   await page.route('**/api/v1/chat',route=>route.request().method()==='POST'

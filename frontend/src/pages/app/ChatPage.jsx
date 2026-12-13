@@ -39,42 +39,12 @@ const ImageGeneratorWidget = lazy(() => import('../../components/chat/ImageGener
 // ─── Constants ──────────────────────────────────────────────────────────────
 
 import { MODELS, workspaceModel } from './workspaceModels'
-const EXTRA_MODELS = [
-  { id: 'huggingface/thecnical/cybermindcli',  name: 'Codeva',            tag: 'Codeva', color: '#7C3AED', desc: 'The proprietary flagship model of Codeva. Unmatched reasoning, security analysis, and specialized technical operations.', kali: false, caps: ['code', 'research'] },
-  { id: 'opencode/deepseek-v4-flash',          name: 'Vyas',                  tag: 'Vyas',     color: '#0D9488', desc: 'The omniscient researcher. Deeply searches the web to compile definitive answers.', kali: false, caps: ['research'] },
-  { id: 'apifreellm/gpt-4o',                   name: 'Bheem',                tag: 'Bheem',     color: '#3B82F6', desc: 'The reliable powerhouse. Versatile and capable for everyday intelligence tasks with high accuracy.', kali: false, caps: ['vision', 'code'] },
-  { id: 'council',                             name: 'Panchayat',            tag: 'Panchayat', color: '#D97757', desc: 'The council of minds. Streams your query to multiple minds simultaneously.', kali: false, caps: ['research'] },
-  { id: 'huggingface/deepseek-ai/DeepSeek-R1-Distill-Llama-70B', name: 'Chanakya', tag: 'Chanakya', color: '#00A3FF', desc: 'The grand strategist. Explicit chain-of-thought reasoning for multi-step problem solving.', kali: false, caps: ['research'] },
-  { id: 'openrouter/gpt-4o-mini',              name: 'Nakul',                 tag: 'Nakul',    color: '#8B5CF6', desc: 'The skilled strategist. Fast, capable, and multimodal.', kali: false, caps: ['vision', 'speed'] },
-  { id: 'gemini/gemini-2.5-pro',               name: 'Sahadeva',              tag: 'Sahadeva', color: '#4285F4', desc: 'The wise seer. High-speed intelligence with enormous context window.', kali: false, caps: ['vision', 'research'] },
-  { id: 'mistral/mistral-large-latest',        name: 'Vayu',                  tag: 'Vayu',     color: '#F97316', desc: 'The swift wind. Top-tier reasoning and logic capabilities.', kali: false, caps: ['code', 'research'] },
-  { id: 'groq/llama-3.1-70b',                  name: 'Yudhishthira',          tag: 'Yudhishthir', color: '#FFD21E', desc: 'The righteous elder. Open-weights flagship model built for balanced output.', kali: false },
-  { id: 'huggingface/Qwen/Qwen2.5-72B-Instruct', name: 'Vikrama',             tag: 'Vikrama',  color: '#FF6B35', desc: 'The multilingual emperor. Broad multilingual and cross-cultural intelligence.', kali: false },
-  { id: 'huggingface/Qwen/Qwen2.5-Coder-32B-Instruct', name: 'Vishwakarma',   tag: 'Vishwakarma', color: '#ED8936', desc: 'The divine architect. Trained on millions of code repositories.', kali: false },
-  { id: 'opencode/qwen3.7-max',                name: 'Sanjaya',               tag: 'Sanjaya',  color: '#059669', desc: 'The visionary observer. Real-time web knowledge with deep reasoning.', kali: false },
-  { id: 'opencode/minimax-m2.5',               name: 'Narada',                tag: 'Narada',   color: '#047857', desc: 'The swift messenger. Rapid web-search capabilities for instant, cited facts.', kali: false },
-  { id: 'opencode/nemotron-3-ultra-free',      name: 'Brahma',                tag: 'Brahma',   color: '#6D28D9', desc: 'The supreme creator. NVIDIA Nemotron 3 Ultra — unmatched reasoning power, free tier.', kali: false },
-  { id: 'opencode/mimo-v2.5-free',             name: 'Garuda',                tag: 'Garuda',   color: '#DC2626', desc: 'The divine eagle. Xiaomi MiMo V2.5 — fast multilingual reasoning.', kali: false },
-  { id: 'opencode/nemotron-3.5-lightning-free', name: 'Indra',                 tag: 'Indra',    color: '#2563EB', desc: 'The lightning king. NVIDIA Nemotron 3.5 Lightning — ultra-fast responses.', kali: false },
-  { id: 'opencode/laguna-s-2.1-free',          name: 'Varuna',                tag: 'Varuna',   color: '#0891B2', desc: 'The ocean lord. Laguna S 2.1 — deep reasoning with vast knowledge.', kali: false },
-  { id: 'opencode/ox-alpha-free',              name: 'Kubera',                tag: 'Kubera',   color: '#CA8A04', desc: 'The wealth keeper. Ox Alpha — powerful general intelligence, free.', kali: false },
-  { id: 'image-gen',                           name: 'Chitrakar',             tag: 'Chitrakar',color: '#E11D48', desc: 'The divine painter. Generates stunning, high-quality images using backend API.', kali: false },
-  
-  // Backing models restored from previous version
-  { id: 'gemini/gemini-2.5-flash',                               name: 'Sahadeva',              tag: 'Sahadeva',    color: '#4285F4', desc: 'The wise seer. High-speed multimodal intelligence with enormous context window for documents and media.', kali: false },
-  { id: 'nvidia/llama-3.1-nemotron-70b',                         name: 'Dronacharya',           tag: 'Dronacharya', color: '#76B900', desc: 'The grand master. Research-grade academic reasoning for deep technical tasks and complex instruction.', kali: false },
-  { id: 'cerebras/llama-3.1-8b',                                 name: 'Abhimanyu (Speed)',     tag: 'Abhimanyu',   color: '#EC4899', desc: 'The lightning striker. Powered by wafer-scale silicon delivering unmatched sub-100ms response speed.', kali: false },
-  { id: 'huggingface/meta-llama/Llama-3.3-70B-Instruct',         name: 'Yudhishthira (Llama)',  tag: 'Yudhishthir', color: '#FFD21E', desc: 'The righteous elder. High-parameter open-weights flagship model built for balanced, ethical, quality output.', kali: false },
-  { id: 'huggingface/mistralai/Mixtral-8x7B-Instruct-v0.1',      name: 'Saptarishi',            tag: 'Saptarishi',  color: '#FF4D88', desc: 'The seven sages. Mixture-of-experts architecture combining the wisdom of seven specialized expert models.', kali: false },
-  { id: 'huggingface/NousResearch/Hermes-3-Llama-3.1-70B',       name: 'Parashurama',           tag: 'Parashurama', color: '#9F7AEA', desc: 'The agentic warrior. Specialized for tool use, function calling, and autonomous agentic orchestration.', kali: false },
-  { id: 'huggingface/cognitivecomputations/dolphin-2.9.4-llama3-70b', name: 'Ashwatthama',   tag: 'Ashwatthama', color: '#38B2AC', desc: 'The free warrior. Uncensored high-parameter intelligence for unrestricted debate and creative thinking.', kali: true },
-  { id: 'huggingface/cognitivecomputations/dolphin-2.9.2-qwen2.5-72b', name: 'Kali',         tag: 'Kali',        color: '#FF0055', desc: '🔥 The destroyer of limits. Fully uncensored 72B flagship — maximum freedom of thought, unfiltered intelligence.', kali: true },
-  { id: 'huggingface/cognitivecomputations/dolphin-2.9.3-mistral-nemo-12b', name: 'Rudra',    tag: 'Rudra',       color: '#EF4444', desc: 'The fierce one. Uncensored edge model built for raw unconstrained intelligence at high speed.', kali: true },
-  { id: 'huggingface/defog/sqlcoder-70b-v1.5',                   name: 'Agastya',               tag: 'Agastya',     color: '#D69E2E', desc: 'The sage of data. Specialized in translating natural language into precise, optimized SQL queries.', kali: false },
-  { id: 'openrouter/moonshotai/moonshot-v1-8k',                  name: 'Karna',                 tag: 'Karna',       color: '#6366F1', desc: 'The focused archer. High-precision model from Moonshot AI, perfect for long-context understanding.', kali: false },
-]
+import { useProviderModels, ModelBrowser } from './ProviderModels.jsx'
 
-
+const EXTRA_MODELS = ['Bheem', 'Nakul', 'Chanakya', 'Sahadeva', 'Shiv', 'Yudhishthir'].map(name => ({
+  id: 'codeva/' + name.toLowerCase(), name, tag: name,
+  reasoning: !['Bheem', 'Nakul'].includes(name),
+}))
 
 const NAV_ITEMS = [
   { id: 'search',         label: 'Search',         icon: Search        },
@@ -578,7 +548,8 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  const allAvailableModels = [...MODELS, ...EXTRA_MODELS]
+  const catalog = useProviderModels(userPlan, open || selectedModel.includes('/configured/') || selectedModel.endsWith('/default'))
+  const allAvailableModels = [...MODELS, ...EXTRA_MODELS, ...catalog.models]
   const selected = allAvailableModels.find(m => m.id === selectedModel) || MODELS[1]
   const baseModels = MODELS.filter(m => m.id !== 'council')
   const isAdaptive = selectedModel === 'council'
@@ -657,36 +628,11 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
                 </div>
               </div>
             ) : showMore ? (
-              <div className="flex flex-col max-h-[300px] overflow-y-auto">
-                <div className="flex items-center gap-2 px-3 py-2 border-b border-border-subtle bg-background-secondary/30">
-                  <button
-                    onClick={() => setShowMore(false)}
-                    className="text-xs font-semibold text-foreground-muted hover:text-foreground-primary"
-                  >
-                    ← Back
-                  </button>
-                  <span className="text-xs font-medium text-foreground-secondary">More Models</span>
-                </div>
-                <div className="p-1">
-                  {EXTRA_MODELS.map((model) => {
-                    const isSelected = selectedModel === model.id
-                    return (
-                      <button
-                        key={model.id}
-                        onClick={() => {
-                          onSelect(model.id)
-                          setOpen(false)
-                          setShowMore(false)
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-foreground-primary/5 transition-all flex items-center justify-between"
-                      >
-                        <span className="text-[13px] text-foreground-primary">{model.name}</span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-foreground-primary shrink-0" />}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
+              <ModelBrowser catalog={catalog} selected={selectedModel}
+                extras={EXTRA_MODELS.map(m => ({...m, locked: m.reasoning && (!userPlan || userPlan === 'free'), plan:'Pro'}))}
+                onBack={() => setShowMore(false)}
+                onUpgrade={() => { setOpen(false); onRequirePro?.() }}
+                onSelect={id => { onSelect(id); setOpen(false); setShowMore(false) }} />
             ) : (
               <div className="p-1">
                 {baseModels.map((model) => {
@@ -740,18 +686,13 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
                 <div className="h-px bg-border-subtle my-1" />
                 <button
                   onClick={() => {
-                    if (userPlan === 'free' || !userPlan) {
-                      if (onRequirePro) onRequirePro()
-                      else alert('More Models are only available for Pro users. Please upgrade your plan.')
-                      return
-                    }
                     setShowMore(true)
                   }}
                   className="w-full text-left px-3 py-2 rounded-lg hover:bg-foreground-primary/5 transition-all flex items-center justify-between text-foreground-secondary"
                 >
                   <div className="flex items-center gap-2">
                     <span className="text-[13px]">More models</span>
-                    {userPlan === 'free' && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-accent/20 text-accent uppercase tracking-wider">PRO</span>}
+
                   </div>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -4440,31 +4381,7 @@ export default function ChatPage() {
       console.error('Failed to get token:', e)
     }
 
-    // ── OVERRIDES ──
-    if (deepResearchEnabled && activeModel !== 'opencode/deepseek-v4-flash' && activeModel !== 'council') {
-      activeModel = 'opencode/deepseek-v4-flash'
-    }
-
-    // ── AUTO-MODEL INTELLIGENCE ──
-    // When model is set to default (Abhimanyu), detect intent and route to specialized model
-    if (activeModel === 'codeva/abhimanyu' && !deepResearchEnabled) {
-      const lowerText = userText.toLowerCase()
-      // Code intent → Ravan (brute-force coder)
-      const codePatterns = /\b(write|code|function|implement|debug|fix|refactor|class|component|api|endpoint|script|program|algorithm|regex|sql|html|css|javascript|python|typescript|react|node|rust|golang)\b/i
-      if (codePatterns.test(lowerText) && lowerText.length > 20) {
-        activeModel = 'codeva-ravan-v1'
-      }
-      // Research/analysis intent → DeepSeek (deep reasoning)
-      const researchPatterns = /\b(explain|analyze|compare|research|summarize|review|evaluate|difference between|pros and cons|how does|why does|what is the|in-depth|detailed analysis)\b/i
-      if (researchPatterns.test(lowerText) && lowerText.length > 40) {
-        activeModel = 'opencode/deepseek-v4-pro'
-      }
-      // Image intent → Gemini Vision (handled by gateway, but also route early)
-      if (/\b(image|photo|picture|screenshot|diagram|chart|graph|visual)\b/i.test(lowerText) && (lowerText.includes('analyze') || lowerText.includes('describe') || lowerText.includes('what'))) {
-        activeModel = 'gemini/gemini-2.5-flash'
-      }
-    }
-
+    // Respect the selected provider. Task routing is managed by the server.
     // ── IMAGE GENERATION AUTO-INTERCEPT ──
     const isImageRequest = activeModel === 'image-gen' || (activeModel !== 'council' && imageGenerationEnabled && /^(draw|generate image|create an image|make an image|paint)/i.test(userText.trim()))
     

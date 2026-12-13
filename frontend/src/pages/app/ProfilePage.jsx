@@ -1,3 +1,4 @@
+import {UsagePanel} from './UsagePage'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, CreditCard, Users, Laptop, Pencil, Settings, ChartColumn } from 'lucide-react'
@@ -11,7 +12,7 @@ import './profile.css'
 const destinations = [
   ['/codic/account', 'Codic account', Laptop],
   ['/app/org', 'Organizations', Users],
-  ['/usage', 'Usage stats', ChartColumn],
+  ['#profile-usage', 'View usage below', ChartColumn],
   ['/settings/billing', 'Billing & plan', CreditCard],
   ['/settings', 'Account settings', Settings],
 ]
@@ -82,9 +83,9 @@ export default function ProfilePage() {
     staleTime: 60_000,
     retry: 1,
   })
-  return <main className="cv-directory cv-profile">
+  return <main className="cv-directory cv-account-home">
     <WorkspaceBar/>
-    <div className="cv-profile-content">
+    <div className="cv-profile-content cv-profile">
       <section aria-label="Your profile">
         <div className="cv-profile-cover" aria-hidden="true">
           {[0,1,2,3,4,5,6,7].map(i => <i key={i} style={{'--ring': i}}/>)}
@@ -111,11 +112,15 @@ export default function ProfilePage() {
           {isError && <p role="alert">Could not refresh activity. <button disabled={isFetching} onClick={() => refetch()}>Try again</button></p>}
         </section>
         <nav aria-label="Manage account">
-          {destinations.map(([to, label, Icon]) => <Link to={to} key={to}>
+          {destinations.map(([to, label, Icon]) => <Link to={to} key={to} onClick={to.startsWith('#') ? () => document.getElementById('profile-usage')?.focus() : undefined}>
             <Icon size={18} aria-hidden/>{label}<ArrowUpRight size={17} aria-hidden/>
           </Link>)}
         </nav>
       </div>
+    </div>
+    <div id="profile-usage" tabIndex={-1}>
+      <div className="cv-account-label"><span><ChartColumn size={17}/> Activity report</span><Link to="/usage">Full report <ArrowUpRight size={15}/></Link></div>
+      <UsagePanel/>
     </div>
   </main>
 }
