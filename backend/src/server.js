@@ -19,6 +19,7 @@ import { fileURLToPath } from 'url'
 import authRoutes from './routes/auth.routes.js'
 import chatRoutes from './routes/chat.routes.js'
 import completionsRoutes from './routes/completions.routes.js'
+import careersRoutes from './routes/careers.routes.js'
 import modelsRoutes from './routes/models.routes.js'
 import settingsRoutes from './routes/settings.routes.js'
 import personasRoutes from './routes/personas.routes.js'
@@ -70,10 +71,6 @@ import { PLANS } from './config/plans.js'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-console.log('Supabase URL:', process.env.SUPABASE_URL ? 'SET' : 'NOT SET')
-console.log('Supabase Key:', process.env.SUPABASE_SERVICE_KEY ? 'SET' : 'NOT SET')
-console.log('MongoDB URI:', process.env.MONGODB_URI ? 'SET' : 'NOT SET')
-
 const app = express()
 app.set('trust proxy', 1) // Trust first proxy (Render/Vercel) to fix express-rate-limit X-Forwarded-For issue
 const PORT = process.env.PORT || 3000
@@ -105,7 +102,7 @@ app.use(helmet({
 
 app.use(cors({
   origin: (origin, callback) => {
-    const whitelist = process.env.FRONTEND_URL?.split(',') || []
+    const whitelist = process.env.FRONTEND_URL?.split(',').map(value => value.trim()) || []
     const defaults = [
       'http://localhost:5173',
       'http://localhost:3000',
@@ -117,11 +114,13 @@ app.use(cors({
       'https://cybermindcli.info',
       'https://www.cybermindcli.info'
     ]
-    const isChromeExtension = typeof origin === 'string' && origin.startsWith('chrome-extension://')
-    if (!origin || whitelist.includes(origin) || defaults.includes(origin) || origin === 'https://codeva-chat.vercel.app' || origin === 'https://codeva.vercel.app' || isChromeExtension) {
+    const extensionId = /^chrome-extension:\/\/([a-p]{32})$/.exec(origin || '')?.[1]
+    const allowedIds = process.env.CHROME_EXTENSION_IDS?.split(',').map(id => id.trim()).filter(Boolean)
+    const isChromeExtension = extensionId && (!allowedIds?.length || allowedIds.includes(extensionId))
+    if (!origin || whitelist.includes(origin) || defaults.includes(origin) || isChromeExtension) {
       callback(null, true)
     } else {
-      callback(new Error('Not allowed by CORS'))
+      callback(Object.assign(new Error('Not allowed by CORS'), { status: 403 }))
     }
   },
   credentials: true,
@@ -207,6 +206,7 @@ app.get('/', (req, res) => {
 app.use('/api/v1/auth', authRoutes)
 app.use('/api/v1/chat', chatRoutes)
 app.use('/api/v1/completions', completionsRoutes)
+app.use('/api/v1/careers', careersRoutes)
 app.use('/api/v1/models', modelsRoutes)
 app.use('/api/v1/settings', settingsRoutes)
 app.use('/api/v1/personas', personasRoutes)
@@ -254,10 +254,11 @@ app.use((req, res) => {
 // Error handler
 app.use(errorHandler)
 
-// Connect to MongoDB then listen
-const server = http.createServer(app)
-
-connectMongoDB().then(async () => {
+// Loading the app for a build check must not seed data, fork a worker or bind
+// a public port. The normal node src/server.js entry point performs startup.
+async function startServer() {
+  const server = http.createServer(app)
+  await connectMongoDB()
   // Seed feedback testimonials if none exist
   try {
     const feedbackCount = await Feedback.countDocuments()
@@ -333,7 +334,6 @@ connectMongoDB().then(async () => {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Codeva API server running on port ${PORT}`)
-    console.log(`Environment: ${process.env.NODE_ENV || 'development'}`)
     if (!useFallbackMode() && process.env.DOSSIER_WORKER_ENABLED !== 'false') {
       const worker = fork(fileURLToPath(new URL('./services/dossier/worker.js', import.meta.url)), [], { stdio: 'inherit', windowsHide: true })
       worker.on('error', () => console.error('Dossier worker could not start'))
@@ -350,6 +350,13 @@ connectMongoDB().then(async () => {
       }, 10 * 60 * 1000) // every 10 minutes
     }
   })
-})
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  startServer().catch(() => {
+    console.error('API server startup failed.')
+    process.exitCode = 1
+  })
+}
 
 export default app

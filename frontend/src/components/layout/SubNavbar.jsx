@@ -22,6 +22,7 @@ const ROUTE_LABELS = {
   '/blog': { label: 'Blog' },
   '/docs': { label: 'Docs' },
   '/downloads': { label: 'Downloads' },
+  '/codic': { label: 'Codic' },
   '/downloads/windows': { label: 'Windows' },
   '/downloads/mac': { label: 'macOS' },
   '/downloads/linux': { label: 'Linux' },

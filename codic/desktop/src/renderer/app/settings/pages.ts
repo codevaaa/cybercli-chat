@@ -24,7 +24,7 @@ export interface FieldSection { title?: string; fields: SettingField[] }
 export type SpecialPageId =
   | 'configuration' | 'personalization' | 'keyboard-shortcuts' | 'mcp' | 'skills' | 'hooks' | 'providers'
   | 'worktrees' | 'environments' | 'archived-chats' | 'storage' | 'account' | 'usage' | 'debug' | 'about'
-  | 'appearance' | 'project' | 'snapshots' | 'integrations' | 'plugins' | 'scheduled-tasks' | 'connections'
+  | 'appearance' | 'mini-pets' | 'project' | 'snapshots' | 'integrations' | 'plugins' | 'scheduled-tasks' | 'connections'
 
 export type SettingsPage =
   | { slug: string; label: string; group: string; kind: 'fields'; sections: FieldSection[]; resettable?: boolean }
@@ -42,7 +42,6 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
       { title: 'Application', fields: [
         { key: 'localeOverride', label: 'App language', description: 'Auto detect follows your system.', control: { type: 'select', options: opts(['', 'Auto detect'], ['en', 'English']) } },
         { key: 'launchAtLogin', label: 'Launch at login', description: 'Open Codic when you sign in to this computer.', control: toggle },
-        { key: 'autoInstallUpdatesWhenIdle', label: 'Update app when idle', description: 'Restart to install updates while the computer is inactive.', control: toggle },
         { key: 'confirm-before-close', label: 'Confirm before closing', control: { type: 'select', options: opts(['never', 'Never'], ['keyboardOnly', 'Close shortcut only'], ['always', 'Always']) } },
         { key: 'preventSleepWhileRunning', label: 'Prevent sleep while running', description: 'Keep the computer awake while a turn is running.', control: toggle },
         { key: 'tray-enabled', label: 'Show tray icon', control: toggle },
@@ -108,6 +107,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   },
   { slug: 'worktrees', label: 'Worktrees', group: 'Coding', kind: 'special', id: 'worktrees', search: ['Worktree', 'Branch folder'] },
   { slug: 'environments', label: 'Environments', group: 'Coding', kind: 'special', id: 'environments', search: ['Setup script', 'Cleanup script'] },
+  { slug: 'mini-pets', label: 'Mini & Pets', group: 'App', kind: 'special', id: 'mini-pets', search: ['Companion','3D pet','Create pet','Mini'] },
   { slug: 'snapshots', label: 'SnapShots', group: 'Coding', kind: 'special', id: 'snapshots', search: ['Snapshot', 'Capture', 'Screenshot'] },
   { slug: 'scheduled-tasks', label: 'Scheduled Tasks', group: 'Coding', kind: 'special', id: 'scheduled-tasks', search: ['Schedule', 'Automation', 'Recurring'] },
   { slug: 'hooks-settings', label: 'Hooks', group: 'Coding', kind: 'special', id: 'hooks', search: ['Hook', 'Lifecycle command'] },
@@ -125,7 +125,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { slug: 'usage', label: 'Usage', group: 'Account', kind: 'special', id: 'usage', search: ['Credits', 'Tokens', 'Requests'] },
 
   { slug: 'debug', label: 'Debug', group: 'System', kind: 'special', id: 'debug', search: ['Diagnostics', 'Logs', 'Trace'] },
-  { slug: 'about', label: 'About', group: 'System', kind: 'special', id: 'about', search: ['Version', 'Updates'] },
+  { slug: 'about', label: 'About', group: 'System', kind: 'special', id: 'about', search: ['Version', 'Updates', 'Automatic update checks', 'Download updates', 'Update app when idle'] },
 ]
 
 export const SETTINGS_SLUGS: ReadonlySet<string> = new Set(SETTINGS_PAGES.map((p) => p.slug))

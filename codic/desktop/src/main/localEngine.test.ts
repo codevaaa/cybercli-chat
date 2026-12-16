@@ -4,12 +4,12 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AppServerMessage, CodicRuntimeEvent } from '../shared/contracts.js'
 import { emptyState, reduce, threadItems } from '../renderer/app/threadStore.js'
-import { checkGitReadCommand, describeRunError, LocalEngine, type EngineRuntime } from './localEngine.js'
+import { reviewPatch, checkGitReadCommand, describeRunError, LocalEngine, type EngineRuntime } from './localEngine.js'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
 
-function setup(opts: { stateFile?: string } = {}) {
+function setup(opts: { stateFile?: string; readGoal?(id: string): string | undefined } = {}) {
   const started: Array<Record<string, any>> = []
   const cancelled: string[] = []
   const decisions: Array<{ approvalId: string; decision: string }> = []
@@ -26,7 +26,7 @@ function setup(opts: { stateFile?: string } = {}) {
     runtime, emit: (m) => messages.push(m), isAllowedPath: (p) => p.startsWith('/proj') || p.startsWith('C:\\proj'),
     loadModels: async () => ({ models: [{ id: 'ravan', name: 'Ravan', provider: 'codeva' }, { id: 'pro', name: 'Pro', locked: true }] }),
     loadAccount: async () => ({ user: { id: 'u1', email: 'a@b.c', plan: 'free' }, limits: { monthlyTokens: { used: 25, limit: 100, resetsAt: '2030-01-01T00:00:00Z' } } }),
-    newId: () => `id${++counter}`, now: () => 1_700_000_000_000 + counter, stateFile: opts.stateFile,
+    newId: () => `id${++counter}`, now: () => 1_700_000_000_000 + counter, stateFile: opts.stateFile, readGoal: opts.readGoal,
   })
   const feed = (taskId: string, ...events: CodicRuntimeEvent[]) => { for (const e of events) engine.handleRuntimeEvent(e, taskId) }
   const state = () => messages.reduce(reduce, emptyState())
@@ -36,6 +36,52 @@ function setup(opts: { stateFile?: string } = {}) {
 const agent = (event: any): CodicRuntimeEvent => ({ type: 'agent_event', runId: 'r', event })
 const CWD = '/proj/app'
 const text = (t: string) => [{ type: 'text', text: t }]
+
+describe('Thread goals and usage', () => {
+  it('checks the saved cap for every invocation, including helpers, compaction and re-opened chats', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'codic-goal-'))
+    dirs.push(dir)
+    let budgetCredits = 0
+    const opts = { stateFile: path.join(dir, 'engine.json'), readGoal: () => JSON.stringify({ goal: 'Review setup', budgetCredits }) }
+    const h = setup(opts)
+    const { thread } = await h.engine.request('thread/start', { cwd: CWD }) as any
+    const next = { threadId: thread.id, input: text('check'), goal: 'outdated' }
+    await expect(h.engine.request('turn/start', next)).rejects.toThrow('credit cap')
+    expect(h.started).toHaveLength(0)
+    budgetCredits = 1
+    await h.engine.request('turn/start', next)
+    const { taskId, instructions } = h.started[0]
+    expect(instructions).toContain('Review setup')
+    expect(instructions).not.toContain('outdated')
+    h.feed(taskId, agent({ type: 'usage', inputTokens: 700, outputTokens: 200 }))
+    expect(h.cancelled).toEqual([])
+    h.feed(taskId, { type: 'subagent_progress', runId: 'r', agentId: 'helper-a', label: 'Reader', skill: 'research', status: 'done', model: 'auto', inputTokens: 80, outputTokens: 20 })
+    expect(h.cancelled).toEqual([taskId])
+    h.feed(taskId, { type: 'run_finished', runId: 'r', reason: 'cancelled' })
+    expect(h.state().usage[thread.id].totalTokens).toBe(1000)
+    expect(threadItems(h.state(), thread.id)[0].error).toMatch(/credit cap/)
+    await expect(h.engine.request('thread/compact/start', next)).rejects.toThrow('credit cap')
+    const other = setup(opts)
+    const restored = (await other.engine.request('thread/resume', next) as any).thread
+    expect(restored.tokenUsage.totalTokens).toBe(1000)
+    await other.engine.request('thread/rollback', { threadId: thread.id, numTurns: 1 })
+    await expect(other.engine.request('turn/start', next)).rejects.toThrow('credit cap')
+    budgetCredits = 2
+    await other.engine.request('turn/start', next)
+    expect(other.started).toHaveLength(1)
+  })
+  it('only removes a newly created chat if it still has no turns', async () => {
+    const h = setup()
+    const { thread } = await h.engine.request('thread/start', { cwd: CWD }) as any
+    await h.engine.request('thread/delete', { threadId: thread.id, onlyIfEmpty: true })
+    await expect(h.engine.request('thread/read', { threadId: thread.id })).rejects.toThrow('no longer exists')
+    const kept = (await h.engine.request('thread/start', { cwd: CWD }) as any).thread.id
+    await h.engine.request('turn/start', { threadId: kept, input: text('hello') })
+    expect(await h.engine.request('thread/delete', { threadId: kept, onlyIfEmpty: true })).toEqual({ deleted: false })
+    await h.engine.request('turn/interrupt', { threadId: kept, turnId: 'stale' })
+    expect(h.cancelled).toEqual([])
+  })
+})
 
 describe('LocalEngine turns', () => {
   it('streams a reply that the renderer reducer renders', async () => {
@@ -125,7 +171,7 @@ describe('LocalEngine approvals', () => {
     expect(s.pending).toHaveLength(0)
   })
 
-  it('maps file edits to a file change request and remembers approve-for-chat', async () => {
+  it('maps file edits to a file change request and keeps shell commands separate from file approval', async () => {
     const h = setup()
     const { thread } = await h.engine.request('thread/start', { cwd: CWD }) as any
     await h.engine.request('turn/start', { threadId: thread.id, input: text('x') })
@@ -134,7 +180,9 @@ describe('LocalEngine approvals', () => {
     expect(h.state().pending[0].method).toBe('item/fileChange/requestApproval')
     h.engine.respond('ap1', 'm', { decision: 'acceptForSession' })
     h.feed(taskId, { type: 'approval_required', runId: 'r', approvalId: 'ap2', toolName: 'run_command', input: { command: 'ls' }, summary: 's', unsandboxed: true })
-    expect(h.decisions.map((d) => [d.approvalId, d.decision])).toEqual([['ap1', 'allow'], ['ap2', 'allow']])
+    expect(h.state().pending).toHaveLength(1)
+    h.engine.respond('ap2', 'm', { decision: 'decline' })
+    expect(h.decisions.map((d) => [d.approvalId, d.decision])).toEqual([['ap1', 'allow'], ['ap2', 'deny']])
     expect(h.state().pending).toHaveLength(0)
   })
 })
@@ -227,12 +275,16 @@ describe('LocalEngine threads, config and data', () => {
   it('serves models, account and usage, and explains unsupported methods', async () => {
     const h = setup()
     const models = await h.engine.request('model/list', {}) as any
+    await expect(h.engine.request('model/list', { modelProvider:'codeva' })).resolves.toEqual(models)
+    await expect(h.engine.request('model/list', { modelProvider:'other' })).rejects.toThrow('Codeva gateway')
+    await expect(h.engine.request('config/value/write', {keyPath:'model_provider', value:'other'})).rejects.toThrow('Codeva gateway')
+    await expect(h.engine.request('config/read', {})).resolves.toMatchObject({ customProviders:false })
     expect(models.defaultModel).toBe('ravan')
     expect(models.data[1]).toMatchObject({ slug: 'pro', locked: true })
     expect(((await h.engine.request('account/read', {}) as any).user)).toMatchObject({ plan: 'free' })
     expect(((await h.engine.request('account/rateLimits/read', {}) as any).rateLimits.secondary.usedPercent)).toBe(25)
-    expect(await h.engine.request('skills/list', {})).toEqual({ data: [] })
-    await expect(h.engine.request('review/start', {})).rejects.toThrow('not available in this build')
+    expect(await h.engine.request('skills/list', {})).toMatchObject({ data:expect.arrayContaining([expect.objectContaining({scope:'built-in',name:'trace-bug'})]) })
+    await expect(h.engine.request('review/start', {})).rejects.toThrow('Select the uncommitted changes')
     await expect(h.engine.request('nope', {})).rejects.toThrow('not supported')
   })
 
@@ -257,5 +309,51 @@ describe('helpers', () => {
     expect(describeRunError('401 Unauthorized')).toMatch(/Sign in/)
     expect(describeRunError('429 rate limit')).toMatch(/usage limit/)
     expect(describeRunError('')).toBe('The task stopped before it finished.')
+  })
+})
+
+describe('Codic task context', () => {
+  it('keeps the transcript and compacts model history only on success', async () => {
+    const h = setup()
+    const { thread } = await h.engine.request('thread/start', { cwd: CWD }) as any
+    const threadId = thread.id
+    await expect(h.engine.request('thread/compact/start', { threadId })).rejects.toThrow('Send a message')
+    await h.engine.request('turn/start', { threadId, input: text('Original') })
+    h.feed(h.started[0].taskId, agent({ type: 'text', text: 'Long response' }), { type: 'run_finished', runId: 'r', reason: 'end_turn' })
+    await h.engine.request('thread/compact/start', { threadId })
+    expect(h.started[1]).toMatchObject({ readOnly: true, subagentsEnabled: false })
+    h.feed(h.started[1].taskId, { type: 'run_finished', runId: 'r', reason: 'cancelled' })
+    await h.engine.request('thread/compact/start', { threadId })
+    expect(h.started[2].messages[0].content).toBe('Original')
+    h.feed(h.started[2].taskId, agent({ type: 'text', text: 'Short summary' }), { type: 'run_finished', runId: 'r', reason: 'end_turn' })
+    await h.engine.request('turn/start', { threadId, input: text('Continue') })
+    expect(h.started[3].messages.map((m: any) => m.content)).toEqual(['Continue from this conversation summary.', 'Short summary', 'Continue'])
+    expect((await h.engine.request('thread/read', { threadId }) as any).thread.turns).toHaveLength(4)
+  })
+
+  it('enforces read-only settings, includes the goal and updates one helper card', async () => {
+    const h = setup()
+    await h.engine.request('config/batchWrite', { edits: [
+      { keyPath: 'parallel_helpers', value: '2' },
+      { keyPath: 'sandbox_mode', value: 'read-only' },
+      { keyPath: 'developer_instructions', value: 'Use Jest.' },
+    ] })
+    const { thread } = await h.engine.request('thread/start', { cwd: CWD }) as any
+    await h.engine.request('turn/start', { threadId: thread.id, goal: 'Review coverage', input: text('Read') })
+    expect(h.started[0]).toMatchObject({ readOnly: true, maxParallelSubagents: 2 })
+    expect(h.started[0].instructions).toContain('Use Jest.\nCurrent goal: Review coverage')
+    const task = h.started[0].taskId
+    const helper = { type: 'subagent_progress', runId: 'r', skill: 'research', agentId: 'a', model: 'auto', label: 'Explore' } as const
+    h.feed(task, { ...helper, status: 'running' }, { ...helper, status: 'done', summary: 'Verified' })
+    expect(threadItems(h.state(), thread.id)[0].items.filter(i => i.type === 'helper')).toEqual([expect.objectContaining({ status: 'done', report: 'Verified' })])
+    h.feed(task, { type: 'approval_required', runId: 'r', approvalId: 'ac', toolName: 'write_file', input: {}, summary: 'Write', unsandboxed: false })
+    expect(h.decisions.at(-1)?.decision).toBe('deny')
+  })
+
+  it('omits sensitive files and long patches from review', () => {
+    const result = reviewPatch('diff --git a/.env b/.env\n+private\ndiff --git a/a.js b/a.js\n+token = 123\n+public\n' + 'x'.repeat(50000))
+    expect(result).not.toMatch(/private|123/)
+    expect(result).toContain('+public')
+    expect(result).toContain('truncated')
   })
 })

@@ -32,7 +32,7 @@ export function describeFailure(failure) {
  */
 export function createChecker({ request, maxPerPass = 8, concurrency = 3 }) {
   const cache = new Map()
-  let requests = 0
+  let requests = 0, generation = 0
 
   const remember = (key, value) => {
     cache.set(key, value)
@@ -41,25 +41,32 @@ export function createChecker({ request, maxPerPass = 8, concurrency = 3 }) {
 
   async function checkSentence(text, spans, index, options) {
     const span = spans[index], sentence = text.slice(span.start, span.end)
-    const from = (spans[index - 1] || span).start, to = (spans[index + 1] || span).end
+    const from = Math.max((spans[index - 1] || span).start, span.start - MAX_SENTENCE)
+    const to = Math.min((spans[index + 1] || span).end, span.end + MAX_SENTENCE)
     const context = text.slice(from, to)
     const body = { text: context, range: { start: span.start - from, end: span.end - from }, goals: options.goals || {}, dictionary: options.dictionary || [] }
     requests++
-    const response = await request(body)
+    let response
+    try { response = await request(body) } catch { return { failure: classifyFailure(null) } }
     if (!response || response.error || response.status !== 200) return { failure: classifyFailure(response) }
     let data
     try { data = JSON.parse(response.body) } catch { return { failure: { kind: 'unavailable', status: 200, message: 'The proofreading response was not valid.' } } }
-    if (!Array.isArray(data.issues)) return { failure: { kind: 'unavailable', status: 200, message: 'The proofreading response was not valid.' } }
+    if (!Array.isArray(data?.issues)) return { failure: { kind: 'unavailable', status: 200, message: 'The proofreading response was not valid.' } }
     const offset = span.start - from
+    let lastEnd = 0
     const issues = data.issues.flatMap(issue => {
+      if (!issue || typeof issue.original !== 'string' || !issue.original || typeof issue.suggestion !== 'string' || issue.lowConfidence) return []
       const start = issue.start - offset
-      if (!Number.isInteger(issue.start) || start < 0 || start + issue.original.length > sentence.length || sentence.slice(start, start + issue.original.length) !== issue.original) return []
+      if (!Number.isInteger(issue.start) || start < lastEnd || start + issue.original.length > sentence.length || sentence.slice(start, start + issue.original.length) !== issue.original) return []
+      lastEnd = start + issue.original.length
       return [{ original: issue.original, suggestion: issue.suggestion, type: issue.type, reason: issue.reason, start, end: start + issue.original.length, source: 'ai' }]
     })
     return { issues, tone: data.tone, requestId: data.requestId }
   }
 
   async function check(text, options = {}) {
+    const revision = generation
+    const current = () => revision === generation && !options.signal?.aborted && (!options.valid || options.valid())
     const spans = splitSentences(text)
     const salt = hashText(JSON.stringify([options.goals || {}, options.dictionary || []]))
     const keys = spans.map(span => `${salt}:${hashText(text.slice(span.start, span.end))}:${span.end - span.start}`)
@@ -73,9 +80,10 @@ export function createChecker({ request, maxPerPass = 8, concurrency = 3 }) {
     let failure = null, tone = null, requestId = null
     const queue = pending.slice(0, options.maxPerPass ?? maxPerPass)
     const worker = async () => {
-      while (queue.length && !failure) {
+      while (queue.length && !failure && current()) {
         const index = queue.shift()
         const result = await checkSentence(text, spans, index, options)
+        if (!current()) return
         if (result.failure) { failure = result.failure; return }
         tone = result.tone || tone; requestId = result.requestId || requestId
         remember(keys[index], { sentence: text.slice(spans[index].start, spans[index].end), issues: result.issues })
@@ -89,8 +97,8 @@ export function createChecker({ request, maxPerPass = 8, concurrency = 3 }) {
       for (const issue of hit.issues) issues.push({ ...issue, start: issue.start + span.start, end: issue.end + span.start })
     })
     const skippedLong = spans.filter(span => span.end - span.start > MAX_SENTENCE)
-    const complete = !failure && unchecked.length === skippedLong.length
-    return { issues, unchecked, complete, failure, tone, requestId, more: !failure && unchecked.length > skippedLong.length }
+    const complete = current() && !failure && !unchecked.length
+    return { issues, unchecked, complete, failure, tone, requestId, more: current() && !failure && unchecked.length > skippedLong.length }
   }
 
   // Cached AI issues for the current text; never sends a request.
@@ -103,7 +111,7 @@ export function createChecker({ request, maxPerPass = 8, concurrency = 3 }) {
     })
   }
 
-  return { check, peek, get requests() { return requests }, get size() { return cache.size }, clear: () => cache.clear() }
+  return { check, peek, get requests() { return requests }, get size() { return cache.size }, clear() { generation++; cache.clear() } }
 }
 
 // AI issues win; a local issue stays only where it overlaps no AI issue.

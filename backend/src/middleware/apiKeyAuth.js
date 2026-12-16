@@ -60,13 +60,13 @@ export const requireApiKey = async (req, res, next) => {
     ApiKey.updateOne(
       { _id: apiKeyDoc._id },
       { $set: { last_used_at: new Date() }, $inc: { usage_count: 1 } }
-    ).exec()
+    ).exec().catch(() => console.warn('API key usage could not be updated.'))
 
     req.user = user
     req.apiKey = apiKeyDoc
     next()
-  } catch (error) {
-    console.error('API Key Auth Error:', error)
+  } catch {
+    console.error('API key lookup failed.')
     res.status(500).json({
       error: {
         message: "Internal server error during authentication.",

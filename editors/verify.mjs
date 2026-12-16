@@ -14,7 +14,8 @@ const allowed = ['nameShort', 'nameLong', 'applicationName', 'dataFolderName', '
 for (const key of new Set([...Object.keys(old), ...Object.keys(product)])) if (!allowed.includes(key)) assert.deepEqual(product[key], old[key])
 assert.equal(product.nameLong, IDE_PRODUCT_NAME)
 assert.equal(product.extensionsGallery.serviceUrl, 'https://open-vsx.org/vscode/gallery')
-const manifest = JSON.parse(fs.readFileSync(path.join(checkout, 'extensions/codeva-studio/package.json'), 'utf8'))
+const studio = process.argv.includes('--packaged') ? path.join(root, 'VSCode-win32-x64/resources/app/extensions/codeva-studio') : path.join(checkout, 'extensions/codeva-studio')
+const manifest = JSON.parse(fs.readFileSync(path.join(studio, 'package.json'), 'utf8'))
 assert.equal(manifest.contributes.viewsContainers.activitybar.length, 1)
 assert.equal(manifest.contributes.configuration.properties['codeva.apiBaseUrl'].default, publicApiUrl(process.env.CODEVA_IDE_API_BASE_URL || IDE_PRODUCTION_API))
 assert.equal(product.updateUrl, `${manifest.contributes.configuration.properties['codeva.apiBaseUrl'].default}/editor-updates`)
@@ -25,8 +26,10 @@ assert.ok(!Object.values(product.trustedExtensionAuthAccess).flat().some(id => i
 assert.deepEqual(product.extensionEnabledApiProposals['codeva.codeva-studio'], ['defaultChatParticipant', 'chatParticipantAdditions', 'terminalSelection'])
 assert.equal(manifest.contributes.chatParticipants[0].id, 'codeva.mrcodevaa')
 assert.equal(manifest.contributes.chatParticipants[0].isDefault, true)
-for (const file of ['extension.cjs', 'client.cjs', 'preview.cjs', 'view.js', 'view.css', 'workbench.cjs', 'auth.cjs', 'chat.cjs', 'session.cjs', 'features.cjs']) {
-  assert.equal(fs.readFileSync(path.join(checkout, 'extensions/codeva-studio', file), 'utf8'), fs.readFileSync(path.join(root, 'studio-client', file), 'utf8'))
+assert.ok(manifest.contributes.views.codeva.some(view => view.id === 'codeva.specs'))
+assert.equal(manifest.version, JSON.parse(fs.readFileSync(path.join(root, 'studio-client/package.json'), 'utf8')).version)
+for (const file of ['extension.cjs', 'client.cjs', 'preview.cjs', 'view.js', 'view.css', 'workbench.cjs', 'auth.cjs', 'chat.cjs', 'session.cjs', 'features.cjs', 'specs.cjs', 'specExplorer.cjs', 'taskHandoff.cjs']) {
+  assert.equal(fs.readFileSync(path.join(studio, file), 'utf8'), fs.readFileSync(path.join(root, 'studio-client', file), 'utf8'))
   assert.ok(!/llmGateway|DossierEngine|process\.env.*(?:API_KEY|PROVIDER)/.test(fs.readFileSync(path.join(root, 'studio-client', file), 'utf8')))
 }
 assert.ok(manifest.contributes.menus['terminal/context'].some(item => item.command === 'codeva.askAboutTerminal'))

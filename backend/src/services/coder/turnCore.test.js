@@ -35,6 +35,9 @@ test('estimateTokens counts content and tool calls, minimum 1', () => {
   assert.equal(core.estimateTokens([{ role: 'user', content: 'a'.repeat(40) }]), 10)
   const withCalls = core.estimateTokens([{ role: 'assistant', content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'x' } }] }])
   assert.ok(withCalls > 1)
+  const mixed = [{ content: [{ type: 'text', text: 'abcd' }, { type: 'image_url' }] }]
+  assert.equal(core.estimateTokens(mixed), 257)
+  assert.ok(core.estimateTokens(mixed, [{ name: 'example' }]) > 257)
 })
 
 test('checkQuota rejects exhausted quota and inputs larger than the remainder', () => {

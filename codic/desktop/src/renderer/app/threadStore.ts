@@ -51,7 +51,9 @@ export function loadThread(state: ThreadState, thread: Thread): ThreadState {
   const activeTurn = { ...state.activeTurn }
   const running = (thread.turns ?? []).find((t) => t.status === 'inProgress')
   if (running) activeTurn[thread.id] = running.id
-  return { ...state, threads: { ...state.threads, [thread.id]: { ...thread, turns: thread.turns ?? [] } }, items, turnStatus, turnError, activeTurn }
+  else delete activeTurn[thread.id]
+  const usage = thread.tokenUsage ? { ...state.usage, [thread.id]: thread.tokenUsage } : state.usage
+  return { ...state, usage, threads: { ...state.threads, [thread.id]: { ...thread, turns: thread.turns ?? [] } }, items, turnStatus, turnError, activeTurn }
 }
 
 function ensureTurn(state: ThreadState, threadId: string, turn: Pick<Turn, 'id'> & Partial<Turn>): ThreadState {
@@ -76,6 +78,10 @@ export function reduce(state: ThreadState, msg: AppServerMessage): ThreadState {
   switch (msg.method) {
     case 'thread/started':
       return p.thread ? loadThread(state, p.thread as Thread) : state
+    case 'thread/moved': {
+      const t = threadId && state.threads[threadId]
+      return t && typeof p.cwd==='string' ? {...state,threads:{...state.threads,[t.id]:{...t,cwd:p.cwd}}} : state
+    }
     case 'thread/name/updated': {
       const t = threadId && state.threads[threadId]
       return t ? { ...state, threads: { ...state.threads, [t.id]: { ...t, name: str(p.name) ?? str(p.threadName) } } } : state

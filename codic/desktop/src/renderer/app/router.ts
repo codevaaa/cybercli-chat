@@ -2,10 +2,11 @@
 
 export type Route =
   | { name: 'home' }
-  /** New-thread screen on the app-server path. `#/` stays the original workbench until the turn engine ships. */
+  /** New-thread screen on the app-server path. `#/classic` keeps access to the original workbench. */
   | { name: 'new' }
   /** New-tab in-app browser screen (inventory D): omnibox, Tools grid and a Suggested row. */
   | { name: 'new-tab' }
+  | { name: 'usage' }
   | { name: 'thread'; threadId: string }
   | { name: 'projects' }
   | { name: 'archive' }
@@ -26,7 +27,9 @@ export function parseRoute(hash: string): Route {
   const [first, second, ...rest] = parts
   switch (first) {
     case undefined: return { name: 'home' }
+    case 'classic': return { name: 'home' }
     case 'new': return { name: 'new' }
+    case 'usage': return { name: 'usage' }
     case 'new-tab': return { name: 'new-tab' }
     case 'local': return second ? { name: 'thread', threadId: second } : { name: 'home' }
     case 'projects': return { name: 'projects' }

@@ -1,3 +1,5 @@
+import { Icon } from './app/Icon'
+import { DEFAULT_HELPERS, HELPER_LIMITS, MAX_HELPERS } from '../shared/swarm'
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
 import { KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -47,14 +49,11 @@ const hasSupabaseConfig = Boolean(supabaseUrl && supabaseAnonKey)
 const supabase: SupabaseClient | null = hasSupabaseConfig
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
+        // Only validate incoming handoffs here. Main owns the encrypted session
+        // and serializes token rotation across windows, even after sleep.
         storageKey: 'codic-auth',
-        storage: {
-          getItem: (key) => window.codic.auth.getItem(key),
-          setItem: (key, value) => window.codic.auth.setItem(key, value),
-          removeItem: (key) => window.codic.auth.removeItem(key),
-        },
-        persistSession: true,
-        autoRefreshToken: true,
+        persistSession: false,
+        autoRefreshToken: false,
         detectSessionInUrl: false,
         flowType: 'pkce',
       },
@@ -89,53 +88,6 @@ const WindowSizeGlyph = ({ maximized }: { maximized: boolean }) => (
       : <rect x="1.5" y="1.5" width="9" height="9" rx=".5" />}
   </svg>
 )
-
-const Icon = ({ name, size = 17 }: { name: string; size?: number }) => {
-  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
-  const paths: Record<string, React.ReactNode> = {
-    plus: <><path d="M12 5v14M5 12h14" /></>,
-    minus: <><path d="M5 12h14" /></>,
-    search: <><circle cx="10.8" cy="10.8" r="6.4" /><path d="m16 16 4.2 4.2" /></>,
-    folder: <><path d="M3.5 7.5h6l2 2h9v9.1a1.9 1.9 0 0 1-1.9 1.9H5.4a1.9 1.9 0 0 1-1.9-1.9z" /><path d="M3.5 7.5V5.9A1.9 1.9 0 0 1 5.4 4h4.1l2 2h7.1" /></>,
-    history: <><path d="M3.2 12a8.8 8.8 0 1 0 2.5-6.2L3.2 8" /><path d="M3.2 4.7V8h3.4M12 7v5l3.4 2" /></>,
-    branch: <><circle cx="7" cy="6" r="2" /><circle cx="17" cy="18" r="2" /><circle cx="17" cy="6" r="2" /><path d="M7 8v8a2 2 0 0 0 2 2h6M17 8v4a2 2 0 0 1-2 2h-2" /></>,
-    terminal: <><path d="m5 7 5 5-5 5M12.5 17H19" /></>,
-    activity: <><path d="M3 12h4l3-7 4 14 3-7h4" /></>,
-    settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.1 1.9-1.8 3.1-2.2-.5a7.6 7.6 0 0 1-1.7 1l-.8 2.2h-3.6l-.8-2.2a7.6 7.6 0 0 1-1.7-1l-2.2.5-1.8-3.1 1.1-1.9a7.1 7.1 0 0 1 0-2l-1.1-1.9 1.8-3.1 2.2.5a7.6 7.6 0 0 1 1.7-1l.8-2.2h3.6l.8 2.2a7.6 7.6 0 0 1 1.7 1l2.2-.5 1.8 3.1-1.1 1.9a7.1 7.1 0 0 1 0 2Z" /></>,
-    sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
-    moon: <><path d="M20.2 15.2A8.4 8.4 0 0 1 8.8 3.8 8.6 8.6 0 1 0 20.2 15.2Z" /></>,
-    close: <><path d="m6 6 12 12M18 6 6 18" /></>,
-    chevron: <><path d="m8 10 4 4 4-4" /></>,
-    arrow: <><path d="M5 12h13m-5-5 5 5-5 5" /></>,
-    check: <><path d="m5 12 4 4L19 6" /></>,
-    lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></>,
-    paperclip: <><path d="m8 12.5 6.9-6.9a3 3 0 0 1 4.2 4.2l-8.7 8.7a5 5 0 0 1-7.1-7.1l8.5-8.5" /></>,
-    send: <><path d="m4 4 16 8-16 8 3-8zM7 12h13" /></>,
-    stop: <><rect x="6" y="6" width="12" height="12" rx="2" /></>,
-    file: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v5h5M9 13h6m-6 4h6" /></>,
-    spark: <><path d="m12 3 1.6 5.4L19 10l-5.4 1.6L12 17l-1.6-5.4L5 10l5.4-1.6zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z" /></>,
-    refresh: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6.1 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 11.9-3" /></>,
-    checkCircle: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
-    warning: <><path d="M12 3 2.8 19a1.5 1.5 0 0 0 1.3 2.2h15.8a1.5 1.5 0 0 0 1.3-2.2z" /><path d="M12 9v4m0 3h.01" /></>,
-    user: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></>,
-    keyboard: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 9h.01M11 9h.01M15 9h.01M7 12h.01M11 12h.01M15 12h.01M8 16h8" /></>,
-    more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
-    back: <><path d="m14.5 5-7 7 7 7" /><path d="M8 12h11" /></>,
-    forward: <><path d="m9.5 5 7 7-7 7" /><path d="M16 12H5" /></>,
-    panel: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M9 4.5v15" /></>,
-    pin: <><path d="m15 4 5 5-3 1-3 4-1 1-3-3 1-1 4-3zM12 12l-7 7" /></>,
-    archive: <><path d="M4 7h16v13H4zM3 4h18v3H3zM9 11h6" /></>,
-    calendar: <><rect x="3.5" y="5" width="17" height="16" rx="2" /><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01" /></>,
-    pause: <><path d="M8 5v14M16 5v14" /></>,
-    play: <><path d="m8 5 12 7-12 7z" /></>,
-    trash: <><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></>,
-    copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></>,
-    share: <><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="m8.2 10.8 7.6-4.5M8.2 13.2l7.6 4.5" /></>,
-    window: <><rect x="3" y="4" width="18" height="15" rx="2" /><path d="M3 8h18m-14 3v5m4-5v5" /></>,
-    home: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></>,
-  }
-  return <svg {...common} aria-hidden="true">{paths[name] || paths.spark}</svg>
-}
 
 const timeLabel = () => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date())
 const localDateTimeInput = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
@@ -223,7 +175,7 @@ export default function App() {
   const [reasoningEffort, setReasoningEffort] = useState<'low' | 'medium' | 'high'>('medium')
   const [approvalPolicy, setApprovalPolicy] = useState<'ask' | 'safe-reads' | 'full-access'>('ask')
   const [subagentsEnabled, setSubagentsEnabled] = useState(true)
-  const [maxParallelSubagents, setMaxParallelSubagents] = useState(3)
+  const [maxParallelSubagents, setMaxParallelSubagents] = useState(DEFAULT_HELPERS)
   const [appZoom, setAppZoom] = useState(() => getInitialAppZoom(window.localStorage.getItem('codic-zoom')))
   const [approvalMenuOpen, setApprovalMenuOpen] = useState(false)
   const [approvalMenuPosition, setApprovalMenuPosition] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null)
@@ -240,6 +192,7 @@ export default function App() {
   const [conversationId, setConversationId] = useState<string>(() => crypto.randomUUID())
   const [navigationRevision, setNavigationRevision] = useState(0)
   const registeredDeviceRef = useRef(false)
+  const completingHandoff = useRef(false)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const activeTaskIdRef = useRef<string | null>(null)
@@ -603,10 +556,11 @@ export default function App() {
     const storedSubagents = window.localStorage.getItem('codic-subagents-enabled')
     if (storedSubagents === '0') setSubagentsEnabled(false)
     const storedParallel = Number(window.localStorage.getItem('codic-subagents-max-parallel'))
-    if (Number.isInteger(storedParallel) && storedParallel >= 1 && storedParallel <= 3) setMaxParallelSubagents(storedParallel)
+    if (Number.isInteger(storedParallel) && storedParallel >= 1 && storedParallel <= MAX_HELPERS) setMaxParallelSubagents(storedParallel)
     const onEvent = window.codic.runtime.onEvent((event, taskId) => handleAgentEvent(event, taskId))
     const onAuthCallback = window.codic.auth.onCallback((url) => { void finishOAuth(url) })
     const onSignedOut = window.codic.auth.onSignedOut(() => {
+      registeredDeviceRef.current = false
       setUserEmail('')
       setIsLocalPreview(false)
       setWorkspace(null)
@@ -620,21 +574,14 @@ export default function App() {
     })
     if (authClient) {
       let disposed = false
-      void authClient.auth.getSession().then(({ data }) => {
-        if (data.session) void acceptSession(data.session)
+      void window.codic.auth.getItem('codic-auth').then(raw => {
+        if (!disposed && raw && !completingHandoff.current) void acceptSession(JSON.parse(raw) as Session)
       }).catch(() => undefined).finally(() => { if (!disposed) setAuthReady(true) })
-      const { data } = authClient.auth.onAuthStateChange((_event, session) => {
-        if (session) void acceptSession(session)
-        else {
-          setUserEmail('')
-        }
-      })
       return () => {
         disposed = true
         onEvent()
         onAuthCallback()
         onSignedOut()
-        data.subscription.unsubscribe()
       }
     }
     return () => {
@@ -865,6 +812,7 @@ export default function App() {
       if (active) setCompanionEnabled(state.enabled)
     }).catch(() => undefined)
     const unsubscribePrompt = window.codic.companion.onPrompt((prompt) => {
+      if (window.location.hash!=='#/classic') return
       setComposer(prompt)
       setError('')
       setShowSettings(false)
@@ -1060,14 +1008,14 @@ export default function App() {
     })
   }, [hasSession])
 
-  const acceptSession = async (session: Session) => {
+  const acceptSession = async (session: Session, verified = false) => {
     const identity = session.user.email || 'Codeva account'
     setUserEmail(identity)
     markFirstRunComplete()
     try {
-      const result = await window.codic.api.syncAccount()
+      const result = verified ? { banned: false, plan: undefined } : await window.codic.api.syncAccount()
       if (result.banned) {
-        await authClient?.auth.signOut()
+        await window.codic.auth.removeItem('codic-auth')
         setUserEmail('')
         setShowAuth(true)
         registeredDeviceRef.current = false
@@ -1086,10 +1034,13 @@ export default function App() {
   }
 
   const finishOAuth = async (url: string) => {
+    if (completingHandoff.current) return
     if (!authClient) {
       setError('Add the Supabase public URL and anonymous key to the Codic environment before signing in.')
+      window.dispatchEvent(new CustomEvent('codic-session-failed', { detail: 'Install a build configured for Codeva sign-in.' }))
       return
     }
+    completingHandoff.current = true
     try {
       const parsed = new URL(url)
       const ticket = parsed.searchParams.get('ticket')
@@ -1098,19 +1049,24 @@ export default function App() {
       const { data, error: sessionError } = await authClient.auth.setSession(handoff)
       if (sessionError) throw sessionError
       if (!data.session) throw new Error('Codeva did not return a signed-in session. Try again.')
-      const accepted = await acceptSession(data.session)
-      if (!accepted) return
+      await window.codic.auth.setItem('codic-auth', JSON.stringify(data.session))
+      void acceptSession(data.session, true)
+      window.dispatchEvent(new Event('codic-session-ready'))
       setShowAuth(false)
       setAuthNotice('')
       setError('')
     } catch (caught) {
       setAuthNotice('')
+      const failure = caught instanceof Error ? caught.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : ''
+      window.dispatchEvent(new CustomEvent('codic-session-failed', { detail: failure || 'Could not connect to Codeva. Try signing in again.' }))
       setError(caught instanceof Error ? caught.message : 'Could not complete Codeva sign-in.')
       setShowAuth(true)
+    } finally {
+      completingHandoff.current = false
     }
   }
 
-  const handleCodevaSignIn = async () => {
+  const handleCodevaSignIn = async (intent: 'login' | 'signup' = 'login') => {
     if (!authClient) {
       setError('This Codic build is missing its Supabase public configuration. Please install an official Codeva build.')
       return
@@ -1119,7 +1075,7 @@ export default function App() {
     setError('')
     setAuthNotice('')
     try {
-      await window.codic.auth.beginCodevaSignIn()
+      await window.codic.auth.beginCodevaSignIn(intent)
       setAuthNotice('Codeva opened in your browser. Sign in there; Codic will reopen when the secure handoff is ready.')
     } catch (caught) {
       setAuthNotice('')
@@ -1152,7 +1108,7 @@ export default function App() {
     } catch (caught) {
       revokeError = caught instanceof Error ? caught.message : 'The device could not be revoked on the server.'
     }
-    await authClient?.auth.signOut()
+    await window.codic.auth.removeItem('codic-auth')
     registeredDeviceRef.current = false
     setUserEmail('')
     setIsLocalPreview(false)
@@ -1399,9 +1355,9 @@ export default function App() {
       return
     }
     if (event.type === 'subagent_progress') {
-      const skillLabel = event.skill === 'code-review' ? 'Code review' : event.skill === 'research' ? 'Research' : 'Planning'
+      const skillLabel = event.skill.replace('-', ' ')
       const detail = event.status === 'running'
-        ? `Reading the selected project with ${event.model}.`
+        ? event.summary || `Reading the selected project with ${event.model}.`
         : event.status === 'error'
           ? event.error || 'The specialist could not finish.'
           : event.status === 'cancelled'
@@ -1804,7 +1760,7 @@ export default function App() {
   }
 
   const setSubagentLimit = (limit: number) => {
-    const next = Math.max(1, Math.min(3, Math.round(limit)))
+    const next = Math.max(1, Math.min(MAX_HELPERS, Math.round(limit)))
     setMaxParallelSubagents(next)
     window.localStorage.setItem('codic-subagents-max-parallel', String(next))
   }
@@ -2379,6 +2335,7 @@ export default function App() {
             {error && <div className="auth-inline-message" role="alert"><Icon name="warning" size={15} /><span>{error}</span></div>}
             {authNotice && <div className="auth-inline-message auth-inline-message-info" role="status"><Icon name="checkCircle" size={15} /><span>{authNotice}</span></div>}
             <button className="primary-button auth-submit" onClick={() => void handleCodevaSignIn()} disabled={authBusy || !authClient}>{authBusy ? 'Opening Codeva…' : 'Continue to Codeva'}<Icon name="arrow" size={15} /></button>
+            <button className="secondary-button" disabled={authBusy || !authClient} onClick={() => void handleCodevaSignIn('signup')}>Create account</button>
             {localPreviewAvailable && <div className="local-preview-entry">
               <div className="local-preview-divider"><span>or</span></div>
               <button className="secondary-button local-preview-button" onClick={() => void continueLocally()} disabled={authBusy}>
@@ -2439,13 +2396,13 @@ export default function App() {
               </div>}
               {settingsSection === 'agents' && <div className="settings-page">
                 <div className="settings-card agent-team-toggle-card">
-                  <div><strong>Helper agent delegation</strong><p>Let Codic ask focused research, planning, and code-review helpers to inspect this project in parallel.</p></div>
+                  <div><strong>Helper agent delegation</strong><p>Codic chooses how many helpers a task needs. Start a prompt with /swarm to run the selected number of specialists together.</p></div>
                   <button className={`preference-switch${subagentsEnabled ? ' active' : ''}`} type="button" role="switch" aria-checked={subagentsEnabled} aria-label="Enable helper agent delegation" onClick={() => setSubagentDelegation(!subagentsEnabled)}><span /></button>
                 </div>
                 <div className="settings-card settings-card-stack">
                   <div><strong>Maximum parallel helpers</strong><p>Each helper uses your selected model and reasoning effort. Requests count toward your Codeva plan usage.</p></div>
                   <div className="agent-capacity-options" role="group" aria-label="Maximum parallel helpers">
-                    {[1, 2, 3].map((limit) => <button key={limit} type="button" className={maxParallelSubagents === limit ? 'selected' : ''} aria-pressed={maxParallelSubagents === limit} disabled={!subagentsEnabled} onClick={() => setSubagentLimit(limit)}><strong>{limit}</strong><span>{limit === 1 ? 'Helper' : 'Helpers'}</span></button>)}
+                    {HELPER_LIMITS.map((limit) => <button key={limit} type="button" className={maxParallelSubagents === limit ? 'selected' : ''} aria-pressed={maxParallelSubagents === limit} disabled={!subagentsEnabled} onClick={() => setSubagentLimit(limit)}><strong>{limit}</strong><span>{limit === 1 ? 'Helper' : 'Helpers'}</span></button>)}
                   </div>
                   <p className="settings-inline-note">Helpers can read and search files inside the selected project. They cannot write files, run commands, access the network, or push changes. Writable parallel work depends on isolated Git worktrees and is still in development.</p>
                 </div>

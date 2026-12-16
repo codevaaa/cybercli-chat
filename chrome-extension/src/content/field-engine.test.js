@@ -88,5 +88,44 @@ test('sensitive fields are rejected by autocomplete, name or id', () => {
   assert.equal(isSensitiveField({ id: 'api-token' }), true)
   assert.equal(isSensitiveField({ autocomplete: 'cc-csc' }), true)
   assert.equal(isSensitiveField({ name: 'cvv' }), true)
+  assert.equal(isSensitiveField({ placeholder: 'Paste API key' }), true)
+  assert.equal(isSensitiveField({ label: 'One-time code' }), true)
   assert.equal(isSensitiveField({ name: 'message', id: 'body' }), false)
+})
+
+test('consent revocation stops the request queue and discards late results', async () => {
+  let calls = 0
+  const checker = createChecker({ concurrency: 1, request: async () => {
+    calls++
+    checker.clear()
+    return reply(200, { issues: [] })
+  } })
+  const result = await checker.check('One sentence. Another sentence.')
+  assert.equal(result.complete, false)
+  assert.equal(calls, 1)
+  assert.equal(checker.size, 0)
+})
+
+test('a field marked private during checking cancels remaining requests and response caching', async () => {
+  let valid = true
+  const checker = createChecker({ concurrency: 1, request: async () => {
+    valid = false
+    return reply(200, { issues: [] })
+  } })
+  const result = await checker.check('One sentence. Another sentence.', { valid: () => valid })
+  assert.equal(result.complete, false)
+  assert.equal(checker.requests, 1)
+  assert.equal(checker.size, 0)
+})
+
+test('partial coverage is reported, context fits the API limit, malformed changes cannot apply', async () => {
+  const checker = createChecker({ request: async body => {
+    assert.ok(body.text.length <= 6000)
+    return reply(200, { issues: [null, {}, { start: 0, original: 'teh' }] })
+  } })
+  const result = await checker.check('teh. ' + 'a'.repeat(6100) + '. End.')
+  assert.equal(result.complete, false)
+  assert.equal(result.unchecked.length, 1)
+  assert.deepEqual(result.issues, [])
+  assert.deepEqual(localCheck('Constructor stays here.'), [])
 })

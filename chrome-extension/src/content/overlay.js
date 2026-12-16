@@ -4,6 +4,7 @@ import { OVERLAY_CSS, COLORS } from './ui-styles.js'
 const MIRROR_PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform',
   'textIndent', 'tabSize', 'lineHeight', 'textAlign', 'direction', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']
 const GLYPH = { issues: n => String(n > 99 ? '99+' : n), clean: () => '✓', checking: () => '…', offline: () => '–', 'signed-out': () => '→', unavailable: () => '!', paused: () => '‖', consent: () => '?' }
+GLYPH.local = GLYPH.issues
 
 /**
  * Draws underlines and the per-field badge for one field. Value fields (textarea,
@@ -17,6 +18,7 @@ export class FieldOverlay {
     this.host = this.doc.createElement('codeva-field-ui')
     this.host.setAttribute('data-codeva-overlay', '')
     const root = this.host.attachShadow({ mode })
+    this.root = root
     const style = this.doc.createElement('style')
     style.textContent = OVERLAY_CSS
     this.clip = this.doc.createElement('div')
@@ -24,6 +26,8 @@ export class FieldOverlay {
     this.badge = this.doc.createElement('button')
     this.badge.className = 'badge'
     this.badge.type = 'button'
+    this.badge.tabIndex = -1
+    this.badge.setAttribute('aria-keyshortcuts', 'Alt+Shift+W')
     this.badge.addEventListener('mousedown', event => event.preventDefault())
     this.badge.addEventListener('click', event => { event.preventDefault(); onBadge?.(this.badge.getBoundingClientRect()) })
     root.append(style, this.clip, this.badge)
@@ -36,15 +40,15 @@ export class FieldOverlay {
     this.setState('idle', 0, '')
   }
 
-  setState(state, count, label) {
+  setState(state, count, label, showBadge = true) {
     this.state = { state, count, label }
     this.badge.dataset.state = state
     this.badge.textContent = (GLYPH[state] || (() => ''))(count)
     this.badge.setAttribute('aria-label', label)
-    this.badge.title = label
+    this.badge.title = label ? `${label} · Alt+Shift+W to review` : ''
     this.host.dataset.state = state
     this.host.dataset.issues = String(count)
-    this.badge.hidden = !GLYPH[state]
+    this.badge.hidden = !showBadge || !GLYPH[state]
   }
 
   setVisible(visible) {
@@ -65,7 +69,7 @@ export class FieldOverlay {
       ? { left: box.left + border.left, top: box.top + border.top, width: field.clientWidth, height: field.clientHeight }
       : { left: box.left, top: box.top, width: box.width, height: box.height }
     Object.assign(this.clip.style, { left: `${clip.left}px`, top: `${clip.top}px`, width: `${clip.width}px`, height: `${clip.height}px` })
-    const measure = value ? this.valueMeasurer(text, cs, border, clip) : null
+    const measure = value && issues.length ? this.valueMeasurer(text, cs, border, clip) : null
     this.items = []
     const fragment = this.doc.createDocumentFragment()
     for (const issue of issues) {
@@ -97,7 +101,8 @@ export class FieldOverlay {
     const field = this.field, doc = this.doc
     if (!this.mirror) {
       this.mirror = doc.createElement('div')
-      this.host.shadowRoot.appendChild(this.mirror)
+      // The default shadow root is closed. host.shadowRoot is deliberately null.
+      this.root.appendChild(this.mirror)
     }
     const mirror = this.mirror, multiline = field instanceof HTMLTextAreaElement
     for (const prop of MIRROR_PROPS) mirror.style[prop] = cs[prop]

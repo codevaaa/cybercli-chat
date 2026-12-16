@@ -25,11 +25,12 @@ export function nextIntervalRun(anchorMs: number, everyMinutes: number, fromMs: 
   return anchorMs + steps * step
 }
 
-/** Only local endpoints are allowed for the seamed webhook trigger. */
+/** Only local endpoints are allowed for the webhook trigger. */
 export function isLocalWebhookUrl(url: string): boolean {
   try {
     const u = new URL(url)
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return false
+    if (u.username || u.password) return false
     const host = u.hostname.toLowerCase()
     return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
   } catch { return false }

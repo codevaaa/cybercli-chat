@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Codic — Writing, Coding & Research Assistant",
-  "version": "1.6.0",
+  "version": "1.8.0",
   "description": "Writing checks, reviewed rewrites, page assistance and chat on supported websites. Connect your Codic account.",
   "permissions": [
     "activeTab",
@@ -39,8 +39,7 @@
         "<all_urls>"
       ],
       "js": [
-        "src/lib/writing.js",
-        "src/content/content.js"
+        "dist/content.js"
       ],
       "css": [
         "src/styles/content.css"

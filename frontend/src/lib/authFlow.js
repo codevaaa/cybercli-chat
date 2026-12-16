@@ -1,3 +1,4 @@
+import { requireApiResponse } from './apiResponse.js'
 import { editorAuthQuery } from './editorAuth.js'
 
 export function safeAuthNext(value) {
@@ -66,6 +67,7 @@ export async function checkAuthAvailability(apiBase) {
   catch { throw new Error('The sign-in service could not be reached. Please try again shortly.') }
   // Compatibility with an API revision that predates this endpoint.
   if (response.status === 404) return
+  requireApiResponse(response)
   const body = await response.json().catch(() => ({}))
   if (!response.ok || body.ready !== true) throw new Error(body.message || 'Account sign-in is temporarily unavailable. Please try again shortly.')
 }
@@ -86,7 +88,14 @@ export async function resolveAuthSession(client, href) {
     if (exchanges.size >= 16) exchanges.delete(exchanges.keys().next().value)
     exchanges.set(key, client.auth.exchangeCodeForSession(code))
   }
-  const result = await exchanges.get(key)
+  const pending = exchanges.get(key)
+  let result
+  try {
+    result = await pending
+  } finally {
+    // Share in-flight callbacks only. A redeemed code must never restore an old account after sign-out.
+    if (exchanges.get(key) === pending) exchanges.delete(key)
+  }
   if (result.error) throw new Error(authErrorMessage(result.error))
   if (!result.data?.session) throw new Error('No sign-in session was returned. Please start sign-in again.')
   return result.data.session

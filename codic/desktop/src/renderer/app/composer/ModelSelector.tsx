@@ -38,7 +38,7 @@ export function ModelSelector(props: ModelSelectorProps) {
           <span className="cx-effort-label">{(activeIndex >= 0 ? levels[activeIndex] : levels[0]).label}</span>
         </div>
       )}
-      <p className="cx-selector-cost cx-muted">{costExplanation(props.effort)}</p>
+      <p className="cx-selector-cost cx-muted">{props.current?.slug.startsWith('endpoint:') ? 'Direct connection. Your provider handles usage and billing.' : costExplanation(props.effort)}</p>
       <input className="cx-input" aria-label="Filter models" placeholder="Choose model" value={filter} onChange={(e) => setFilter(e.target.value)} />
       <ul role="listbox" aria-label="Model">
         {props.error && <li className="cx-muted">{props.error}</li>}

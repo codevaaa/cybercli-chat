@@ -35,8 +35,9 @@ const router = (await import('../../routes/models.routes.js')).default
 const consume = async input => { const output = []; for await (const chunk of llmGateway.complete({ messages: [{ role: 'user', content: 'Hello' }], plan: 'free', auditRoutes: true, ...input })) output.push(chunk); return output }
 test('APINEX automatic priority, all exact free IDs and keyless legacy defaults', async () => {
   assert.equal(resolveModelForPlan('auto', 'free'), 'apinex/default')
-  for (const model of APINEX_MODELS) assert.equal(resolveModelForPlan(apinexId(model), 'free'), apinexId(model))
-  assert.equal(modelClass('apinex', 'free/claude-opus-4.6'), 'free')
+  for (const model of APINEX_MODELS) assert.equal(resolveModelForPlan(apinexId(model), 'pro'), apinexId(model))
+  for (const model of APINEX_MODELS.slice(3)) assert.equal(resolveModelForPlan(apinexId(model), 'free'), 'apinex/default')
+  assert.equal(modelClass('apinex', 'free/deepseek-v4.1-flash'), 'free')
   assert.equal(resolveModelForPlan('auto', 'free', '', { preferApinex: false }), 'codeva/unavailable')
   enabled = false
   delete process.env.APINEX_API_KEY
@@ -79,8 +80,8 @@ test('streamed tool arguments assemble into valid non-stream tool calls; multimo
   assert.equal(result.provider, 'apinex'); assert.equal(result.tool_calls[0].function.name, 'lookup')
   assert.deepEqual(JSON.parse(result.tool_calls[0].function.arguments), { id: 7 })
   mode = 'ok'
-  await consume({ model: 'apinex/free/claude-opus-4.6', messages: [{ role: 'user', content: [{ type: 'text', text: 'Image?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,fixture' } }] }] })
-  assert.equal(requests.at(-1).body.model, 'free/claude-opus-4.6')
+  await consume({ plan:'pro', model: 'apinex/free/deepseek-v4.1-flash', messages: [{ role: 'user', content: [{ type: 'text', text: 'Image?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,fixture' } }] }] })
+  assert.equal(requests.at(-1).body.model, 'free/deepseek-v4.1-flash')
 })
 test('public model catalog contains IDs only, with encoded detail routes and no credentials', async () => {
   const app = express(); app.use('/models', router)

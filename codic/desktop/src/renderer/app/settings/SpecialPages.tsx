@@ -1,9 +1,14 @@
+import {arrangeModels,swapModelRows,toggleFavorite,visibilityChange} from '../composer/modelMenu'
+import { ProviderManager } from './ProviderManager'
 import { useEffect, useState, type ReactNode } from 'react'
 import { callAppServer, getPath, useAppServerQuery, useAppServerState, writeConfigValue } from '../appServerClient'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { FieldRow } from './FieldControls'
 import { WORKTREE_FIELDS, visibleFields } from './pages'
+import { PrivacyControls } from '../account/AccountControls'
+import { useUpdateState } from '../account/AccountChip'
 import { BrandMark } from '../BrandMark'
+import { DEFAULT_HELPERS, HELPER_LIMITS } from '../../../shared/swarm'
 import { useProviderStatus } from '../status/ProviderStatusBanner'
 import type { CodicAccountSummary, CodicUsageReport, GitWorktreeInfo, WorkspaceInfo } from '../../../shared/contracts'
 
@@ -99,7 +104,7 @@ export function PersonalizationPage() {
   return (
     <>
       {q.error && <Unavailable error={q.error} />}
-      <Section title="Custom instructions" hint="Added to every chat as developer instructions (developer_instructions in config.toml).">
+      <Section title="Custom instructions" hint="Applied to new turns in the Codic workspace.">
         <div className="cx-row stacked">
           <textarea className="cx-input cx-textarea" aria-label="Custom instructions" rows={8} value={text} disabled={!!q.error} onChange={(e) => setText(e.target.value)} />
           <div className="cx-actions">
@@ -185,23 +190,55 @@ export function McpPage() {
 
 export function SkillsPage() {
   const q = useAppServerQuery<{ data: Rec[] }>('skills/list', {})
+  const [filter,setFilter] = useState('')
+  const [source,setSource] = useState('all')
+  const [busy,setBusy] = useState(false)
+  const [report,setReport] = useState<{added:number;updated:number;unchanged:number;excluded:number;skipped:string[]}>()
   const [msg, setMsg] = useState('')
   const skills = asArray(q.data?.data).flatMap((entry) => (Array.isArray(entry.skills) ? (entry.skills as Rec[]) : [entry]))
-  if (q.loading) return <p className="cx-muted">Loading skills...</p>
+  const visible = skills.filter(s=>(source==='all' || s.scope===source) && [s.name,s.description,s.scope].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
+  const refresh = async () => {
+    setBusy(true)
+    setMsg('')
+    setReport(undefined)
+    try {
+      setReport(await callAppServer('skills/import',{}))
+      setFilter('')
+      setSource('imported')
+      q.reload()
+    } catch(e) { setMsg(e instanceof Error ? e.message : 'Skills could not be imported.') }
+    finally { setBusy(false) }
+  }
+  if (q.loading && !q.data) return <p className="cx-muted">Loading skills...</p>
   if (q.error) return <Unavailable error={q.error} />
   return (
     <>
-      <Section title="Installed skills">
-        {skills.length === 0 && <p className="cx-empty">No skills found. Add a folder with a SKILL.md under ~/.cybercoder/skills.</p>}
-        {skills.map((s) => (
+      <Section title="Skills on this device">
+        <Row label="Import from ~/.agents/skills" desc="Create local codic- copies with their supporting files. Refresh preserves your edits. Import runs no scripts.">
+          <button type="button" disabled={busy} className="cx-button" onClick={()=>void refresh()}>{busy?'Importing…':skills.some(s=>s.scope==='imported')?'Refresh skills':'Import skills'}</button>
+        </Row>
+        {report && <div role="status" className="cx-row-text" style={{padding:'8px 16px'}}>
+          <span>{report.added} added · {report.updated} updated · {report.unchanged} unchanged · {report.skipped.length} skipped · {report.excluded} items excluded</span>
+          {report.skipped.map(reason=><small key={reason}>{reason}</small>)}
+        </div>}
+        {msg && <p role="alert" className="cx-error">{msg}</p>}
+      </Section>
+      <Section title={`Installed skills · ${skills.length}`} hint="Type /skill: in chat or choose a skill from +. Sending shares the selected instructions and relevant notes with your model for that turn.">
+        <div className="cx-row">
+          <input type="search" className="cx-input" aria-label="Filter skills" placeholder="Filter skills" value={filter} onChange={e=>setFilter(e.target.value)}/>
+          <select className="cx-select" aria-label="Skill source" value={source} onChange={e=>setSource(e.target.value)}>
+            <option value="all">All sources</option><option value="built-in">Built-in</option><option value="imported">Imported</option><option value="user">Personal</option>
+          </select>
+        </div>
+        {!visible.length && <p className="cx-empty">No matching skills. Try another name or source.</p>}
+        {visible.map((s) => (
           <Row key={String(s.path ?? s.name)} label={String(s.name)} desc={String(s.description ?? '')}>
             <span className="cx-badge">{String(s.scope ?? 'user')}</span>
             <button type="button" role="switch" aria-checked={s.enabled !== false} aria-label={`Enable ${s.name}`} className={`cx-switch${s.enabled !== false ? ' on' : ''}`}
-              onClick={() => void callAppServer('skills/config/write', { path: s.path, enabled: s.enabled === false }).then(q.reload).catch((e) => setMsg(String(e?.message ?? e)))}><span className="cx-switch-thumb" /></button>
+              disabled={busy} onClick={() => void callAppServer('skills/config/write', { path: s.path, enabled: s.enabled === false }).then(q.reload).catch((e) => setMsg(String(e?.message ?? e)))}><span className="cx-switch-thumb" /></button>
           </Row>
         ))}
       </Section>
-      {msg && <p role="alert" className="cx-error">{msg}</p>}
     </>
   )
 }
@@ -220,70 +257,73 @@ export function HooksPage() {
 }
 
 function ProviderModels({ id }: { id: string }) {
+  const [saveError,setSaveError]=useState('')
+  const prefs = useDesktopSettings()
+  const [filter, setFilter] = useState('')
   const q = useAppServerQuery<{ data?: Rec[]; models?: Rec[] }>('model/list', { modelProvider: id })
   if (q.loading) return <p className="cx-muted">Loading models...</p>
   if (q.error) return <p className="cx-muted">Models unavailable ({q.error}).</p>
   const models = asArray(q.data?.data ?? q.data?.models)
   if (!models.length) return <p className="cx-empty">No models reported.</p>
-  return <div className="cx-chip-row">{models.slice(0, 40).map((m, i) => <span key={String(m.id ?? m.slug ?? m.name ?? i)} className="cx-badge">{String(m.id ?? m.slug ?? m.name ?? 'model')}</span>)}</div>
+  const hidden = prefs['hidden-models'] as string[]
+  const favorites = prefs['favorite-models'] as string[]
+  const order = prefs['model-order'] as string[]
+  const ranks=new Map(order.map((key,index)=>[key,index]))
+  const catalog=models.map(m=>({
+    slug:String(m.slug??m.id??m.name), displayName:String(m.displayName??m.name??m.slug??m.id),
+    description:String(m.description??''), locked:!!m.locked
+  })).sort((a,b)=>(ranks.get(a.slug)??order.length)-(ranks.get(b.slug)??order.length))
+  const groups=arrangeModels(catalog,favorites,filter)
+  const matched=[...groups.favorites,...groups.others]
+  const keys=matched.filter(m=>!m.locked).map(m=>m.slug)
+  const visibility=visibilityChange(hidden,keys)
+  const save=async(key:string,value:string[])=>{
+    setSaveError('')
+    if(!await settingsClient.set({[key]:value})) setSaveError(settingsClient.lastError??'Unable to save model preferences.')
+  }
+  const query=filter.trim()
+  return <div className="cx-provider-models">
+    <div className="cx-actions">
+      <input type="search" aria-label="Filter models" placeholder="Filter models" className="cx-input" value={filter} onChange={e=>setFilter(e.target.value)}/>
+      <small aria-live="polite">{matched.length}{query?' of '+catalog.length:''} models · {groups.favorites.length} favorites</small>
+      <button className="cx-link" disabled={!keys.length} onClick={()=>void save('hidden-models',visibility.next)}>{visibility.enable?'Enable':'Disable'} {query?'matches':'all'}</button>
+    </div>
+    {saveError && <p className="cx-error" role="alert">{saveError}</p>}
+    {!matched.length && <p className="cx-muted">No models match. <button className="cx-link" onClick={()=>setFilter('')}>Clear filter</button></p>}
+    {(['favorites','others'] as const).map(group=>{
+      const rows=groups[group]
+      const pinned=group==='favorites'
+      if(!rows.length) return null
+      const move=(a:string,b:string)=>void save(pinned?'favorite-models':'model-order',
+        swapModelRows(pinned?favorites:order,pinned?[]:catalog.map(m=>m.slug),a,b))
+      return <section key={group} aria-label={pinned?'Favorites':'Other models'}>
+        <h5>{pinned?'Favorites':groups.favorites.length?'Other models':'All models'}</h5>
+        {rows.map((m,i)=><div key={m.slug} className="cx-model-option">
+          <button aria-pressed={pinned} aria-label={'Favorite '+m.displayName} className="cx-link" onClick={()=>void save('favorite-models',toggleFavorite(favorites,m.slug))}>{pinned?'★':'☆'}</button>
+          <span title={m.displayName+' · '+m.slug}>{m.displayName} <small>{m.slug}</small></span>
+          <button className="cx-link" aria-label={'Move up '+m.displayName} disabled={!i} onClick={()=>move(m.slug,rows[i-1].slug)}>↑</button>
+          <button className="cx-link" aria-label={'Move down '+m.displayName} disabled={i===rows.length-1} onClick={()=>move(m.slug,rows[i+1].slug)}>↓</button>
+          {m.locked ? <small>Unavailable</small> : <button type="button" role="switch" className={'cx-switch'+(hidden.includes(m.slug)?'':' on')} aria-label={'Show '+m.displayName} aria-checked={!hidden.includes(m.slug)} onClick={()=>void save('hidden-models',visibilityChange(hidden,[m.slug]).next)}><span className="cx-switch-thumb"/></button>}
+        </div>)}
+      </section>
+    })}
+  </div>
 }
 
 export function ProvidersPage() {
-  const cfg = useAppServerQuery<{ config: Rec }>('config/read', {})
+  const seconds=Number(useDesktopSettings()['provider-health-seconds']??300)
+  const cfg = useAppServerQuery<{ config: Rec; customProviders?: boolean }>('config/read', {})
   const status = useProviderStatus()
-  const [draft, setDraft] = useState<{ id: string; name: string; base_url: string; env_key: string; wire_api: string } | null>(null)
-  const [detail, setDetail] = useState<string | null>(null)
-  const [msg, setMsg] = useState('')
   if (cfg.loading) return <p className="cx-muted">Loading providers...</p>
   if (cfg.error) return <Unavailable error={cfg.error} />
-  const providers = (getPath(cfg.data?.config, 'model_providers') ?? {}) as Record<string, Rec>
-  const active = String(getPath(cfg.data?.config, 'model_provider') ?? 'codeva')
   const subagents = (getPath(cfg.data?.config, 'subagents') ?? getPath(cfg.data?.config, 'agents')) as Record<string, Rec> | undefined
   const subagentEntries = subagents && typeof subagents === 'object' && !Array.isArray(subagents) ? Object.entries(subagents) : []
-  const detailName = detail === 'codeva' ? 'Codeva' : String(providers[detail ?? '']?.name ?? detail ?? '')
-  const openDetail = (id: string) => setDetail((d) => (d === id ? null : id))
-
-  const test = async (id: string) => {
-    setMsg(`Testing ${id}...`)
-    try { await callAppServer('model/list', { modelProvider: id }); setMsg(`${id}: connection works.`) } catch (e) { setMsg(`${id}: ${e instanceof Error ? e.message : 'failed'}`) }
-  }
-  const save = async () => {
-    if (!draft || !/^[A-Za-z0-9_-]{1,64}$/.test(draft.id)) { setMsg('Use letters, numbers, - and _ for the provider id.'); return }
-    if (!/^https?:\/\//.test(draft.base_url)) { setMsg('Base URL must start with http:// or https://.'); return }
-    if (draft.env_key && !/^[A-Z_][A-Z0-9_]*$/.test(draft.env_key)) { setMsg('Enter the NAME of the environment variable that holds the key, not the key itself.'); return }
-    try {
-      await writeConfigValue(`model_providers.${draft.id}`, { name: draft.name || draft.id, base_url: draft.base_url, ...(draft.env_key ? { env_key: draft.env_key } : {}), wire_api: draft.wire_api })
-      setDraft(null); setMsg(''); cfg.reload()
-    } catch (e) { setMsg(e instanceof Error ? e.message : 'Not saved') }
-  }
   return (
     <>
-      <Section title="Providers">
-        <Row label="Codeva" desc="Built-in provider. Uses your Codeva account."><span className="cx-badge">{active === 'codeva' ? 'default' : 'available'}</span>
-          <button type="button" className="cx-link" aria-expanded={detail === 'codeva'} onClick={() => openDetail('codeva')}>Details</button>
-          {active !== 'codeva' && <button type="button" className="cx-link" onClick={() => void writeConfigValue('model_provider', 'codeva').then(cfg.reload)}>Make default</button>}</Row>
-        {Object.entries(providers).map(([id, p]) => (
-          <Row key={id} label={String(p.name ?? id)} desc={String(p.base_url ?? '')}>
-            {active === id ? <span className="cx-badge">default</span> : <button type="button" className="cx-link" onClick={() => void writeConfigValue('model_provider', id).then(cfg.reload)}>Make default</button>}
-            <button type="button" className="cx-link" aria-expanded={detail === id} onClick={() => openDetail(id)}>Details</button>
-            <button type="button" className="cx-link" onClick={() => void test(id)}>Test</button>
-            <button type="button" className="cx-link" disabled={active === id} title={active === id ? 'Choose another default first' : undefined}
-              onClick={() => void writeConfigValue('model_providers', Object.fromEntries(Object.entries(providers).filter(([k]) => k !== id))).then(cfg.reload)}>Delete</button>
-          </Row>
-        ))}
-      </Section>
-      {detail && (
-        <Section title={`Provider details: ${detailName}`}>
-          {detail !== 'codeva' && <>
-            <Row label="Base URL"><span className="cx-muted">{String(providers[detail]?.base_url ?? '\u2014')}</span></Row>
-            <Row label="Wire API"><span className="cx-muted">{String(providers[detail]?.wire_api ?? 'chat')}</span></Row>
-            <Row label="API key variable"><span className="cx-muted">{String(providers[detail]?.env_key ?? 'None')}</span></Row>
-          </>}
-          <div className="cx-row stacked"><span className="cx-row-label">Models</span><ProviderModels id={detail} /></div>
-        </Section>
-      )}
-      <Section title="Subagents" hint="Specialised agents the main agent can delegate to. Defined in config.toml.">
-        {!subagentEntries.length && <p className="cx-empty">No subagents configured. Add a [subagents] table in config.toml to define one.</p>}
+      <ProviderManager models={id=><ProviderModels id={id}/>}/>
+      <Section title="Subagents" hint="One coordinator combines the findings and handles approved edits. Each read-only helper uses your model and counts toward your usage.">
+        <ConfigSelect config={{parallel_helpers: DEFAULT_HELPERS, ...cfg.data?.config}} keyPath="parallel_helpers" label="Parallel helpers" desc="Sets the maximum for the next turn. Codic can choose fewer helpers. Use /swarm followed by a task to request the full team once." options={[['0', 'Off'], ...HELPER_LIMITS.map((n):[string,string]=>[String(n), n===DEFAULT_HELPERS ? '3 · Default' : String(n)])]} />
+        <Row label="Swarm roles" desc="Research, planning, code review, architecture, testing, accessibility, performance and integration. The team fills these roles in order up to your limit."><code>/swarm</code></Row>
         {subagentEntries.map(([name, s]) => <Row key={name} label={name} desc={String(s?.description ?? s?.instructions ?? '')}><span className="cx-badge">{String(s?.model ?? 'inherits')}</span></Row>)}
       </Section>
       <Section title="Usage providers" hint="Model service reachability, from the status endpoint.">
@@ -292,23 +332,14 @@ export function ProvidersPage() {
         {status && (status.level === 'degraded' || status.level === 'down') && <Row label=""><span className="cx-muted">{status.message}</span></Row>}
         <Row label="Usage report" desc="Requests and tokens per model."><button type="button" className="cx-button" onClick={() => { window.location.hash = '#/settings/usage' }}>Open usage</button></Row>
       </Section>
-      {draft ? (
-        <Section title="Add provider">
-          <div className="cx-form">
-            <label>Id<input className="cx-input" value={draft.id} onChange={(e) => setDraft({ ...draft, id: e.target.value })} /></label>
-            <label>Name<input className="cx-input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
-            <label>Base URL<input className="cx-input" value={draft.base_url} onChange={(e) => setDraft({ ...draft, base_url: e.target.value })} /></label>
-            <label>API key variable<input className="cx-input" value={draft.env_key} placeholder="e.g. MY_PROVIDER_KEY" onChange={(e) => setDraft({ ...draft, env_key: e.target.value })} /></label>
-            <label>Wire API<select className="cx-select" value={draft.wire_api} onChange={(e) => setDraft({ ...draft, wire_api: e.target.value })}><option value="chat">Chat completions</option><option value="responses">Responses</option></select></label>
-            <div className="cx-actions"><button type="button" className="cx-button primary" onClick={() => void save()}>Save</button><button type="button" className="cx-button" onClick={() => setDraft(null)}>Cancel</button></div>
-          </div>
-        </Section>
-      ) : <div className="cx-actions"><button type="button" className="cx-button" onClick={() => setDraft({ id: '', name: '', base_url: '', env_key: '', wire_api: 'chat' })}>Add provider</button></div>}
       <Section title="Advanced">
-        <Row label="Default provider"><span className="cx-muted">{active}</span></Row>
-        <Row label="config.toml" desc="Edit providers, models and subagents by hand."><button type="button" className="cx-button" onClick={() => void window.codic.shell.open('config-toml')}>Open</button></Row>
+        <Row label="Health check interval" desc="Refresh Codeva status in the background. Use Test connection to check a custom endpoint manually.">
+          <select className="cx-select" aria-label="Health check interval" value={seconds}
+            onChange={e=>void settingsClient.set({'provider-health-seconds':Number(e.target.value)})}>
+            {[0,30,60,120,300,600,1800,3600].map(n=><option key={n} value={n}>{n?n+' seconds':'Off'}</option>)}
+          </select>
+        </Row>
       </Section>
-      {msg && <p role="status" className="cx-muted">{msg}</p>}
     </>
   )
 }
@@ -317,7 +348,7 @@ export function useProjects(): { projects: WorkspaceInfo[]; selected: string; se
   const [projects, setProjects] = useState<WorkspaceInfo[]>([])
   const [selected, setSelected] = useState('')
   useEffect(() => {
-    void window.codic?.workspace.listProjects().then((p) => { setProjects(p); setSelected((s) => s || p[0]?.path || '') }).catch(() => undefined)
+    void window.codic?.workspace.listProjects().then((p) => { setProjects(p); setSelected((s) => s || p.find(item=>item.path===settingsClient.getSnapshot()['active-project-path'])?.path || p[0]?.path || '') }).catch(() => undefined)
   }, [])
   return { projects, selected, setSelected }
 }
@@ -450,20 +481,27 @@ export function StoragePage() {
 export function AccountPage() {
   const q = useAppServerQuery<{ user: Rec | null }>('account/read', {})
   return (
-    <Section title="Account">
-      {q.error && <Unavailable error={q.error} />}
+    <><Section title="Account">
+      {!q.data?.user && <div className="cx-row"><a className="cx-link" href="#/login">Sign in to Codic</a></div>}
       <Row label="Email"><span>{String(q.data?.user?.email ?? 'Not signed in')}</span></Row>
       <Row label="Plan"><span>{String(q.data?.user?.plan ?? '\u2014')}</span></Row>
-      <Row label="Sign out" desc="Removes the saved Codeva session from this device.">
+      {q.data?.user && <Row label="Sign out" desc="Removes the saved Codeva session from this device.">
         <button type="button" className="cx-button danger" onClick={() => void window.codic.auth.removeItem('codic-auth').then(() => { window.location.hash = '#/'; window.location.reload() })}>Sign out</button>
-      </Row>
+      </Row>}
     </Section>
+    {q.data?.user && <Section title="Account privacy" hint="Preferences saved with Codeva. Local chats and checkpoints remain on this computer."><PrivacyControls /></Section>}</>
   )
 }
 
 const fmtNumber = (n: number) => new Intl.NumberFormat().format(Math.round(n))
 
+const short = new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 2}).format
+
 export function UsagePage() {
+  const [provider, setProvider] = useState('')
+  const [byDay,setByDay] = useState(false)
+  const [limits,setLimits] = useState(false)
+  const [refresh,setRefresh] = useState(0)
   const [days, setDays] = useState(30)
   const [report, setReport] = useState<CodicUsageReport | null>(null)
   const [account, setAccount] = useState<CodicAccountSummary | null>(null)
@@ -477,46 +515,74 @@ export function UsagePage() {
       .catch((e) => { if (active) setError(e instanceof Error ? e.message : 'Usage could not be loaded.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [days])
+  }, [days,refresh])
   if (loading) return <p className="cx-muted">Loading usage...</p>
-  if (error || !report) return <Unavailable error={error || 'Usage is not available. Sign in and try again.'} />
+  if (error || !report) return <div className="cx-empty"><Unavailable error={error || 'Usage is not available.'} /><a href="#/login">Sign in</a> <button className="cx-button" onClick={() => setRefresh(r=>r+1)}>Retry</button></div>
   const credits = account?.limits.credits
   const monthly = account?.limits.monthlyTokens
-  const peak = Math.max(1, ...report.daily.map((d) => d.inputTokens + d.outputTokens))
-  return (
-    <>
-      <Section title="Credits">
+  const providers = [...new Set(report.byModel.map(m => m.provider).filter(Boolean))]
+  const selected = providers.includes(provider) && report.providerDays ? provider : ''
+  const rows = report.byModel.filter(m => !selected || selected === m.provider)
+  const series = selected ? report.providerDays!.filter(d => d.provider === selected) : report.daily.map(d => ({...d, tokens:d.inputTokens + d.outputTokens}))
+  const totals = report.totals
+  const count = selected ? series.reduce((n,d) => n+d.tokens,0) : totals.inputTokens + totals.outputTokens
+  const requests = selected ? series.reduce((n,d) => n+d.requests,0) : totals.requests
+  const share = (n:number) => count ? (100*n/count).toFixed(1)+'%' : '0%'
+  const end = Date.now()
+  const timeline = Array.from({length:days}, (_,i) => {
+    const date = new Date(end - (days-i-1)*86400000).toISOString().slice(0,10)
+    const records = series.filter(d => d.date === date)
+    return {date, tokens:records.reduce((n,d)=>n+d.tokens,0),requests:records.reduce((n,d)=>n+d.requests,0)}
+  })
+  const peak = Math.max(1,...timeline.map(d => d.tokens))
+  const points = timeline.map(({tokens},i)=>[days === 1 ? 330 : 60+540*i/(days-1),200-180*tokens/peak])
+  const breakdown = byDay ? timeline.slice().reverse().map(d => ({...d, name:d.date, sub:''})) : rows.map(m=>({...m,name:m.model || 'Unknown',sub:m.provider}))
+  return <div className="cx-usage">
+    <div className="cx-usage-tools">
+      <span>Usage</span> / <span>Account</span> /
+      <select aria-label="Provider" className="cx-select" disabled={limits || !report.providerDays} value={selected} onChange={e=>setProvider(e.target.value)}>
+        <option value="">All providers</option>{providers.map(p => <option key={p}>{p}</option>)}
+      </select>
+      <div className="cx-segments"><button aria-pressed={!limits} onClick={()=>setLimits(false)}>Tokens</button><button aria-pressed={limits} onClick={()=>setLimits(true)}>Limits</button></div>
+      {!limits && <div className="cx-segments">{[1,7,30,90].map(n => <button key={n} aria-pressed={n === days} onClick={()=>setDays(n)}>{n===1?'Today':n+' days'}</button>)}</div>}
+      <button className="cx-link" aria-label="Refresh usage" onClick={()=>setRefresh(r=>r+1)}>↻</button>
+    </div>
+    {limits ? <Section title="Credits">
         <Row label="Plan"><span>{account?.user.plan ?? '\u2014'}</span></Row>
         {credits && <Row label={credits.label} desc={credits.total === null ? 'No cap on this plan.' : `${fmtNumber(credits.used)} of ${fmtNumber(credits.total)} used`}><span>{credits.remaining === null ? 'Unlimited' : `${fmtNumber(credits.remaining)} left`}</span></Row>}
         {monthly?.resetsAt && <Row label="Resets"><span>{new Date(monthly.resetsAt).toLocaleDateString()}</span></Row>}
+        <Row label="Usage and profile"><button type="button" className="cx-button" onClick={() => void window.codic.app.openWebsite('/codic/account')}>Open web account</button></Row>
         <Row label="Need more?"><button type="button" className="cx-button" onClick={() => void window.codic.app.openWebsite('/pricing')}>See plans</button></Row>
-      </Section>
-      <Section title="Activity">
-        <Row label="Period">
-          <select className="cx-select" aria-label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
-          </select>
-        </Row>
-        <Row label="Requests"><span>{fmtNumber(report.totals.requests)}</span></Row>
-        <Row label="Input tokens"><span>{fmtNumber(report.totals.inputTokens)}</span></Row>
-        <Row label="Output tokens"><span>{fmtNumber(report.totals.outputTokens)}</span></Row>
-        {report.daily.length === 0 && <p className="cx-empty">No activity in this period.</p>}
-        {report.daily.map((d) => {
-          const total = d.inputTokens + d.outputTokens
-          return (
-            <Row key={d.date} label={d.date} desc={`${fmtNumber(d.requests)} request${d.requests === 1 ? '' : 's'}`}>
-              <span role="img" aria-label={`${fmtNumber(total)} tokens`} style={{ display: 'inline-block', height: 8, width: `${Math.max(2, Math.round((total / peak) * 160))}px`, background: 'var(--cx-accent, #D97757)', borderRadius: 4 }} />
-              <span className="cx-muted">{fmtNumber(total)}</span>
-            </Row>
-          )
-        })}
-      </Section>
-      <Section title="By model">
-        {report.byModel.length === 0 && <p className="cx-empty">No model usage yet.</p>}
-        {report.byModel.map((m) => <Row key={`${m.provider}/${m.model}`} label={m.model || 'Unknown'} desc={m.provider || undefined}><span>{fmtNumber(m.tokens)} tokens &middot; {fmtNumber(m.requests)} requests</span></Row>)}
-      </Section>
-    </>
-  )
+      </Section> : <div className="cx-usage-body">
+      <p className="cx-muted">Codeva account activity · UTC calendar days</p>
+      <div className="cx-usage-summary">
+        <div><strong className="cx-token-count" title={fmtNumber(count)}>{short(count)}</strong><div>{fmtNumber(requests)} requests</div>
+          {providers.filter(p=>!selected || p===selected).map(p=>{
+            const n = rows.filter(m=>m.provider===p).reduce((v,m)=>v+m.tokens,0)
+            return <div className="cx-provider-share" key={p}>{p}<strong>{short(n)}</strong><small>{share(n)} of tokens</small></div>
+          })}
+        </div>
+        <div><h3>Daily processed tokens</h3>
+          <svg viewBox="0 0 616 232" role="img" aria-label={'Daily tokens, peak ' + fmtNumber(peak)}>
+            {[0,1,2,3].map(i=><g key={i}><text x="51" y={204-i*60} textAnchor="end">{short(Math.round(peak*i/3))}</text><path d={'M60 '+(200-i*60)+'h540'} stroke="var(--cx-border)"/></g>)}
+            <polyline fill="none" points={points.map(p=>p.join(',')).join(' ')} stroke="var(--cx-accent)" strokeWidth="2.3"/>
+            {points.map(([x,y],i)=><circle key={i} cx={x} cy={y} r={days>30?2:3.5} fill="var(--cx-accent)"><title>{timeline[i].date} · {fmtNumber(timeline[i].tokens)}</title></circle>)}
+            <text x="60" y="222">{timeline[0].date}</text>{days>1 && <text x="600" y="222" textAnchor="end">{timeline[days-1].date}</text>}
+          </svg>
+        </div>
+      </div>
+      <h3>Totals</h3>
+      <div className="cx-usage-totals">
+        <div>Processed tokens<strong>{short(count)}</strong></div><div>Requests<strong>{short(requests)}</strong></div>
+        {!selected && <><div>Input<strong>{short(totals.inputTokens)}</strong></div><div>Output<strong>{short(totals.outputTokens)}</strong></div></>}
+      </div>
+      {!selected && count > 0 && <><h3>Tokens by type</h3><div className="cx-token-bar"><div style={{width:share(totals.inputTokens)}}/></div><small>Input {share(totals.inputTokens)} · Output {share(totals.outputTokens)}</small></>}
+      <h3>Breakdown <span className="cx-segments"><button aria-pressed={!byDay} onClick={()=>setByDay(false)}>Model</button><button aria-pressed={byDay} onClick={()=>setByDay(true)}>Day</button></span></h3>
+      {!breakdown.length ? <p>No model activity in this period.</p> : <table><thead><tr><th>{byDay?'Day':'Model'}</th><th>Requests</th><th>Share</th><th>Tokens</th></tr></thead>
+        <tbody>{breakdown.map(d=><tr key={JSON.stringify([d.sub,d.name])}><td>{d.name} <small>{d.sub}</small></td><td>{fmtNumber(d.requests)}</td><td>{share(d.tokens)}</td><td title={fmtNumber(d.tokens)}>{short(d.tokens)}</td></tr>)}</tbody>
+      </table>}
+    </div>}
+  </div>
 }
 
 export function DebugPage() {
@@ -549,15 +615,48 @@ export function DebugPage() {
 
 export function AboutPage() {
   const [version, setVersion] = useState('')
+  const [error, setError] = useState('')
+  const values = useDesktopSettings()
+  const update = useUpdateState()
+  const app = window.codic?.app
+  const run = (request: () => Promise<unknown>) => {
+    setError('')
+    void request().catch(reason => setError(String(reason?.message || 'Try checking again.').replace(/^Error invoking remote method '[^']+': Error: /, '')))
+  }
+  const preference = (key: string, label: string, description: string) =>
+    <FieldRow field={{ key, label, description, control: { type: 'toggle' } }} value={values[key]} />
   useEffect(() => { void window.codic?.app.getVersion().then(setVersion).catch(() => undefined) }, [])
   return (
+    <>
     <Section title="Codic">
       <div className="cx-about-brand">
         <BrandMark size="large" decorative />
         <div className="cx-about-brand-text"><strong>Codic</strong><span className="cx-muted">Coding workbench</span></div>
       </div>
       <Row label="Version"><span>{version || '\u2014'}</span></Row>
-      <Row label="Updates"><button type="button" className="cx-button" onClick={() => void window.codic.app.checkForUpdates()}>Check for updates</button></Row>
     </Section>
+    <Section title="Updates">
+      <Row label={update?.checkedAt ? 'Last checked ' + new Date(update.checkedAt).toLocaleString() : 'Release status'} desc={update?.message}>
+        {update?.phase === 'downloaded' ?
+          <button className="cx-button primary" onClick={() => run(() => app.installUpdate())}>Restart and install</button> :
+          update?.phase === 'available' ? <button className="cx-button primary" onClick={() => run(() => app.downloadUpdate())}>Download update</button> :
+          update?.phase === 'downloading' ? <progress max={100} value={update.percent ?? 0} aria-label="Update progress" /> :
+          <button type="button" className="cx-button" disabled={update?.phase === 'checking'} onClick={() => run(() => app.checkForUpdates())}>
+            {update?.phase === 'checking' ? 'Checking…' : 'Check for updates'}
+          </button>}
+      </Row>
+      {app?.getPlatform() === 'win32' && preference('automaticUpdateChecks', 'Check automatically', 'Check on startup and every six hours while Codic is running.')}
+      {update?.canAutoUpdate ? <>
+        {preference('automaticUpdateDownloads', 'Download updates automatically', 'Download signed Windows updates in the background.')}
+        {preference('autoInstallUpdatesWhenIdle', 'Update app when idle', 'Restart after 15 idle minutes while Codic is in the tray with no active tasks or terminals.')}
+      </> : <Row label="Manual installation" desc="Automatic installation requires a signed Windows build.">
+        <button className="cx-button" onClick={() => run(() => app.openWebsite('/downloads/codic'))}>Open downloads</button>
+      </Row>}
+      {update?.phase === 'manual' && update.canAutoUpdate && <Row label="Manual release">
+        <button className="cx-button" onClick={() => run(() => app.openWebsite('/downloads/codic'))}>Open downloads</button>
+      </Row>}
+    </Section>
+    {error && <p className="cx-error" role="alert">{error}</p>}
+    </>
   )
 }

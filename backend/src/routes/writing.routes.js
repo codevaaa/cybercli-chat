@@ -1,7 +1,9 @@
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { randomUUID } from 'node:crypto'
-import { grammarInput, grammarMessages, parseGrammar, MAX_WRITING_LENGTH } from '../services/writing/grammar.js'
+import { grammarInput, grammarMessages, parseGrammar, rewriteMessages } from '../services/writing/grammar.js'
+import { cacheKeyFor, getCached, setCached } from '../utils/responseCache.js'
+import { requestLifetime } from '../services/llm/requestLifetime.js'
 import { requireAuth } from '../middleware/auth.js'
 import { llmGateway } from '../services/llm/gateway.js'
 import { getPlan } from '../config/plans.js'
@@ -10,7 +12,7 @@ import { creditLedger, estimateWritingCredits } from '../services/billing/credit
 // extension. Submitted text is never logged.
 const router = Router()
 const SERVICE_VERSION = '1.0.0'
-const checkLimiter = rateLimit({
+export const checkLimiter = rateLimit({
   windowMs: 60_000,
   limit: 30,
   keyGenerator: req => String(req.user.id),
@@ -53,58 +55,86 @@ function retryAfterSeconds(resetsAt) {
 // clarity/punctuation (rewrite-style) suggestions.
 const PAID_ISSUE_TYPES = new Set(['spelling', 'grammar', 'punctuation', 'clarity'])
 const FREE_ISSUE_TYPES = new Set(['spelling', 'grammar'])
-router.post('/check', requireAuth, checkLimiter, async (req, res) => {
-  const requestId = randomUUID()
-  res.setHeader('X-Request-Id', requestId)
-  let input
-  try { input = grammarInput(req.body) } catch (error) { return res.status(400).json({ error: error.message, requestId }) }
-  const range = parseRange(req.body.range, input.text.length)
-  if (!range) return res.status(400).json({ error: 'range must be integer offsets inside the text with start before end.', requestId })
+function proofreadResult(content, input, range, plan) {
   const target = input.text.slice(range.start, range.end)
-  if (target.trim().length < 2 || target.length > MAX_WRITING_LENGTH) {
-    return res.status(400).json({ error: 'The selected range has no checkable text.', requestId })
-  }
-  const plan = getPlan(req.user?.plan)
+  const parsed = parseGrammar(content, target)
+  const dictionary = new Set((input.dictionary || []).map(word => word.normalize('NFKC').toLocaleLowerCase()))
   const paid = plan.id !== 'free'
   const allowedTypes = paid ? PAID_ISSUE_TYPES : FREE_ISSUE_TYPES
-  const cost = estimateWritingCredits(target)
-  // Meter proofreading against the user's credit allowance before spending a
-  // provider call; an exhausted allowance is a 429 with a Retry-After hint.
-  try {
-    const balance = await creditLedger.balance(req.user.id)
-    if (balance.remaining !== null && balance.remaining < cost) {
-      res.setHeader('Retry-After', String(retryAfterSeconds(balance.resetsAt)))
+  const issues = parsed.issues
+    .filter(issue => allowedTypes.has(issue.type))
+    .filter(issue => issue.type !== 'spelling' || !dictionary.has(issue.original.normalize('NFKC').toLocaleLowerCase()))
+    .map(issue => ({ ...issue, start: issue.start + range.start, end: issue.end + range.start }))
+    .filter(issue => input.text.slice(issue.start, issue.end) === issue.original)
+  const sentences = splitSentences(input.text)
+    .filter(span => span.end > range.start && span.start < range.end)
+    .map(span => ({ ...span, issues: issues.filter(issue => issue.start >= span.start && issue.start < span.end) }))
+  return { tone: paid ? parsed.tone : 'neutral', language: parsed.language, checkedLength: target.length, issues, sentences }
+}
+
+function rewriteResult(content, input, mode) {
+  if (typeof content !== 'string' || !content.trim() || content.length > 16_000) throw new Error('Invalid rewrite')
+  return { original: input.text, rewritten: content.trim(), mode }
+}
+
+// The legacy grammar API and the sentence checker use the same account,
+// limiter, provider, dictionary, and credit policy. Only the older API keeps
+// its account-scoped cache. Live field text and rewrites bypass that cache.
+export function writingHandler(action) {
+  const rewrite = action === 'rewrite'
+  return async (req, res) => {
+    const requestId = req.id || randomUUID()
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Request-Id', requestId)
+    let input, messages, range, target
+    try {
+      input = grammarInput(req.body)
+      range = parseRange(action === 'check' ? req.body.range : undefined, input.text.length)
+      if (!range) throw new Error('range must be integer offsets inside the text with start before end.')
+      target = input.text.slice(range.start, range.end)
+      if (target.trim().length < 2 || !target.isWellFormed()) throw new Error('The selected range has no checkable text.')
+      messages = rewrite ? rewriteMessages(req.body) : grammarMessages({ ...input, text: target })
+    } catch (error) {
+      return res.status(400).json({ error: error.message, requestId })
+    }
+    const plan = getPlan(req.user.plan)
+    const key = action === 'grammar' && cacheKeyFor(messages, JSON.stringify([req.user.id, plan.id]))
+    const cached = key && getCached(key)
+    if (cached) return res.json({ ...cached, requestId, cached: true })
+    const cost = estimateWritingCredits(target)
+    const exhausted = resetsAt => {
+      res.setHeader('Retry-After', String(retryAfterSeconds(resetsAt)))
       return res.status(429).json({ error: 'You have used all of your writing credits for this billing period.', requestId })
     }
-  } catch {
-    return res.status(502).json({ error: 'AI proofreading is temporarily unavailable. Please try again.', requestId })
+    const lifetime = requestLifetime(res)
+    try {
+      const balance = await creditLedger.balance(req.user.id, plan.id)
+      lifetime.signal.throwIfAborted()
+      if (balance.remaining !== null && balance.remaining < cost) return exhausted(balance.resetsAt)
+      const result = await llmGateway.completeNonStream({
+        messages, model: 'auto', task: 'writing', temperature: rewrite ? 0.3 : 0.1,
+        plan: plan.id, signal: lifetime.signal,
+      })
+      lifetime.signal.throwIfAborted()
+      if (result?.error || !result) throw new Error('Unavailable')
+      const payload = rewrite ? rewriteResult(result.content, input, req.body.mode)
+        : proofreadResult(result.content, input, range, plan)
+      // Another accepted request may have used the last credit while this
+      // one was running. Conditional debit prevents a negative balance.
+      if (await creditLedger.charge(req.user.id, cost) === false) return exhausted(balance.resetsAt)
+      if (key) setCached(key, payload)
+      if (!res.destroyed) return res.json({ ...payload, requestId, ...(key ? { cached: false } : {}) })
+    } catch {
+      if (!res.destroyed) return res.status(502).json({
+        error: rewrite ? 'The writing editor is temporarily unavailable. Your draft has been kept. Please try again.'
+          : 'AI proofreading is temporarily unavailable. Please try again.',
+        requestId,
+      })
+    } finally {
+      lifetime.dispose()
+    }
   }
-  try {
-    const result = await llmGateway.completeNonStream({
-      messages: grammarMessages({ ...input, text: target }),
-      model: 'auto',
-      task: 'writing',
-      temperature: 0.1,
-      plan: plan.id,
-      signal: AbortSignal.timeout(90_000),
-    })
-    if (!result || result.error) throw new Error('unavailable')
-    const parsed = parseGrammar(result.content, target)
-    const dictionary = new Set((input.dictionary || []).map(word => word.normalize('NFKC').toLocaleLowerCase()))
-    const issues = parsed.issues
-      .filter(issue => allowedTypes.has(issue.type))
-      .filter(issue => issue.type !== 'spelling' || !dictionary.has(issue.original.normalize('NFKC').toLocaleLowerCase()))
-      .map(issue => ({ ...issue, start: issue.start + range.start, end: issue.end + range.start }))
-      .filter(issue => input.text.slice(issue.start, issue.end) === issue.original)
-    const sentences = splitSentences(input.text)
-      .filter(span => span.end > range.start && span.start < range.end)
-      .map(span => ({ ...span, issues: issues.filter(issue => issue.start >= span.start && issue.start < span.end + 1) }))
-    // Charge only a check that produced a result; persistence failures must not
-    // fail the response the user already received.
-    try { await creditLedger.charge(req.user.id, cost) } catch { /* ledger write failures are non-fatal */ }
-    return res.json({ requestId, tone: paid ? parsed.tone : 'neutral', language: parsed.language, checkedLength: target.length, issues, sentences })
-  } catch {
-    return res.status(502).json({ error: 'AI proofreading is temporarily unavailable. Please try again.', requestId })
-  }
-})
+}
+
+router.post('/check', requireAuth, checkLimiter, writingHandler('check'))
 export default router

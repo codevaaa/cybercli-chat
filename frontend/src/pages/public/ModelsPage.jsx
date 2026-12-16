@@ -635,11 +635,11 @@ export default function ModelsPage() {
   }, [activeFilter])
 
   return (
-    <div className="pt-32 pb-20 bg-[#07070a]">
+    <div className="cv-catalog pt-32 pb-20 bg-[#161615]">
       {/* Hero */}
       <section className="relative mb-12">
         <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-0 left-1/4 w-[500px] h-[300px] bg-accent/5 rounded-full blur-[120px]" />
+          <div className="absolute top-0 left-1/4 w-[min(500px,75%)] h-[300px] bg-accent/5 rounded-full blur-[120px]" />
           <div className="absolute top-0 right-1/4 w-[400px] h-[250px] bg-orange-500/5 rounded-full blur-[100px]" />
         </div>
         <div className="max-w-5xl mx-auto px-6 text-center relative z-10">
@@ -651,26 +651,15 @@ export default function ModelsPage() {
           </ScrollReveal>
           <ScrollReveal delay={0.08}>
             <h1 className="text-4xl md:text-5xl font-bold tracking-tight text-white mb-5 leading-tight">
-              Unified compute gateway,{' '}
-              <span className="bg-gradient-to-r from-orange-400 to-orange-550 bg-clip-text text-transparent">
-                zero complexity
-              </span>
+              Find your <em className="text-accent">model.</em>
             </h1>
           </ScrollReveal>
           <ScrollReveal delay={0.15}>
             <p className="text-sm md:text-base text-gray-400 max-w-2xl mx-auto leading-relaxed mb-6">
-              Browse our unified API gateway. Some models are completely Free to use daily, while others require a Pro or Enterprise subscription tier.
+              Compare context windows and access levels before choosing a model.
             </p>
           </ScrollReveal>
-          <ScrollReveal delay={0.2}>
-            <div className="inline-flex items-center gap-3 px-4 py-2 rounded-full border border-emerald-500/20 bg-emerald-500/5">
-              <span className="relative flex items-center">
-                <span className="absolute w-3 h-3 rounded-full bg-emerald-500/30 animate-ping" />
-                <span className="relative w-2 h-2 rounded-full bg-emerald-400" />
-              </span>
-              <span className="text-xs text-emerald-400 font-semibold uppercase tracking-wider">All compute clusters operational</span>
-            </div>
-          </ScrollReveal>
+          <Link className="text-orange-300 underline underline-offset-4" to="/status">Check service status ↗</Link>
         </div>
       </section>
 

@@ -17,13 +17,14 @@ mock.module('../services/llm/gateway.js', {
   namedExports: { llmGateway: { async completeNonStream(options) { gatewayCalls.push(options); return reply } } },
 })
 let creditBalance = { label: 'Credits', total: 500, used: 0, remaining: 500, resetsAt: null }
+let canCharge = true
 const chargeCalls = []
 mock.module('../services/billing/credits.js', {
   namedExports: {
     estimateWritingCredits: () => 1,
     creditLedger: {
       async balance() { return creditBalance },
-      async charge(userId, credits) { chargeCalls.push({ userId, credits }) },
+      async charge(userId, credits) { chargeCalls.push({ userId, credits }); return canCharge },
     },
   },
 })
@@ -82,6 +83,19 @@ test('check never logs submitted text', async () => {
     for (const [name, fn] of originals) console[name] = fn
   }
   assert.ok(!lines.some(line => line.includes('Secret sentence')))
+})
+test('a range split inside a Unicode pair is invalid and losing a last-credit race returns 429', async () => {
+  const before = gatewayCalls.length
+  await post({ text: 'abc🌏def', range: { start: 0, end: 4 } }).expect(400)
+  assert.equal(gatewayCalls.length, before)
+  reply = { content: '{"issues":[]}' }
+  canCharge = false
+  try {
+    const res = await post({ text: 'Check this!' }).expect(429)
+    assert.ok(Number(res.headers['retry-after']) > 0)
+    assert.equal(res.body.issues, undefined)
+    assert.equal(gatewayCalls.at(-1).signal.aborted, true)
+  } finally { canCharge = true }
 })
 test('check hides provider failures', async () => {
   reply = { error: 'upstream secret' }

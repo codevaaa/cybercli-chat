@@ -131,3 +131,80 @@ it('omits structured or oversized artifact metadata without breaking a valid dow
   expect(host.textContent).toContain('Notarized')
   expect(host.textContent).toContain('10.0 MB')
 })
+
+it('links to the Codic account and keeps a static hero when WebGL is unavailable', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
+  await render()
+  expect(host.querySelector('a[href="/codic/account"]')).not.toBeNull()
+  expect(host.querySelector('.codic-stage img')?.getAttribute('src')).toBe('/codic/terminal.webp')
+  expect(host.querySelector('.codic-motion')).toBeNull()
+  expect(host.querySelector('a[href="#codic-tour"]')).not.toBeNull()
+})
+
+it('walks through edit review, helper limits, browser pins and the desktop gallery locally', async () => {
+  const requests = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
+  vi.stubGlobal('fetch', requests)
+  await render()
+  const click = async (text: string) => {
+    const button = [...host.querySelectorAll<HTMLButtonElement>('#codic-tour button')].find(b => b.textContent?.trim() === text)
+    expect(button).toBeDefined()
+    await act(async () => button!.click())
+  }
+  await click('Approve')
+  expect(host.textContent).toContain('Edit approved')
+  await click('Reset')
+  await click('Decline')
+  expect(host.textContent).toContain('Edit declined')
+  await click('Parallel agents')
+  const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!
+  const changeLimit = async (value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, value)
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  expect(slider.value).toBe('3')
+  await changeLimit('8')
+  expect(host.querySelectorAll('.codic-roles [data-active="true"]')).toHaveLength(8)
+  expect(host.textContent).toContain('8 read-only reports')
+  await changeLimit('0')
+  expect(host.textContent).toContain('Enable helpers to run /swarm.')
+  await click('Browser')
+  await act(async () => host.querySelector<HTMLButtonElement>('.codic-sample')!.click())
+  expect(host.textContent).toContain('50% from the left')
+  await click('Clear pin')
+  expect(host.querySelector('.codic-sample b')).toBeNull()
+  await click('Mini & Pets')
+  expect(host.querySelector('a[href="/codic/pets-gallery.png"]')).not.toBeNull()
+  await click('Providers')
+  await click('Next step')
+  expect(host.textContent).toContain('unique instance ID')
+  await click('Next step')
+  expect(host.textContent).toContain('Leave Models blank')
+  await click('Skills')
+  await click('accessibility')
+  expect(host.textContent).toContain('/skill:accessibility')
+  expect(requests).toHaveBeenCalledTimes(1)
+})
+
+it('rejects a catalog link with embedded user information on the expected host', async () => {
+  const url = new URL(`${API_BASE}/downloads/codic/windows`)
+  url.username = 'user'
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ windows: { available: true, url: url.href } }) }))
+  await render()
+  expect(host.querySelector('a[download]')).toBeNull()
+  expect(host.textContent).toContain('Download link unavailable')
+})
+
+it('keeps downloads disabled on a verification page and retries the JSON catalog', async () => {
+  const fetcher=vi.fn()
+    .mockResolvedValueOnce(new Response('<html>Checking browser</html>',{status:403,headers:{'Content-Type':'text/html; charset=UTF-8'}}))
+    .mockResolvedValueOnce(Response.json({windows:{available:false}}))
+  vi.stubGlobal('fetch',fetcher)
+  await render()
+  expect(host.textContent).toContain('web page instead of the release list')
+  expect(host.querySelector('a[download]')).toBeNull()
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="Refresh Codic release availability"]')!.click())
+  expect(host.textContent).toContain('No Codic installers are currently published.')
+  expect(host.textContent).not.toContain('web page instead of the release list')
+})

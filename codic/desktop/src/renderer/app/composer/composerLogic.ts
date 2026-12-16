@@ -42,11 +42,12 @@ export function cycleEffort(current: string, supported: string[], direction: 1 |
   return list[j]
 }
 
-export interface PermissionPreset { id: 'default' | 'read-only' | 'full-access'; label: string; approvalPolicy: string; sandbox: string }
+export interface PermissionPreset { id: 'default' | 'read-only' | 'full-access' | 'review-edits'; label: string; approvalPolicy: string; sandbox: string }
 export const PERMISSION_PRESETS: PermissionPreset[] = [
   { id: 'default', label: 'Default', approvalPolicy: 'on-request', sandbox: 'workspace-write' },
   { id: 'read-only', label: 'Read only', approvalPolicy: 'on-request', sandbox: 'read-only' },
   { id: 'full-access', label: 'Full access', approvalPolicy: 'never', sandbox: 'danger-full-access' },
+  { id: 'review-edits', label: 'Review edits', approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
 ]
 
 export function presetFor(approvalPolicy: unknown, sandbox: unknown): PermissionPreset | null {

@@ -4,7 +4,7 @@ import { parseRoute, RouteHistory, settingsHash, type Route } from './router'
 import { settingsClient, useDesktopSettings } from './settingsClient'
 import { SettingsPage } from './settings/SettingsPage'
 import { CommandPalette, type PaletteEntry } from './CommandPalette'
-import { emitCommand } from './commandEvents'
+import { COMMAND_EVENT, emitCommand } from './commandEvents'
 import { Shell } from './Shell'
 import { needsWelcome } from './welcome/welcomeLogic'
 import { acceleratorFromEvent, buildKeymap, isMenuSafeAccelerator, MENU_OWNED_COMMANDS, sanitizeOverrides } from '../../shared/commands'
@@ -25,7 +25,7 @@ export { COMMAND_EVENT } from './commandEvents'
 
 /**
  * Routes:
- * - `#/` keeps the original workbench (it still runs chats through the old in-process runtime).
+ * - `#/classic` keeps the original workbench (it still runs chats through the old in-process runtime).
  * - `#/new`, `#/local/:id`, `#/projects`, `#/archive`, `#/skills`, `#/plugins`, `#/automations`, `#/first-run`
  *   render the Codex-style shell on the app-server.
  * - `#/settings/:slug` is an overlay over whichever of the two is underneath.
@@ -36,6 +36,14 @@ export default function AppRoot() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash))
   const [base, setBase] = useState<Route>(() => { const r = parseRoute(window.location.hash); return r.name === 'settings' ? { name: 'home' } : r })
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [session, setSession] = useState(0)
+  const [petDraft,setPetDraft] = useState<{text:string} | null>(null)
+  useEffect(()=>window.codic?.companion?.onPrompt(text=>{
+    if(window.location.hash==='#/classic') return
+    setPaletteOpen(false)
+    setPetDraft({text})
+    if (window.location.hash.startsWith('#/settings') || !window.location.hash) window.location.hash=lastBaseHash.current==='#/'?'#/new':lastBaseHash.current
+  }),[])
   const history = useRef(new RouteHistory())
   const lastBaseHash = useRef('#/')
 
@@ -65,8 +73,16 @@ export default function AppRoot() {
 
   // First launch (or a new terms version): show the welcome flow once the saved settings have loaded.
   useEffect(() => {
-    if (settingsClient.loaded && needsWelcome(values) && ['', '#', '#/'].includes(window.location.hash)) window.location.hash = '#/first-run'
+    if (!settingsClient.loaded || !['', '#', '#/'].includes(window.location.hash)) return
+    window.location.hash = needsWelcome(values) ? '#/first-run' : '#/new'
   }, [values])
+  useEffect(() => window.codic?.auth.onSignedOut(() => {
+    setSession(n=>n+1)
+    setPetDraft(null)
+    setPaletteOpen(false)
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith('codic-draft-')) sessionStorage.removeItem(key)
+    if (window.location.hash !== '#/login') window.location.hash = '#/login'
+  }), [])
   const shellActive = base.name !== 'home'
   const platform = window.codic?.app.getPlatform() ?? 'win32'
   const keymap = useMemo(() => buildKeymap(sanitizeOverrides(values.keybindingOverrides)).map, [values.keybindingOverrides])
@@ -78,7 +94,7 @@ export default function AppRoot() {
     if (id === 'commandPalette') { setPaletteOpen(true); return }
     if (id === 'navigateBack') { const h = history.current.back(); if (h) window.location.hash = h; return }
     if (id === 'navigateForward') { const h = history.current.forward(); if (h) window.location.hash = h; return }
-    if (id === 'logOut') { void window.codic.auth.removeItem('codic-auth').then(() => window.location.reload()); return }
+    if (id === 'logOut') { void window.codic.auth.removeItem('codic-auth').then(() => { window.location.hash = '#/login'; window.location.reload() }).catch(() => window.alert('Sign out failed. Try again.')); return }
     if (id === 'feedback') { void window.codic.app.openWebsite('/contact'); return }
     if (id === 'searchChats' && !shellActive) { setPaletteOpen(true); return }
     // Menu and tray commands that need the shell open it first, then run there.
@@ -88,12 +104,20 @@ export default function AppRoot() {
   }, [shellActive])
 
   useEffect(() => window.codic?.commands?.onCommand(runCommand), [runCommand])
+  useEffect(() => {
+    const handle = (event: Event) => {
+      const id = (event as CustomEvent<{ id: string }>).detail.id
+      if (id === 'logOut' || id === 'commandPalette') runCommand(id)
+    }
+    window.addEventListener(COMMAND_EVENT, handle)
+    return () => window.removeEventListener(COMMAND_EVENT, handle)
+  }, [runCommand])
 
   // In-window shortcuts for commands owned by the new screens (the menu only registers a few accelerators).
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const primary = e.ctrlKey || e.metaKey
-      if (primary && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setPaletteOpen(true); return }
+      if (primary && ((e.shiftKey && e.key.toLowerCase() === 'p') || (!e.shiftKey && e.key.toLowerCase() === 'k'))) { e.preventDefault(); setPaletteOpen(true); return }
       if (!shellActive || route.name === 'settings') return
       const accel = acceleratorFromEvent(e, platform)
       // Keys without a modifier (Enter, Escape, Shift+Tab) stay with the focused control.
@@ -122,7 +146,7 @@ export default function AppRoot() {
       <div className="cx-workbench-host" aria-hidden={settingsOpen || shellActive} data-hidden={settingsOpen || shellActive}>
         <Suspense fallback={null}><LegacyApp /></Suspense>
       </div>
-      {shellActive && <div className="cx-shell-host" aria-hidden={settingsOpen} data-hidden={settingsOpen}><Shell route={base} /></div>}
+      {shellActive && <div className="cx-shell-host" aria-hidden={settingsOpen} data-hidden={settingsOpen}><Shell key={session} route={base} petDraft={!settingsOpen?petDraft:null} onDraftPlaced={()=>setPetDraft(null)}/></div>}
       {settingsOpen && route.name === 'settings' && (
         <div className="cx-overlay" role="dialog" aria-label="Settings"><SettingsPage slug={route.slug} onBack={back} /></div>
       )}

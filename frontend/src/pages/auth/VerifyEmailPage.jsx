@@ -6,10 +6,13 @@ import { supabase } from '../../lib/supabase.js'
 import { useAuthStore } from '../../stores/authStore.js'
 import { Mail, RefreshCw, Check } from 'lucide-react'
 import { motion } from 'framer-motion'
-import { CodevaMark } from '../../components/ui/CodevaLogo'
-import { Tooltip } from '../../components/ui/Tooltip.jsx'
+import AuthScene from './AuthScene'
 
 export default function VerifyEmailPage() {
+  return <AuthScene><VerifyEmailContent /></AuthScene>
+}
+
+function VerifyEmailContent() {
   const [params] = useSearchParams()
   const location = useLocation()
   const accountEmail = useAuthStore(state => state.user?.email)
@@ -35,25 +38,8 @@ export default function VerifyEmailPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background-primary py-12 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
-      {/* Background decoration */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-accent/5 rounded-full blur-[100px] opacity-70" />
-      </div>
-
-      <motion.div
-        className="w-full max-w-[460px] relative z-10"
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-      >
-        {/* Brand Mark Logo */}
-        <div className="flex flex-col items-center mb-8">
-          <Tooltip content="Return to Home" position="top">
-            <Link to="/" className="flex items-center justify-center hover:opacity-90 transition-opacity">
-              <CodevaMark size={56} />
-            </Link>
-          </Tooltip>
+    <>
+        <div className="auth-head">
           <h1 className="text-3xl font-semibold text-foreground-primary tracking-tight font-serif mt-6">
             Verify your email
           </h1>
@@ -63,7 +49,7 @@ export default function VerifyEmailPage() {
         </div>
 
         {/* Card */}
-        <div className="bg-background-elevated border border-border-subtle rounded-2xl p-8 shadow-sm">
+        <div className="auth-form-body">
           <div className="text-center space-y-6">
             {/* Animated mail icon */}
             <div className="relative w-20 h-20 mx-auto flex items-center justify-center rounded-full bg-accent/10 border border-accent/20">
@@ -133,7 +119,6 @@ export default function VerifyEmailPage() {
         <p className="text-center text-xs text-foreground-muted mt-6">
           Can't find it? Check your spam or promotions folder.
         </p>
-      </motion.div>
-    </div>
+    </>
   )
 }

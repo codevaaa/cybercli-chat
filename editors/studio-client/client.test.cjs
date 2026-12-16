@@ -5,7 +5,7 @@
 'use strict';
 const { test } = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { JSDOM } = require('../../frontend/node_modules/jsdom');
+const { JSDOM } = require(require.resolve('jsdom', { paths: [__dirname + '/../../frontend', __dirname + '/../../codic/desktop'] }));
 const { StudioClient, apiUrl, materialDisplay, MATERIAL_ABSENT } = require('./client.cjs');
 const { launchPreview } = require('./preview.cjs');
 
@@ -62,6 +62,28 @@ test('sidebar DOM shows Codeva account and chat preferences with exact project p
 	assert.match(dom.window.document.body.textContent, /The material does not contain it\./);
 	send({ type: 'replay', value: { status: 'failed', steps: [{ seq: 1, tool: 'test', status: 'missing_output' }] } });
 	assert.match(dom.window.document.body.textContent, /missing_output/);
+	const record = { project_id: 'a'.repeat(24), meter: { free: 1, mid: 0, frontier: 0 }, dossier: {
+		state: 'wait_for_user', prompt_original: 'Demo', pipeline_version: 3, design: { proposals: [] },
+		spec: { will_build: [{ status: 'accepted', final_text: 'Build it', id: 'a1' }], must_never: [], acceptance: [] },
+		judge: [], events: [{ kind: 'tool_start', agent_id: 'Tester', tool: 'test' }],
+		tasks: [{ status: 'tested' }, { status: 'queued' }], editor_reviews: [{ status: 'pending' }],
+	} };
+	const action = label => [...dom.window.document.querySelectorAll('button')].find(b => b.textContent === label);
+	send({ type: 'dossier', value: record });
+	assert.equal(dom.window.document.querySelector('progress').value, 1);
+	assert.equal(dom.window.document.querySelector('progress').max, 2);
+	assert.equal(action('Run accepted project').disabled, true);
+	action('Review proposed changes').click();
+	assert.equal(sent.at(-1).projectId, record.project_id);
+	assert.equal(sent.at(-1).action, 'reviewChanges');
+	record.dossier.editor_reviews = [];
+	record.dossier.design.selected = { id: 'first' };
+	send({ type: 'dossier', value: record });
+	assert.equal(action('Run accepted project').disabled, false);
+	action('Run accepted project').click();
+	assert.equal(sent.at(-1).action, 'run');
+	assert.equal(action('Run accepted project').disabled, true);
+	assert.equal(sent.at(-1).projectId, record.project_id);
 	dom.window.close();
 });
 test('private preview launcher delivers the server token only in a single-use POST page, never in the browser URL', async () => {

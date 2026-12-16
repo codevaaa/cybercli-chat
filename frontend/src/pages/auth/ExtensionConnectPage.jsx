@@ -1,3 +1,4 @@
+import AuthScene from './AuthScene'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../stores/authStore.js'
@@ -21,7 +22,7 @@ export default function ExtensionConnectPage() {
     window.postMessage({ type: 'CODEVA_EXTENSION_REQUEST_SYNC', requestId }, window.location.origin)
     return () => { clearTimeout(timer); window.removeEventListener('message', listener) }
   }, [session, accountReady, attempt])
-  return <main className="min-h-screen bg-background-primary flex items-center justify-center p-6"><div className="max-w-md space-y-5 text-foreground-primary">
+  return <AuthScene><div className="max-w-md space-y-5 text-foreground-primary">
     <BrowserMark size={52} />
     <h1 className="text-3xl font-serif">{result.state === 'connected' ? 'Your workspace is ready.' : 'Connect Codeva for Chrome'}</h1>
     <p role="status" aria-live="polite">{loading ? 'Finishing account sign-in…' : error || (!session ? 'Sign in to your Codeva account to connect the extension.' : result.message)}</p>
@@ -30,5 +31,5 @@ export default function ExtensionConnectPage() {
       <Link className="px-4 py-3 rounded-lg border border-border-subtle" to="/chrome-extension">Install extension</Link>
       <Link className="px-4 py-3 rounded-lg border border-border-subtle" to="/chat">Open web chat</Link>
     </div>
-  </div></main>
+  </div></AuthScene>
 }

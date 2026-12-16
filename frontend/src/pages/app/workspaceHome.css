@@ -1,0 +1,24 @@
+.workspace-home section{padding:56px 0}
+.workspace-home button,.workspace-title,.workspace-title a,.workspace-sections a,.workspace-history a{display:flex;gap:10px;align-items:center}
+.workspace-title,.workspace-sections a,.workspace-history a{justify-content:space-between}
+.workspace-title{flex-wrap:wrap;margin:14px 0 44px}
+.workspace-title a{background:#ffae88;color:#261911;padding:13px 19px;border-radius:32px}
+.workspace-home h2{font-weight:600;font-size:18px;margin-bottom:15px}
+.workspace-history,.workspace-sections{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+.workspace-history a{align-items:start;overflow-wrap:anywhere;min-height:110px;background:linear-gradient(132deg,#d9775719,transparent),var(--bg-secondary);padding:19px;border:1px solid var(--border-medium);border-radius:17px}
+.workspace-home svg{flex:none}
+.workspace-browse{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:48px 0 22px}
+.workspace-browse h2{margin:0}
+.workspace-browse label{padding:11px 15px;font-size:14px;flex:0 1 310px}
+.workspace-sections{gap:22px}
+.workspace-sections h3{display:flex;align-items:center;gap:10px;font-weight:600;padding:10px 0 20px}
+.workspace-sections h3 svg{color:var(--accent)}
+.workspace-sections a{font-size:15px}
+.workspace-home p button{display:inline-flex}
+@media(prefers-reduced-motion:no-preference){
+  .workspace-history a,.workspace-sections a{transition:transform .2s,color .2s}
+  .workspace-history a:hover{transform:translateY(-3px)}
+  .workspace-sections a:hover{transform:translateX(3px)}
+}
+.workspace-sections a{padding:16px 0;border-top:1px solid var(--border-medium)}
+.workspace-home a:hover:not(.workspace-title a),.workspace-home button:hover{color:#df855e}

@@ -10,12 +10,14 @@ export const APP_SERVER_ALLOWED_METHODS: ReadonlySet<string> = new Set([
   'model/list', 'modelProvider/list', 'permissionProfile/list', 'collaborationMode/list', 'experimentalFeature/list',
   'account/read', 'account/rateLimits/read', 'account/login/start', 'account/logout',
   'mcpServerStatus/list', 'config/mcpServer/reload', 'mcpServer/tool/call',
-  'skills/list', 'skills/config/write', 'hooks/list',
+  'skills/list', 'skills/import', 'skills/config/write', 'hooks/list',
   'fs/readFile', 'fs/readDirectory',
   'fuzzyFileSearch/sessionStart', 'fuzzyFileSearch/sessionUpdate', 'fuzzyFileSearch/sessionStop',
   'command/exec', 'review/start', 'gitDiffToRemote',
   // Codic extensions answered by the in-process engine.
-  'codic/checkpoint/list', 'codic/checkpoint/restore',
+  'codic/providers/change',
+  'codic/subagent/cancel', 'codic/checkpoint/list', 'codic/checkpoint/restore',
+  'codic/thread/move',
 ])
 
 export const isAllowedAppServerMethod = (method: unknown): method is string =>

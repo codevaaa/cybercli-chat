@@ -31,6 +31,70 @@ services:
         value: false
       - key: LLM_PAID_FALLBACKS
         value: false
+      # Optional. Set credentials on the backend only. Manual models and alias
+      # mappings follow the syntax documented in .env.example.
+      - key: CROWLLM_API_KEY1
+        sync: false
+      - key: CROWLLM_API_KEY2
+        sync: false
+      - key: CROWLLM_API_KEY3
+        sync: false
+      - key: CROWLLM_API_KEY4
+        sync: false
+      - key: CROWLLM_MODEL
+        sync: false
+      - key: CROWLLM_MODELS
+        sync: false
+      - key: CROWLLM_TIER
+        sync: false
+      - key: CROWLLM_AUTOMATIC
+        sync: false
+      - key: CROWLLM_SUPPORTS_TOOLS
+        sync: false
+      - key: CANTRUSTAI_API_KEY1
+        sync: false
+      - key: CANTRUSTAI_API_KEY2
+        sync: false
+      - key: CANTRUSTAI_API_KEY3
+        sync: false
+      - key: CANTRUSTAI_API_KEY4
+        sync: false
+      - key: CANTRUSTAI_MODEL
+        sync: false
+      - key: CANTRUSTAI_MODELS
+        sync: false
+      - key: CANTRUSTAI_TIER
+        sync: false
+      - key: CANTRUSTAI_AUTOMATIC
+        sync: false
+      - key: CANTRUSTAI_SUPPORTS_TOOLS
+        sync: false
+      - key: BAZAARLINK_API_KEY1
+        sync: false
+      - key: BAZAARLINK_API_KEY2
+        sync: false
+      - key: BAZAARLINK_API_KEY3
+        sync: false
+      - key: BAZAARLINK_API_KEY4
+        sync: false
+      - key: BAZAARLINK_MODEL
+        sync: false
+      - key: BAZAARLINK_MODELS
+        sync: false
+      - key: BAZAARLINK_TIER
+        sync: false
+      - key: BAZAARLINK_AUTOMATIC
+        sync: false
+      - key: BAZAARLINK_SUPPORTS_TOOLS
+        sync: false
+      - key: SEEK100_SUPPORTS_TOOLS
+        sync: false
+      - key: FREEMODEL_MODELS
+        sync: false
+      - key: APINEX_MODELS
+        sync: false
+      - key: SEEK100_MODELS
+        sync: false
       - key: SEEK100_API_KEY
         sync: false
       - key: SEEK100_API_KEY1

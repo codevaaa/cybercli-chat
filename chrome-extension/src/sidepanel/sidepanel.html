@@ -27,6 +27,28 @@
       <button data-view="history">History</button>
     </nav>
     <div id="sp-status" class="sp-status" role="status" aria-live="polite">Connecting to your workspace…</div>
+    <dialog id="sp-page-actions" aria-labelledby="sp-action-heading">
+      <header>
+        <h2 id="sp-action-heading">Find on page</h2>
+        <button class="ic-btn" id="sp-cancel-page-action" aria-label="Close preview">×</button>
+      </header>
+      <div id="sp-find-controls">
+        <p>Find an exact quote in the active tab. The phrase stays in this browser.</p>
+        <label for="sp-find-phrase">Phrase to highlight</label>
+        <input id="sp-find-phrase" type="search" maxlength="250" placeholder="Paste a quote or type a phrase" />
+        <div class="writing-actions">
+          <button id="sp-find" class="primary">Find</button>
+          <button id="sp-prev-match" class="secondary" disabled>Previous</button>
+          <button id="sp-next-match" class="secondary" disabled>Next</button>
+        </div>
+      </div>
+      <div id="sp-insert-controls" hidden>
+        <p>The website will receive this text when you confirm. Codic won’t submit the form. Some sites save changes as you type.</p>
+        <pre id="sp-field-proposal"></pre>
+      </div>
+      <p id="sp-page-note" role="status"></p>
+      <button id="sp-confirm-field" class="primary" disabled>Insert text</button>
+    </dialog>
     <section id="sp-auth" class="sp-auth" hidden>
       <div class="sp-auth-intro">
       <span class="sp-auth-logo" id="sp-auth-logo" aria-hidden="true"></span>
@@ -44,10 +66,34 @@
     </section>
     <section id="sp-chat-view" class="sp-view" hidden>
       <div class="sp-context">
-        <label><input type="checkbox" id="sp-use-page" /> <span>Use current page</span></label>
-        <button id="sp-refresh-page" class="text-btn" aria-label="Refresh page context">Refresh</button>
-        <p id="sp-page-label">Page content is shared only when you turn this on or choose a page action.</p>
+        <label for="sp-agent" class="sr-only">Assistant role</label>
+        <select id="sp-agent"><option value="">Codic Assistant</option></select>
+        <button id="sp-add-source" class="text-btn" aria-haspopup="dialog">＋ Add sources</button>
+        <div id="sp-source-strip" hidden></div>
       </div>
+      <dialog id="sp-sources" aria-labelledby="sp-sources-title">
+        <header><h2 id="sp-sources-title">Sources for this message</h2><button class="ic-btn" id="sp-finish-sources" aria-label="Close sources">×</button></header>
+        <p>Choose up to four snapshots. Review them here before sending your message.</p>
+        <div class="source-actions">
+          <button data-source="page">Current page</button>
+          <button id="sp-choose-tabs" aria-expanded="false" aria-controls="sp-tab-picker">Open tabs</button>
+          <button data-source="selection">Selection</button>
+          <button data-source="file">Text or code file</button>
+          <input id="sp-source-file" type="file" hidden />
+        </div>
+        <div id="sp-tab-picker" hidden>
+          <p>Choose each page to open it and attach a snapshot. Only loaded, regular tabs in this window are listed.</p>
+          <div class="tab-filter">
+            <input type="search" id="sp-tab-query" aria-label="Filter open tabs" placeholder="Filter by title or website" />
+            <button id="sp-refresh-tabs" class="text-btn">Refresh</button>
+          </div>
+          <div id="sp-tab-list"></div>
+        </div>
+        <p id="sp-source-note" role="status"></p>
+        <div id="sp-source-list"></div>
+        <p>Pages and selections include up to 15,000 characters each. Saved history includes source names, web links and any quotations in the answer.</p>
+        <button class="primary" id="sp-use-sources">Done</button>
+      </dialog>
       <main id="sp-chat" class="sp-chat" aria-label="Conversation"></main>
       <footer class="sp-footer">
         <div class="sp-input-wrap">
@@ -63,28 +109,47 @@
       </footer>
     </section>
     <section id="sp-write-view" class="sp-view writing-view" hidden>
-      <div class="section-heading"><p class="eyebrow">Make every word count</p><h1>Your voice, refined.</h1><p>Check grammar and clarity, then review each change.</p></div>
+      <div class="section-heading"><h1>Writing desk</h1><p>Check a draft or select a passage to rewrite.</p></div>
       <div class="writing-editor">
       <label for="sp-writing" class="field-label">Your draft</label>
       <textarea id="sp-writing" class="writing-input" rows="8" maxlength="6000" placeholder="Paste a draft, or bring in selected text from the page…"></textarea>
       <div class="writing-meta"><span id="sp-writing-count">0 words · 0 / 6,000 characters</span><button id="sp-import" class="text-btn">Use selection</button></div>
-      <p id="sp-writing-metrics" class="draft-metrics">0 sentences · estimated reading time 0 seconds</p>
+      <div class="writing-meta"><p id="sp-writing-metrics" class="draft-metrics">0 sentences · 0 sec read</p><button id="sp-open-insights" class="text-btn">View insights</button></div>
       <details class="writing-goals"><summary>Writing goals</summary><div class="goal-fields">
         <label>Audience<select id="sp-goal-audience" data-writing-goal="audience"><option value="general">General</option><option value="expert">Experts</option><option value="executive">Leadership</option><option value="casual">Friends</option><option value="academic">Academic</option></select></label>
         <label>Tone<select id="sp-goal-formality" data-writing-goal="formality"><option value="neutral">Neutral</option><option value="formal">Formal</option><option value="casual">Casual</option><option value="academic">Academic</option><option value="conversational">Conversational</option></select></label>
         <label>English spelling<select id="sp-goal-dialect" data-writing-goal="dialect"><option value="auto">Detect</option><option value="en-US">American</option><option value="en-GB">British</option></select></label>
       </div></details>
       <div class="writing-actions"><button id="sp-check" class="primary">Check writing</button><button id="sp-copy-draft" class="secondary">Copy draft</button></div>
+      <button id="sp-insert-draft" class="text-btn" aria-haspopup="dialog">Preview insertion on page</button>
       <div class="rewrite-actions" aria-label="Rewrite draft"><button data-rewrite="formal">Professional</button><button data-rewrite="casual">Friendly</button><button data-rewrite="shorter">Shorter</button><button data-rewrite="longer">Expand</button><button data-rewrite="confident">Confident</button><button data-rewrite="simplify">Simplify</button></div>
-      <button id="sp-undo-writing" class="text-btn" disabled>Undo last AI change</button>
+      <div class="rewrite-actions" aria-label="Additional writing styles"><button data-rewrite="proofread">Proofread</button><button data-rewrite="direct">Direct</button><button data-rewrite="diplomatic">Diplomatic</button><button data-rewrite="empathetic">Empathetic</button></div>
+      <div class="writing-actions"><button id="sp-undo-writing" class="text-btn" disabled>Undo change</button><button id="sp-redo-writing" class="text-btn" disabled>Redo change</button></div>
       </div>
       <aside class="writing-feedback" aria-label="Writing review">
       <h2 class="review-heading">Your writing review</h2>
-      <section id="sp-rewrite-review" class="rewrite-review" hidden><h2>Review your rewrite</h2><p>Your current draft changes only when you apply this version.</p><pre id="sp-rewrite-text"></pre><div class="writing-actions"><button id="sp-rewrite-apply" class="primary">Apply rewrite</button><button id="sp-rewrite-copy" class="secondary">Copy rewrite</button><button id="sp-rewrite-dismiss" class="text-btn">Dismiss</button></div></section>
+      <section id="sp-rewrite-review" class="rewrite-review" hidden>
+        <h2 id="sp-rewrite-heading">Review your rewrite</h2>
+        <label><input id="sp-show-diff" type="checkbox" checked /> Show changes</label>
+        <pre id="sp-rewrite-text"></pre>
+        <div class="writing-actions"><button id="sp-rewrite-apply" class="primary">Apply rewrite</button><button id="sp-rewrite-copy" class="secondary">Copy rewrite</button><button id="sp-rewrite-dismiss" class="text-btn">Dismiss</button></div>
+      </section>
       <div id="sp-writing-status" role="status" class="writing-status">Suggestions appear here. Your draft stays yours until you apply a change.</div>
       <div class="issue-filters" aria-label="Filter writing suggestions"><button data-issue-filter="all" aria-pressed="true">All</button><button data-issue-filter="correctness" aria-pressed="false">Correctness</button><button data-issue-filter="clarity" aria-pressed="false">Clarity</button></div>
       <button id="sp-apply-all" class="secondary" hidden>Apply all suggestions</button>
       <div id="sp-issues" class="sp-issues"></div>
+      <section id="sp-insights" class="insights" aria-labelledby="sp-insights-title">
+        <header><h2 id="sp-insights-title" tabindex="-1">Writing insights</h2><span>On device</span></header>
+        <p class="insights-note">Sentence length and English wording cues are estimates. An AI preview sends only the chosen sentence with your writing preferences.</p>
+        <label class="word-limit" for="sp-word-limit">Word limit
+          <input id="sp-word-limit" type="number" inputmode="numeric" min="1" max="3000" step="1" placeholder="Optional" />
+        </label>
+        <div id="sp-word-tracker">
+          <progress id="sp-word-progress" aria-label="Word allowance used"></progress>
+          <span id="sp-limit-summary"></span>
+        </div>
+        <div id="sp-insight-list"></div>
+      </section>
       </aside>
     </section>
     <section id="sp-history-view" class="sp-view history-view" hidden>

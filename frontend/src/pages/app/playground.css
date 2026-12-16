@@ -1,0 +1,63 @@
+.pg-studio{--line:#ffffff17;--muted:#adb6bd;--mint:#9ed1be;background:#161a1e;color:#eef3f5;display:grid;grid-template-columns:clamp(210px,19vw,300px) minmax(0,1fr);gap:12px;padding:12px;height:100dvh;font-size:14px;line-height:1.5;color-scheme:dark}
+.pg-studio :is(aside,.pg-body){min-width:0;min-height:0;border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;overflow:hidden}
+.pg-studio aside{padding:18px 12px;gap:9px}
+.pg-studio :is(button,a),.pg-row,.pg-body header,.pg-tabs,.pg-settings{display:flex;align-items:center;gap:8px}
+.pg-row{justify-content:space-between;flex-wrap:wrap}
+.pg-studio :is(button,a){padding:8px 10px;border-radius:9px;transition:background-color .18s}
+.pg-studio button:disabled{opacity:.55;cursor:default}
+.pg-studio :is(button:enabled:hover,a:hover),.pg-studio [aria-current=true],.pg-new{background:#ffffff0b}
+.pg-studio :focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.pg-studio small,.pg-studio label,.pg-idle p{color:var(--muted);font-size:13px}
+.pg-studio aside>.pg-row,.pg-studio aside>small{padding-inline:9px}
+.pg-studio nav{flex:1;overflow:auto}
+.pg-studio nav button{display:block;text-align:left;width:100%;margin-block:4px}
+.pg-studio nav :is(small,span){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg-studio nav small{font-size:11px;color:var(--mint)}
+.pg-body header,.pg-settings{padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.pg-body header{min-height:64px}
+.pg-body header :is(select,small){margin-left:auto;max-width:min(270px,40%);min-width:0}
+.pg-tabs,.pg-studio select,.pg-studio form,.pg-settings textarea,.pg-idle button{background:#1e2428;border:1px solid var(--line);border-radius:12px}
+.pg-tabs{gap:2px;padding:3px}
+.pg-studio [aria-pressed=true],.pg-studio [aria-expanded=true]{background:#293b37;color:#b0e1cd}
+.pg-studio select,.pg-settings textarea{padding:9px 12px;color:#eef3f5}
+.pg-settings{gap:18px}
+.pg-settings label{display:grid;gap:6px}
+.pg-settings label:first-child{flex:1;min-width:160px}
+.pg-settings textarea{width:100%;max-height:110px;resize:vertical}
+.pg-settings input{accent-color:var(--mint)}
+.pg-body article{flex:1;overflow:auto;display:flex}
+.pg-idle,.pg-result{width:min(100%,900px);padding:clamp(14px,3vw,36px);margin:auto;overflow-wrap:anywhere}
+.pg-idle{display:grid;text-align:center;justify-items:center;gap:12px}
+.pg-idle svg{color:var(--mint)}
+.pg-idle h1{font-size:clamp(22px,3vw,32px);letter-spacing:-.04em}
+.pg-idle button{margin-top:12px;font-size:13px;color:#bed8cf}
+.pg-result{margin-top:0;min-width:0}
+.pg-result p,.pg-result pre{white-space:pre-wrap;overflow-wrap:anywhere;margin-block:18px}
+.pg-result pre{font:inherit}
+.pg-result p{border-radius:16px 16px 4px 16px;background:#25332f;padding:14px 18px;max-width:80%;width:fit-content;margin-left:auto}
+.pg-result img{max-height:52dvh;object-fit:contain}
+.pg-studio form{margin:12px;padding:14px}
+.pg-studio form textarea{display:block;background:transparent;resize:none;width:100%}
+.pg-studio form .pg-row{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.pg-studio form button,.pg-studio form button:enabled:hover{background:var(--mint);color:#122821;font-weight:600}
+.pg-body [role=alert]{padding:10px;color:#ffac98}
+.pg-studio .pg-mobile{display:none}
+@media(max-width:800px){
+.pg-studio{padding:5px;display:flex}
+.pg-body{flex:1;overflow:auto!important}
+.pg-studio .pg-mobile{display:flex}
+.pg-studio aside:not([data-open=true]){display:none}
+.pg-studio aside[data-open=true]{display:flex;position:fixed;z-index:50;inset:5px auto 5px 5px;background:#191e22;width:min(320px,96vw);box-shadow:0 0 0 100vw #0008}
+.pg-body header,.pg-settings{padding:8px;gap:6px}
+.pg-body header{flex-shrink:0}
+.pg-tabs{flex:1;justify-content:space-evenly}
+.pg-body header select{min-width:65%}
+.pg-body header :is(select,small){max-width:78%;margin-left:0;margin-right:auto;flex:1}
+.pg-body header button{padding:6px;font-size:13px}
+.pg-settings label{flex:1;min-width:112px}
+.pg-settings input{width:100%;min-width:0}
+.pg-body article{min-height:140px}
+.pg-studio form{margin:6px;padding:9px}
+.pg-studio form small{font-size:11px}
+.pg-studio form button{padding:7px;font-size:12px}
+}

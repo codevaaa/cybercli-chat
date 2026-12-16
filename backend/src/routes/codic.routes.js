@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import directUsage from './codicDirectUsage.js'
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import rateLimit from 'express-rate-limit'
@@ -6,28 +7,13 @@ import CodicDevice from '../models/CodicDevice.js'
 import CodicAuthHandoff from '../models/CodicAuthHandoff.js'
 import UsageAnalytics from '../models/UsageAnalytics.js'
 import { requireAuth } from '../middleware/auth.js'
-import { llmGateway } from '../services/llm/gateway.js'
-import { streamLifetime } from '../services/llm/streamLifetime.js'
+import { serveTurn, codicTurnLimiter } from '../services/coder/chatTurn.js'
 import { getPlan } from '../config/plans.js'
 import { CodicRateLimitStore } from '../services/CodicRateLimitStore.js'
-import {
-  getCoderCatalog as getModelCatalog,
-  resolveCoderModel as resolveModel,
-  createTurnLimiter,
-  checkQuota,
-  estimateTokens as messageTokensEstimate,
-  ToolCallAccumulator,
-} from '../services/coder/turnCore.js'
+import { getCoderCatalog as getModelCatalog } from '../services/coder/turnCore.js'
 
 const router = Router()
-const MAX_MESSAGE_CHARS = 240_000
-const MAX_TOOL_COUNT = 64
-const MAX_TOOL_SCHEMA_CHARS = 96_000
 
-// The API-wide limiter is intentionally generous for ordinary metadata and
-// UI traffic. Model turns can incur provider cost, so enforce the plan's
-// documented hourly budget at the authenticated user boundary as well.
-const codicTurnLimiter = createTurnLimiter('codic-turns')
 const codicHandoffIssueLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -54,73 +40,7 @@ const codicHandoffRedeemLimiter = rateLimit({
   },
 })
 
-const toolCallSchema = z.object({
-  id: z.string().min(1).max(200),
-  type: z.literal('function'),
-  function: z.object({
-    name: z.string().min(1).max(128),
-    arguments: z.string().max(80_000).optional(),
-  }),
-})
 
-const messageSchema = z.object({
-  role: z.enum(['system', 'user', 'assistant', 'tool']),
-  content: z.union([z.string().max(MAX_MESSAGE_CHARS), z.null()]).optional(),
-  name: z.string().max(128).optional(),
-  tool_call_id: z.string().max(200).optional(),
-  tool_calls: z.array(toolCallSchema).max(MAX_TOOL_COUNT).optional(),
-}).superRefine((message, ctx) => {
-  if (message.role === 'assistant' && !message.content && !message.tool_calls?.length) {
-    ctx.addIssue({ code: 'custom', message: 'Assistant messages need content or tool calls.' })
-  }
-  if (message.role === 'tool' && !message.tool_call_id) {
-    ctx.addIssue({ code: 'custom', message: 'Tool results need a tool_call_id.' })
-  }
-  if (message.role !== 'assistant' && message.tool_calls?.length) {
-    ctx.addIssue({ code: 'custom', message: 'Only assistant messages can contain tool calls.' })
-  }
-})
-
-const functionToolSchema = z.object({
-  type: z.literal('function'),
-  function: z.object({
-    name: z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/),
-    description: z.string().max(4_000).optional(),
-    parameters: z.record(z.unknown()),
-  }),
-})
-
-const turnSchema = z.object({
-  // Existing Codic 0.1.x clients send this hint. This endpoint always streams
-  // SSE, so accept it for compatibility while keeping strict validation.
-  stream: z.boolean().optional(),
-  model: z.string().trim().min(1).max(160).optional().default('auto'),
-  effort: z.enum(['low', 'medium', 'high']).optional().default('low'),
-  messages: z.array(messageSchema).min(1).max(64),
-  tools: z.array(functionToolSchema).max(MAX_TOOL_COUNT).optional(),
-  tool_choice: z.union([
-    z.enum(['auto', 'none', 'required']),
-    z.object({ type: z.literal('function'), function: z.object({ name: z.string().min(1).max(128) }) }),
-  ]).optional(),
-  temperature: z.number().min(0).max(2).optional().default(0.4),
-  max_tokens: z.number().int().min(1).max(32_768).optional(),
-  system: z.string().max(32_000).optional(),
-}).strict().superRefine((body, ctx) => {
-  const messageChars = body.messages.reduce((total, message) => {
-    const contentLength = typeof message.content === 'string' ? message.content.length : 0
-    const toolLength = message.tool_calls ? JSON.stringify(message.tool_calls).length : 0
-    return total + contentLength + toolLength
-  }, 0)
-  if (messageChars > MAX_MESSAGE_CHARS) {
-    ctx.addIssue({ code: 'custom', message: `Conversation context exceeds ${MAX_MESSAGE_CHARS} characters.` })
-  }
-  if (body.tools && JSON.stringify(body.tools).length > MAX_TOOL_SCHEMA_CHARS) {
-    ctx.addIssue({ code: 'custom', message: 'Tool definitions are too large.' })
-  }
-  if (body.tool_choice?.type === 'function' && body.tools && !body.tools.some(tool => tool.function.name === body.tool_choice.function.name)) {
-    ctx.addIssue({ code: 'custom', message: 'tool_choice must refer to a tool in the request.' })
-  }
-})
 
 const deviceSchema = z.object({
   deviceId: z.string().uuid(),
@@ -172,12 +92,7 @@ const decryptHandoffSession = (payload, key) => {
 
 const sha256Hex = value => createHash('sha256').update(value).digest('hex')
 
-const isCatalogModel = model => getModelCatalog().some(item => item.id === model)
 
-const emitEvent = (res, event) => {
-  if (res.writableEnded || res.destroyed) return false
-  return res.write(`data: ${JSON.stringify(event)}\n\n`)
-}
 
 // Public only to the extent that the opaque, one-use ticket is. The desktop
 // proves possession of its verifier before these encrypted session tokens are
@@ -207,6 +122,7 @@ router.post('/auth-handoffs/redeem', codicHandoffRedeemLimiter, async (req, res,
 })
 
 router.use(requireAuth)
+router.use('/direct-usage',directUsage)
 
 router.post('/auth-handoffs', codicHandoffIssueLimiter, async (req, res, next) => {
   const parsed = handoffIssueSchema.safeParse(req.body)
@@ -226,6 +142,7 @@ router.post('/auth-handoffs', codicHandoffIssueLimiter, async (req, res, next) =
     const ticket = randomBytes(32).toString('base64url')
     const { challenge, refreshToken } = parsed.data
     await CodicAuthHandoff.create({
+      user_id: req.user.id,
       ticket_hash: sha256Hex(ticket),
       challenge,
       encrypted_session: encryptHandoffSession({ access_token: accessToken, refresh_token: refreshToken }, key),
@@ -235,6 +152,57 @@ router.post('/auth-handoffs', codicHandoffIssueLimiter, async (req, res, next) =
     return res.status(201).json({ ticket, expiresIn: 120 })
   } catch (error) {
     if (/handoff encryption is not configured/i.test(error.message || '')) return res.status(503).json({ error: 'Codic sign-in is not configured on this server yet.' })
+    return next(error)
+  }
+})
+
+// Return only a count. Session material and ticket identifiers stay server-side.
+router.route('/auth-handoffs')
+  .get(async (req, res, next) => {
+    if (req.user.viaApiKey) return res.sendStatus(403)
+    try {
+      const pending = await CodicAuthHandoff.countDocuments({ user_id: req.user.id, expires_at: { $gt: new Date() } })
+      return res.set('Cache-Control','private, no-store').json({ pending })
+    } catch (error) { return next(error) }
+  })
+  .delete(async (req, res, next) => {
+    if (req.user.viaApiKey) return res.sendStatus(403)
+    try {
+      const result = await CodicAuthHandoff.deleteMany({ user_id: req.user.id, expires_at: { $gt: new Date() } })
+      return res.set('Cache-Control','private, no-store').json({ cancelled: result.deletedCount })
+    } catch (error) { return next(error) }
+  })
+
+const renameSchema = z.object({
+  displayName: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/),
+}).strict()
+router.put('/devices/:deviceId', async (req, res, next) => {
+  if (req.user.viaApiKey) return res.sendStatus(403)
+  const parsed = renameSchema.safeParse(req.body)
+  if (!parsed.success || !z.string().uuid().safeParse(req.params.deviceId).success) {
+    return res.status(400).json({ error: 'Select a device and enter a name up to 80 characters.' })
+  }
+  try {
+    const result = await CodicDevice.updateOne(
+      { user_id: req.user.id, device_id: req.params.deviceId, revoked_at: null },
+      { $set: { alias: parsed.data.displayName } }, { runValidators: true },
+    )
+    if (!result.matchedCount) return res.status(404).json({ error: 'Device not found.' })
+    return res.set('Cache-Control', 'private, no-store').json({ displayName: parsed.data.displayName })
+  } catch (error) { return next(error) }
+})
+
+router.get('/devices', async (req, res, next) => {
+  try {
+    const devices = await CodicDevice.find({ user_id: req.user.id, revoked_at: null })
+      .select('device_id platform display_name alias app_version last_seen_at -_id')
+      .sort({ last_seen_at: -1, device_id: 1 })
+      .limit(50)
+      .lean()
+    return res.set('Cache-Control', 'private, no-store').json({
+      devices: devices.map(({ alias, ...device }) => ({ ...device, display_name: alias || device.display_name })),
+    })
+  } catch (error) {
     return next(error)
   }
 })
@@ -251,7 +219,7 @@ router.post('/devices', async (req, res, next) => {
         $set: { platform, app_version: appVersion, display_name: displayName, last_seen_at: new Date(), revoked_at: null },
         $setOnInsert: { user_id: req.user.id, device_id: deviceId },
       },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+      { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
     ).select('device_id platform app_version display_name created_at last_seen_at revoked_at').lean()
 
     return res.status(200).json({ device })
@@ -281,7 +249,7 @@ router.get('/models', async (req, res, next) => {
     locked: model.id !== 'auto' && !plan.allowedTiers.includes(model.tier),
   }))
   try {
-    const analytics = await UsageAnalytics.getOrCreate(req.user.id)
+    const analytics = await UsageAnalytics.getOrCreate(req.user.id, plan.id)
     const limit = Number(analytics?.quota?.monthly_token_limit)
     const used = Number(analytics?.quota?.tokens_used_this_month || 0)
     const finiteLimit = Number.isFinite(limit)
@@ -303,162 +271,6 @@ router.get('/models', async (req, res, next) => {
   }
 })
 
-router.post('/turns', codicTurnLimiter, async (req, res, next) => {
-  const parsed = turnSchema.safeParse(req.body)
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid Codic turn.' })
-
-  const body = parsed.data
-  const catalogModel = getModelCatalog().find(model => model.id === body.model)
-  if (!catalogModel || !isCatalogModel(body.model)) return res.status(400).json({ error: 'Choose a model from the Codic model list.' })
-  const planConfig = getPlan(req.user?.plan)
-  if (catalogModel.id !== 'auto' && !planConfig.allowedTiers.includes(catalogModel.tier)) {
-    return res.status(403).json({ error: 'This model is not available on your current plan.', plan: planConfig.id, model: catalogModel.id })
-  }
-  const plan = planConfig.id
-  const requestedModel = resolveModel(body.model)
-  const analyticsPromise = UsageAnalytics.getOrCreate(req.user.id)
-  let analytics
-  try {
-    analytics = await analyticsPromise
-  } catch (error) {
-    return next(error)
-  }
-
-  const messages = body.system
-    ? [{ role: 'system', content: body.system, _skip_inject: true }, ...body.messages]
-    : body.messages.map(message => message.role === 'system' ? { ...message, _skip_inject: true } : message)
-  const inputTokensEstimate = messageTokensEstimate(messages)
-  const quota = checkQuota(analytics, inputTokensEstimate)
-  const remainingTokens = quota.remaining
-  if (!quota.ok) {
-    return res.status(429).json({
-      error: 'Monthly token quota reached.',
-      quota: { limit: quota.limit, used: quota.used, remaining: quota.remaining, resetsAt: analytics.quota.resets_at || null },
-    })
-  }
-
-  res.status(200)
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
-  res.setHeader('Cache-Control', 'no-cache, no-transform')
-  res.setHeader('Connection', 'keep-alive')
-  res.setHeader('X-Accel-Buffering', 'no')
-  res.flushHeaders?.()
-
-  const lifetime = streamLifetime(res)
-  const startedAt = Date.now()
-  let outputChars = 0
-  let routedProvider = 'gateway'
-  let routedModel = requestedModel
-  let completed = false
-  let failed = false
-  let sawGatewayDone = false
-  let finishReason = 'completed'
-  let providerUsage = null
-  const toolCalls = new ToolCallAccumulator()
-
-  const sendError = (code, message) => emitEvent(res, { type: 'error', error: { code, message } })
-  const flushToolCalls = () => {
-    for (const item of toolCalls.flush(body.tools?.map(tool => tool.function.name)).results) {
-      if (item.error) {
-        failed = true
-        sendError(item.error.code, item.error.message)
-      } else {
-        emitEvent(res, { type: 'tool_call', toolCall: { id: item.call.id, name: item.call.name, input: item.call.input } })
-      }
-    }
-  }
-
-  try {
-    const generator = llmGateway.complete({
-      messages,
-      model: requestedModel,
-      temperature: body.temperature,
-      effort: body.effort,
-      plan,
-      tools: body.tools,
-      tool_choice: body.tool_choice,
-      max_tokens: Number.isFinite(remainingTokens)
-        ? Math.max(1, Math.min(body.max_tokens || 32_768, remainingTokens - inputTokensEstimate))
-        : body.max_tokens,
-      signal: lifetime.signal,
-    })
-
-    for await (const chunk of generator) {
-      if (lifetime.signal.aborted || res.destroyed) break
-
-      if (chunk.type === 'token') {
-        outputChars += typeof chunk.content === 'string' ? chunk.content.length : 0
-        lifetime.token()
-        emitEvent(res, { type: 'text', text: chunk.content })
-      } else if (chunk.type === 'tool_calls_delta') {
-        for (const delta of chunk.tool_calls || []) toolCalls.add(delta)
-      } else if (chunk.type === 'finish') {
-        finishReason = chunk.finish_reason || 'stop'
-        flushToolCalls()
-      } else if (chunk.type === 'usage') {
-        // Some gateway adapters can provide exact usage. Current complete()
-        // implementations do not; absent this event, an explicit estimate is emitted below.
-        const usageSource = chunk.usage || chunk
-        const inputTokens = Number(usageSource.inputTokens ?? usageSource.prompt_tokens ?? usageSource.tokens_in)
-        const outputTokens = Number(usageSource.outputTokens ?? usageSource.completion_tokens ?? usageSource.tokens_out)
-        if (Number.isFinite(inputTokens) && inputTokens >= 0 && Number.isFinite(outputTokens) && outputTokens >= 0) {
-          providerUsage = { inputTokens, outputTokens }
-          if (typeof chunk.provider === 'string') routedProvider = chunk.provider.slice(0, 80)
-          if (typeof chunk.model === 'string') routedModel = chunk.model.slice(0, 160)
-        }
-      } else if (chunk.type === 'info') {
-        if (chunk.provider) routedProvider = String(chunk.provider).slice(0, 80)
-        if (chunk.model) routedModel = String(chunk.model).slice(0, 160)
-      } else if (chunk.type === 'error') {
-        failed = true
-        finishReason = 'error'
-        sendError('PROVIDER_UNAVAILABLE', 'The model service is temporarily unavailable. Please try again.')
-      } else if (chunk.type === 'done') {
-        sawGatewayDone = true
-        flushToolCalls()
-        completed = !failed
-      }
-    }
-
-    if (lifetime.signal.aborted) return
-    if (!sawGatewayDone && !failed) {
-      failed = true
-      finishReason = 'error'
-      sendError('UPSTREAM_INCOMPLETE', 'The model service ended the turn before completion. Please retry.')
-    }
-
-    // The current gateway stream does not expose provider token counts. These
-    // character-based figures are explicitly labelled estimates; they are
-    // used for the existing token quota and are not presented as provider usage.
-    const outputTokensEstimate = Math.max(0, Math.ceil((outputChars + toolCalls.chars) / 4))
-    const usage = providerUsage || { inputTokens: inputTokensEstimate, outputTokens: outputTokensEstimate }
-    if (outputChars || toolCalls.chars || completed || providerUsage) {
-      const elapsed = Date.now() - startedAt
-      try {
-        await analytics.trackUsage(routedModel, routedProvider, usage.inputTokens, usage.outputTokens, 0, elapsed)
-        emitEvent(res, {
-          type: 'usage',
-          ...usage,
-          ...(providerUsage ? { estimated: false } : { estimated: true, source: 'character_count' }),
-        })
-      } catch {
-        // Usage persistence failures must not expose database/provider details.
-      }
-    }
-
-    emitEvent(res, { type: 'done', reason: failed ? 'error' : finishReason })
-  } catch (error) {
-    if (!lifetime.signal.aborted && !res.destroyed) {
-      sendError('TURN_FAILED', 'The turn could not be completed. Please try again.')
-      emitEvent(res, { type: 'done', reason: 'error' })
-    }
-    // The response is already an SSE stream. Do not pass its exception into
-    // Express' JSON error handler after headers have been sent.
-    return
-  } finally {
-    lifetime.dispose()
-    if (!res.destroyed && !res.writableEnded) res.end()
-  }
-})
+router.post('/turns', codicTurnLimiter, serveTurn)
 
 export default router

@@ -1,9 +1,10 @@
+import { authPagePath } from '../../lib/authFlow.js'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Lock, Eye, EyeOff, ArrowRight, Loader2, Check } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuthStore } from '../../stores/authStore.js'
-import { CodevaMark } from '../../components/ui/CodevaLogo'
+import AuthScene from './AuthScene'
 import { Tooltip } from '../../components/ui/Tooltip.jsx'
 
 function getStrength(pw) {
@@ -20,6 +21,11 @@ function getStrength(pw) {
 }
 
 export default function ResetPasswordPage() {
+  return <AuthScene><ResetPasswordContent /></AuthScene>
+}
+
+function ResetPasswordContent() {
+  const [params] = useSearchParams()
   const { updatePassword, loading, error, clearError } = useAuthStore()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -32,32 +38,15 @@ export default function ResetPasswordPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (password !== confirm) return
+    if (password !== confirm || password.length<8) return
     clearError()
     const result = await updatePassword(password)
     if (result.success) setDone(true)
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background-primary py-12 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
-      {/* Background decoration */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-accent/5 rounded-full blur-[100px] opacity-70" />
-      </div>
-
-      <motion.div
-        className="w-full max-w-[440px] relative z-10"
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-      >
-        {/* Brand Mark Logo */}
-        <div className="flex flex-col items-center mb-8">
-          <Tooltip content="Return to Home" position="top">
-            <Link to="/" className="flex items-center justify-center hover:opacity-90 transition-opacity">
-              <CodevaMark size={56} />
-            </Link>
-          </Tooltip>
+    <>
+        <div className="auth-head">
           <h1 className="text-3xl font-semibold text-foreground-primary tracking-tight font-serif mt-6">
             Choose a new password
           </h1>
@@ -67,7 +56,7 @@ export default function ResetPasswordPage() {
         </div>
 
         {/* Card */}
-        <div className="bg-background-elevated border border-border-subtle rounded-2xl p-8 shadow-sm">
+        <div className="auth-form-body">
           <AnimatePresence mode="wait">
             {done ? (
               <motion.div
@@ -86,7 +75,7 @@ export default function ResetPasswordPage() {
                   </p>
                 </div>
                 <Link
-                  to="/auth/login"
+                  to={authPagePath('login',params)}
                   className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold text-white bg-accent hover:bg-accent-dark transition-all shadow-sm"
                 >
                   Sign in
@@ -137,8 +126,8 @@ export default function ResetPasswordPage() {
                         <Lock className="w-4 h-4" />
                       </span>
                       <input
-                        id="reset-new"
-                        type={showPassword ? 'text' : 'password'}
+                        id="reset-new" minLength={8}
+                        autoComplete="new-password" type={showPassword ? 'text' : 'password'}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         onFocus={() => setFocusedField('password')}
@@ -151,16 +140,18 @@ export default function ResetPasswordPage() {
                           boxShadow: focusedField === 'password' ? '0 0 0 2px rgba(217,119,87,0.1)' : 'none',
                         }}
                       />
-                      <Tooltip content={showPassword ? 'Hide Password' : 'Show Password'} position="right">
+                      <Tooltip content={showPassword ? 'Hide Password' : 'Show Password'} position="right" wrapperClassName="auth-show-password">
                         <button
                           type="button"
-                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label={showPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowPassword(!showPassword)}
                           className="absolute right-3.5 top-1/2 -translate-y-1/2 text-foreground-muted hover:text-foreground-secondary transition-colors"
                         >
                           {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </Tooltip>
                     </div>
+                    {password && password.length<8 && <p role="status" className="text-xs mt-2">Use at least 8 characters.</p>}
                     {/* Strength indicator line */}
                     {password && (
                       <div className="w-full h-1 bg-background-tertiary rounded-full mt-2 overflow-hidden">
@@ -186,7 +177,7 @@ export default function ResetPasswordPage() {
                       </span>
                       <input
                         id="reset-confirm"
-                        type={showConfirmPassword ? 'text' : 'password'}
+                        autoComplete="new-password" type={showConfirmPassword ? 'text' : 'password'}
                         value={confirm}
                         onChange={(e) => setConfirm(e.target.value)}
                         onFocus={() => setFocusedField('confirm')}
@@ -199,10 +190,11 @@ export default function ResetPasswordPage() {
                           boxShadow: focusedField === 'confirm' ? '0 0 0 2px rgba(217,119,87,0.1)' : 'none',
                         }}
                       />
-                      <Tooltip content={showConfirmPassword ? 'Hide Password' : 'Show Password'} position="right">
+                      <Tooltip content={showConfirmPassword ? 'Hide Password' : 'Show Password'} position="right" wrapperClassName="auth-show-password">
                         <button
                           type="button"
-                          onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                          aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                           className="absolute right-3.5 top-1/2 -translate-y-1/2 text-foreground-muted hover:text-foreground-secondary transition-colors"
                         >
                           {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -214,7 +206,7 @@ export default function ResetPasswordPage() {
                   {/* Submit Button */}
                   <motion.button
                     type="submit"
-                    disabled={loading || (!!password && !!confirm && password !== confirm)}
+                    disabled={loading || password.length<8 || password !== confirm}
                     whileHover={{ scale: loading ? 1 : 1.01 }}
                     whileTap={{ scale: loading ? 1 : 0.99 }}
                     className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold text-white transition-all disabled:opacity-60 disabled:cursor-not-allowed bg-accent hover:bg-accent-dark shadow-sm"
@@ -233,8 +225,6 @@ export default function ResetPasswordPage() {
             )}
           </AnimatePresence>
         </div>
-      </motion.div>
-    </div>
+    </>
   )
 }
-

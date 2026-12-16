@@ -36,8 +36,9 @@ describe('shell components', () => {
     expect(host.querySelectorAll('[role="tab"]')).toHaveLength(2)
     await act(async () => { (host.querySelector('[aria-label="Close Fix bug"]') as HTMLElement).click() })
     expect(actions.close).toHaveBeenCalledWith(state.tabs[1].id)
-    const reopen = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Reopen closed')!
-    expect(reopen.hasAttribute('disabled')).toBe(true)
+    await act(async () => { host.querySelector('[role="tab"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })) })
+    const reopen = [...host.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Reopen closed')!
+    expect(reopen.getAttribute('aria-disabled')).toBe('true')
   })
   it('tab right-click lists close actions and reopen closed', async () => {
     const actions = { activate: vi.fn(), close: vi.fn(), closeOthers: vi.fn(), closeRight: vi.fn(), open: vi.fn(), reopen: vi.fn(), split: vi.fn(), unsplit: vi.fn() }
@@ -45,7 +46,7 @@ describe('shell components', () => {
     await render(<WorkspaceTabs state={state} actions={actions} onBack={() => undefined} onForward={() => undefined} />)
     await act(async () => { host.querySelector('[role="tab"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })) })
     const menu = host.querySelector('[role="menu"]')!
-    expect([...menu.querySelectorAll('[role="menuitem"]')].map((li) => li.textContent)).toEqual(['Close tab', 'Close other tabs', 'Close tabs to the right', 'Reopen closed'])
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map((li) => li.textContent)).toEqual(['Split right', 'Close tab', 'Close other tabs', 'Close tabs to the right', 'Reopen closed'])
   })
   it('scrolls tabs inside a dedicated strip and keeps window controls outside it', async () => {
     const actions = { activate: vi.fn(), close: vi.fn(), closeOthers: vi.fn(), closeRight: vi.fn(), open: vi.fn(), reopen: vi.fn(), split: vi.fn(), unsplit: vi.fn() }

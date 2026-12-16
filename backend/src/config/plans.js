@@ -30,9 +30,9 @@ export const MODEL_TIER_MAP = {
   'apinex/free/gpt-6-luna': 'balanced',
   'apinex/free/glm-5.3-flash': 'balanced',
   'apinex/free/deepseek-v4-pro-0813': 'balanced',
-  'apinex/free/minimax-m3.1': 'balanced',
-  'apinex/free/qwen-3.8-max': 'balanced',
-  'apinex/free/claude-opus-4.6': 'balanced',
+  'apinex/free/minimax-m3.1-flash': 'reasoning',
+  'apinex/free/qwen-3.8-max': 'reasoning',
+  'apinex/free/deepseek-v4.1-flash': 'reasoning',
   'dossier/builder': 'balanced',
   'dossier/judge': 'balanced',
   'dossier/judge-cheap': 'balanced',
@@ -150,7 +150,15 @@ export const PLANS = {
 /** Normalise any plan string (case/alias) to a known plan object. */
 export function getPlan(planName) {
   const key = String(planName || 'free').toLowerCase()
-  return PLANS[key] || PLANS.free
+  return Object.hasOwn(PLANS, key) ? PLANS[key] : PLANS.free
+}
+
+// Keep the established monthly allowances shared by billing, Codic and writing.
+export function monthlyTokenLimit(planName) {
+  const { id } = getPlan(planName)
+  if (id === 'max') return 25_000_000
+  if (id === 'pro') return 10_000_000
+  return 500_000
 }
 
 /** The tier of a gateway model id (defaults to 'balanced'). */

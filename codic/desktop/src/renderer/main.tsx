@@ -4,6 +4,7 @@ import { mountCompanionWindow } from './companionEntry.js'
 import './styles.css'
 import './app/app.css'
 import './app/shell.css'
+import './app/workspace.css'
 
 const root = createRoot(document.getElementById('root')!)
 if (new URLSearchParams(window.location.search).get('companion') === '1') {

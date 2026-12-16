@@ -580,7 +580,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .preference-switch.active { border-color: var(--accent-border); background: var(--accent-soft); }
 .preference-switch.active span { transform: translateX(18px); background: var(--accent-strong); }
 .preference-switch:focus-visible, .agent-capacity-options button:focus-visible, .activity-stop-agent:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
-.agent-capacity-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.agent-capacity-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .agent-capacity-options button { min-height: 57px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; padding: 8px 11px; border: 1px solid var(--border-soft); border-radius: 8px; color: var(--text-muted); background: var(--canvas); text-align: left; cursor: pointer; }
 .agent-capacity-options button:hover:not(:disabled) { border-color: var(--border); color: var(--text); }
 .agent-capacity-options button.selected { border-color: var(--accent-border); color: var(--accent-strong); background: var(--accent-soft); }

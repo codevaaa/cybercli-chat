@@ -102,3 +102,22 @@ test('generated API keys use the API-key lookup path for auth, optional auth, an
   assert.ok(credentialLookups.some(query => query.key_hash === ApiKey.hashKey(legacyKey) && query.is_active === true))
   assert.equal(jwtVerifications, initialJwtCount)
 })
+
+test('a protected API request authenticates once and never trusts an injected identity', async () => {
+  const generated = ApiKey.generate()
+  acceptedHashes.add(generated.key_hash)
+  const req = { headers: { authorization: `Bearer ${generated.rawKey}` } }
+  const before = lookups.length
+  let advanced = 0
+  for (const middleware of [optionalAuth, optionalAuth, requireAuth]) {
+    await middleware(req, response(), () => { advanced++ })
+  }
+  assert.equal(advanced, 3)
+  assert.equal(lookups.length, before + 1)
+  req.headers.authorization = 'Bearer sk-codeva-invalid'
+  const res = response()
+  await requireAuth(req, res, () => assert.fail('Cannot reuse identity after a header change'))
+  assert.equal(res.statusCode, 401)
+  await requireAuth({ user: req.user, headers: {} }, res, () => assert.fail('Cannot trust a user on another request'))
+  assert.equal(res.statusCode, 401)
+})

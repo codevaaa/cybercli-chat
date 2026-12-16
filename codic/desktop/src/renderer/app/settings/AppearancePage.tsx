@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
-import { CODIC_THEMES, customThemesFrom, isHexColor, serializeCustomTheme, themeIdFromName, themeSwatches, type CodicTheme } from './appearanceThemes'
+import { CODIC_THEMES, customThemesFrom, isHexColor, serializeCustomTheme, themeIdFromName, type CodicTheme } from './appearanceThemes'
 import { Row, Section } from './SpecialPages'
 
 // Every control on this page writes through window.codic.settings (settingsClient). Keys match desktopSettings.ts.
 const APPEARANCE_KEYS = [
-  'appearanceTheme', 'appearanceThemeId', 'appearanceSeparateModes', 'appearanceAccent', 'appearanceBackground', 'appearanceForeground',
+  'chat-width', 'word-wrap-code', 'composer-context', 'show-context-window-usage', 'appearanceTheme', 'appearanceThemeId', 'appearanceSeparateModes', 'appearanceAccent', 'appearanceBackground', 'appearanceForeground',
   'appearanceContrast', 'appearanceTranslucentSidebar', 'appearanceLightCodeThemeId', 'appearanceDarkCodeThemeId', 'appearanceDiffMarkerStyle',
   'review-diff-view', 'sansFontSize', 'codeFontSize', 'uiFontFamily', 'codeFontFamily', 'useFontSmoothing', 'usePointerCursors', 'reduced-motion-preference',
 ]
@@ -21,7 +21,7 @@ const emptyDraft = (): CodicTheme => ({ id: '', name: '', mode: 'dark', bg: '#12
 function Swatches({ theme }: { theme: CodicTheme }) {
   return (
     <span className="cx-theme-swatches" aria-hidden="true">
-      {themeSwatches(theme).map((color, i) => <span key={i} className="cx-theme-swatch" style={{ background: color }} />)}
+      {[theme.fg, theme.bg].map(base => <span key={base} className="cx-theme-swatch" style={{background: `radial-gradient(circle at 20% 85%, ${base}, ${theme.accent} 75%, ${theme.surface})`}}/> )}
     </span>
   )
 }
@@ -87,10 +87,10 @@ export function AppearancePage() {
 
   return (
     <>
-      <Section title="Color scheme" hint="How Codic chooses light or dark. System follows your operating system.">
+      <Section title="Color scheme">
         <div className="cx-scheme-grid" role="radiogroup" aria-label="Color scheme">
           {SCHEMES.map(([value, label]) => (
-            <button key={value} type="button" role="radio" aria-checked={mode === value} className={`cx-scheme-card${mode === value ? ' on' : ''}`} onClick={() => set({ appearanceTheme: value })}>
+            <button key={value} type="button" role="radio" aria-checked={mode === value} className={`cx-scheme-card${mode === value ? ' on' : ''}`} onClick={() => set({ appearanceTheme: value, appearanceThemeId:'', appearanceBackground:null, appearanceForeground:null, appearanceAccent:null })}>
               <span className="cx-scheme-chip" data-scheme={value} aria-hidden="true" />
               <span className="cx-scheme-label">{label}</span>
             </button>
@@ -98,11 +98,11 @@ export function AppearancePage() {
         </div>
       </Section>
 
-      <Section title="Themes" hint="Pick a palette or build your own. Swatches show each theme's real colours.">
+      <Section title="Themes">
         <div className="cx-theme-grid">
           <button type="button" className={`cx-theme-card${activeId === '' ? ' on' : ''}`} aria-pressed={activeId === ''} onClick={useSystemColors}>
-            <span className="cx-theme-swatches" aria-hidden="true"><span className="cx-theme-swatch" style={{ background: '#fafaf8' }} /><span className="cx-theme-swatch" style={{ background: '#10110f' }} /><span className="cx-theme-swatch" style={{ background: '#d97757' }} /><span className="cx-theme-swatch" style={{ background: '#8a8a86' }} /></span>
-            <span className="cx-theme-name">System default</span>
+            <Swatches theme={{...emptyDraft(), accent:'#9651f6'}}/>
+            <span className="cx-theme-name">Codic Modern</span>
           </button>
           {themes.map((t) => (
             <span key={t.id} className="cx-theme-cell">
@@ -139,6 +139,9 @@ export function AppearancePage() {
         <Row label="Contrast" desc="Border and muted-text strength.">
           <span className="cx-number"><input type="range" className="cx-range" min={0} max={100} step={5} aria-label="Contrast" value={num('appearanceContrast', 50)} onChange={(e) => set({ appearanceContrast: Number(e.target.value) })} /><span className="cx-unit">{num('appearanceContrast', 50)}</span></span>
         </Row>
+        {toggleRow('composer-context', 'Composer context', 'Keep the workspace and branch below the composer for new chats.')}
+        {toggleRow('show-context-window-usage', 'Context window indicator', 'Show available context statistics while drafting.')}
+        {choiceRow('chat-width','Chat width',[['compact','Compact'],['comfortable','Comfortable'],['wide','Wide']])}
         {choiceRow('appearanceDiffMarkerStyle', 'Diff markers', [['color', 'Color'], ['symbols', '+ / \u2212 symbols']])}
         {choiceRow('review-diff-view', 'Diff view', [['unified', 'Unified'], ['split', 'Split']])}
         {choiceRow('appearanceLightCodeThemeId', 'Code theme (light)', LIGHT_CODE_THEMES)}
@@ -156,9 +159,11 @@ export function AppearancePage() {
         <Row label="UI font size"><span className="cx-number"><input type="range" className="cx-range" min={11} max={20} step={1} aria-label="UI font size" value={uiSize} onChange={(e) => set({ sansFontSize: Number(e.target.value) })} /><span className="cx-unit">{uiSize}px</span></span></Row>
         <Row label="Code font" desc="Leave empty for the monospace default."><input className="cx-input" aria-label="Code font" placeholder="Monospace default" value={str('codeFontFamily')} onChange={(e) => set({ codeFontFamily: e.target.value })} /></Row>
         <Row label="Code font size"><span className="cx-number"><input type="range" className="cx-range" min={10} max={20} step={1} aria-label="Code font size" value={codeSize} onChange={(e) => set({ codeFontSize: Number(e.target.value) })} /><span className="cx-unit">{codeSize}px</span></span></Row>
+        {toggleRow('word-wrap-code','Word wrap', 'Wrap long lines in chat code blocks.')}
         {toggleRow('useFontSmoothing', 'Font smoothing')}
         <div className="cx-type-preview" aria-label="Typography preview">
           <p className="cx-type-sample" style={{ fontFamily: uiFamily || undefined, fontSize: `${uiSize}px` }}>The quick brown fox jumps over the lazy dog &mdash; 1234567890</p>
+          <pre className="cx-type-code cx-preview-diff"><span>− const retries = 1</span>{'\n'}<span>+ const retries = 3</span></pre>
           <pre className="cx-type-code" style={{ fontFamily: codeFamily || undefined, fontSize: `${codeSize}px` }}>{'const greet = (name: string) => `Hello, ${name}`'}</pre>
         </div>
       </Section>

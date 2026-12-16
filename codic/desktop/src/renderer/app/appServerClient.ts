@@ -4,7 +4,9 @@ import type { AppServerConnectionState } from '../../shared/contracts'
 export async function callAppServer<T = unknown>(method: string, params?: unknown): Promise<T> {
   const bridge = window.codic?.appServer
   if (!bridge) throw new Error('The desktop bridge is unavailable.')
-  return bridge.request<T>(method, params)
+  const result = await bridge.request<T>(method, params)
+  if (['config/value/write', 'config/batchWrite', 'skills/config/write', 'skills/import'].includes(method)) window.dispatchEvent(new Event('codic-config-changed'))
+  return result
 }
 
 export function useAppServerState(): AppServerConnectionState {

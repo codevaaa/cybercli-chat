@@ -49,6 +49,17 @@ test('SDK-consumed OAuth codes are not exchanged twice', async () => {
   expect(await resolveAuthSession(client, 'https://www.cybermindcli.info/auth/callback?code=already-consumed')).toBe(session)
   expect(exchange).not.toHaveBeenCalled()
 })
+
+test('a completed OAuth exchange cannot restore a stale session after sign-out', async () => {
+  const exchange = vi.fn()
+    .mockResolvedValueOnce({ data: { session: { access_token: 'first' } } })
+    .mockResolvedValueOnce({ error: new Error('Code already used.') })
+  const client = { auth: { getSession: async () => ({ data: { session: null } }), exchangeCodeForSession: exchange } }
+  const href = 'https://example.test/auth/callback?code=redeemed'
+  await expect(resolveAuthSession(client, href)).resolves.toHaveProperty('access_token', 'first')
+  await expect(resolveAuthSession(client, href)).rejects.toThrow(/expired/)
+  expect(exchange).toHaveBeenCalledTimes(2)
+})
 test('concurrent callback renders share the one-time code exchange and propagate real errors', async () => {
   const session = { access_token: 'fixture' }, exchange = vi.fn(async () => ({ data: { session } }))
   const client = { auth: { getSession: async () => ({ data: { session: null } }), exchangeCodeForSession: exchange } }
@@ -67,4 +78,16 @@ test('auth outage preflight blocks dead-domain navigation and tolerates the olde
   vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })))
   await expect(checkAuthAvailability('https://api.example.test')).resolves.toBeUndefined()
   vi.unstubAllGlobals()
+})
+
+test('Codic recovery preserves the challenge through the return to login and strips recovery tokens', () => {
+  const challenge = 'k'.repeat(43)
+  let params = new URLSearchParams('redirect=codic&challenge='+challenge+'&type=recovery&code=once&access_token=secret')
+  for(const page of ['forgot-password','reset-password','login','signup','verify-email','callback']){
+    const path = authPagePath(page,params)
+    expect(path).toBe('/auth/'+page+'?redirect=codic&challenge='+challenge)
+    params = new URL(path,'https://example.test').searchParams
+  }
+  expect(authPagePath('reset-password','next=/codic/account')).toBe('/auth/reset-password?next=%2Fcodic%2Faccount')
+  expect(()=>authPagePath('reset-password','redirect=codic&challenge=invalid')).toThrow()
 })

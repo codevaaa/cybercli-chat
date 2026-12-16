@@ -2,19 +2,63 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CodicSearchHit } from '../../../shared/contracts'
 import { Dialog } from './Dialog'
 import { rankFiles } from './dialogLogic'
-export function FilePicker({ cwd, onPick, onClose }: { cwd: string | null; onPick(file: string): void; onClose(): void }) {
+import { isAllowedTextPath, MAX_CONTEXT_FILES } from '../../../shared/attachmentPolicy'
+
+function FolderSelection({files, attached, onAttach}: {files:string[]; attached:string[]; onAttach(files:string[]):void}) {
+  const [folder, setFolder] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  const available = useMemo(() => files.filter(f => !attached.includes(f)), [files, attached])
+  const folders = useMemo(() => {
+    const names = new Set<string>()
+    for (const file of available) {
+      for (let i=file.indexOf('/'); i>=0; i=file.indexOf('/', i+1)) names.add(file.slice(0,i+1))
+    }
+    return [...names].sort()
+  }, [available])
+  const candidates = available.filter(f => f.startsWith(folder))
+  const remaining = MAX_CONTEXT_FILES - attached.length
+  return <>
+    <select className="cx-select" aria-label="Project folder" value={folder} onChange={e => { setFolder(e.target.value); setSelected([]) }}>
+      <option value="">Project root</option>
+      {folders.map(name => <option key={name} value={name}>{name}</option>)}
+    </select>
+    <div className="cx-actions">
+      <button type="button" className="cx-link" disabled={!candidates.length || candidates.length > remaining} onClick={()=>setSelected(candidates)}>Select folder</button>
+      <button type="button" className="cx-link" onClick={()=>setSelected([])}>Clear</button>
+      <small>{selected.length} of {remaining} available slots · 64 KB per file · 140 KB total</small>
+    </div>
+    <div className="cx-folder-files">
+      {candidates.map(file => <label key={file}><input type="checkbox" checked={selected.includes(file)}
+        disabled={!selected.includes(file) && selected.length>=remaining}
+        onChange={e=>setSelected(e.target.checked ? [...selected,file] : selected.filter(f=>f!==file))}/>{file}</label>)}
+      {!candidates.length && <p className="cx-empty">No more supported text files in this folder.</p>}
+    </div>
+    <button type="button" className="cx-button primary" disabled={!selected.length || selected.length>remaining} onClick={()=>onAttach(selected)}>Attach selected files ({selected.length})</button>
+  </>
+}
+
+export function FilePicker({ cwd, onPick, onClose, imagesOnly, selection }: { imagesOnly?: boolean; cwd: string | null; onPick(file: string): void; onClose(): void; selection?:{attached:string[]; onAttach(files:string[]):void} }) {
+  const [folders, setFolders] = useState(false)
   const [files, setFiles] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const [error, setError] = useState('')
   useEffect(() => {
     if (!cwd) return
-    window.codic.project.listFiles(cwd).then(setFiles).catch((e) => setError(e instanceof Error ? e.message : String(e)))
-  }, [cwd])
-  const shown = useMemo(() => rankFiles(files, query), [files, query])
+    let current = true
+    window.codic.project.listFiles(cwd).then(list => {
+      if (current) setFiles(selection ? list.filter(isAllowedTextPath) : list)
+    }).catch((e) => { if (current) setError(e instanceof Error ? e.message : String(e)) })
+    return () => { current = false }
+  }, [cwd, !!selection])
+  const shown = useMemo(() => rankFiles(imagesOnly ? files.filter(f => /\.(png|jpe?g|webp)$/i.test(f)) : files, query), [files, query, imagesOnly])
   return (
-    <Dialog title="Go to file" onClose={onClose}>
-      {!cwd ? <p className="cx-empty">Open a project first.</p> : (
+    <Dialog title={imagesOnly ? 'Attach project image (up to 2 MB)' : selection ? 'Files and folders' : 'Go to file'} onClose={onClose}>
+      {selection && <div className="cx-actions">
+        <button type="button" className="cx-button" aria-pressed={!folders} onClick={()=>setFolders(false)}>Files</button>
+        <button type="button" className="cx-button" aria-pressed={folders} onClick={()=>setFolders(true)}>Folders</button>
+      </div>}
+      {!cwd ? <p className="cx-empty">Open a project first.</p> : selection && folders ? <FolderSelection files={files} {...selection}/> : (
         <>
           <input className="cx-input" data-autofocus aria-label="File name" placeholder="Type a file name" value={query}
             onChange={(e) => { setQuery(e.target.value); setIndex(0) }}

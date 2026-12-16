@@ -82,14 +82,14 @@ export async function apiJSON(path, { method = 'GET', body, signal } = {}) {
   return data
 }
 
-export async function streamCompletion({ messages, model = 'auto', onToken, onInfo, onDone, onError, signal }) {
+export async function streamCompletion({ messages, model = 'auto', agentId, onToken, onInfo, onDone, onError, signal }) {
   let reader
   try {
     const token = await getToken()
     if (!token) { onError?.({ auth: true, message: 'Please sign in to Codic' }); return }
     const res = await authenticatedFetch('/completions', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages, model, stream: true }),
+      body: JSON.stringify({ messages, model, stream: true, ...(agentId ? { agentId } : {}) }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180000)]) : AbortSignal.timeout(180000),
     }, token)
     if (!res.ok) {

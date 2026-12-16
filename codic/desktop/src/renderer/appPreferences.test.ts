@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest'
 import { DEFAULT_APP_ZOOM, getInitialAppZoom, placeComposerPopover } from './appPreferences'
 
-it('starts a new Codic profile at 130 percent and keeps a valid saved preference', () => {
-  expect(DEFAULT_APP_ZOOM).toBe(1.3)
-  expect(getInitialAppZoom(null)).toBe(1.3)
+it('starts a new Codic profile at native scale and keeps a valid saved preference', () => {
+  expect(DEFAULT_APP_ZOOM).toBe(1)
+  expect(getInitialAppZoom(null)).toBe(1)
   expect(getInitialAppZoom('1')).toBe(1)
   expect(getInitialAppZoom('1.4')).toBe(1.4)
-  expect(getInitialAppZoom('invalid')).toBe(1.3)
-  expect(getInitialAppZoom('2')).toBe(1.3)
+  expect(getInitialAppZoom('invalid')).toBe(1)
+  expect(getInitialAppZoom('2')).toBe(1)
 })
 
 it('keeps composer popovers above their trigger and inside a short window', () => {

@@ -18,12 +18,12 @@ function Collapsible({ title, defaultOpen = false, children, meta }: { title: st
   )
 }
 
-export function ItemView({ item, plain, diffView }: { item: ThreadItem; plain: boolean; diffView: 'unified' | 'split' }) {
+export function ItemView({ item, plain, diffView, onStopHelper }: { onStopHelper?(id: string): void; item: ThreadItem; plain: boolean; diffView: 'unified' | 'split' }) {
   switch (item.type) {
     case 'userMessage':
       return (
         <div className="cx-item cx-user" data-item={item.id}>
-          {item.content.map((c, i) => c.type === 'text' ? <Markdown key={i} text={c.text} plain /> : <span key={i} className="cx-badge">{c.type === 'localImage' || c.type === 'mention' || c.type === 'skill' ? c.path.split(/[\\/]/).pop() : 'image'}</span>)}
+          {item.content.map((c, i) => c.type === 'text' ? <Markdown key={i} text={c.text} plain /> : <span key={i} className="cx-badge">{c.type === 'mention' || c.type === 'skill' ? c.name : c.type === 'localImage' ? c.path.split(/[\\/]/).pop() : 'Browser screenshot'}</span>)}
         </div>
       )
     case 'agentMessage':
@@ -54,6 +54,14 @@ export function ItemView({ item, plain, diffView }: { item: ThreadItem; plain: b
         </div>
       )
     }
+    case 'helper':
+      return <div className="cx-item" data-item={item.id}>
+        <Collapsible title={item.label || item.skill} defaultOpen={item.status === 'running'} meta={<span className="cx-badge">{item.status}</span>}>
+          <div className="cx-muted">{[item.skill, item.model, item.durationMs != null ? fmtMs(item.durationMs) : '', item.toolCalls != null ? item.toolCalls + ' tools' : ''].filter(Boolean).join(' · ')}</div>
+          {item.report && <Markdown text={item.report} plain={plain} />}
+          {item.status === 'running' && <button type="button" className="cx-button" onClick={() => onStopHelper?.(item.agentId)}>Stop helper</button>}
+        </Collapsible>
+      </div>
     case 'mcpToolCall':
       return (
         <div className="cx-item" data-item={item.id}>
@@ -91,12 +99,13 @@ export function ApprovalCard({ req, onDecide }: { req: PendingServerRequest; onD
     <div className="cx-approval" role="alertdialog" aria-label={isCommand ? 'Approve command' : 'Approve file changes'} tabIndex={-1}>
       <strong>{isCommand ? 'Run this command?' : 'Apply these file changes?'}</strong>
       {isCommand && <pre className="cx-output">{asText(p.command)}</pre>}
+      {!isCommand && typeof p.preview === 'string' && p.preview.length > 0 && <pre className="cx-output">{p.preview}</pre>}
       {!isCommand && Array.isArray(p.changes) && <ul>{(p.changes as Array<{ path?: string }>).map((c, i) => <li key={i}>{c.path}</li>)}</ul>}
       {typeof p.reason === 'string' && p.reason && <p className="cx-muted">{p.reason}</p>}
       {typeof p.cwd === 'string' && <p className="cx-muted">in {p.cwd}</p>}
       <div className="cx-actions">
         <button type="button" className="cx-button primary" onClick={() => onDecide('accept')}>Approve <kbd className="cx-kbd">Enter</kbd></button>
-        <button type="button" className="cx-button" onClick={() => onDecide('acceptForSession')}>Approve for this chat</button>
+        {!isCommand && p.allowSession === true && <button type="button" className="cx-button" onClick={() => onDecide('acceptForSession')}>Approve project edits in this chat</button>}
         <button type="button" className="cx-button" onClick={() => onDecide('decline')}>Decline <kbd className="cx-kbd">Esc</kbd></button>
       </div>
     </div>
@@ -129,6 +138,7 @@ export function itemsToMarkdown(items: ThreadItem[]): string {
   return items.map((it) => {
     switch (it.type) {
       case 'userMessage': return `**You:** ${it.content.map((c) => (c.type === 'text' ? c.text : `[${c.type}]`)).join(' ')}`
+      case 'helper': return [it.label, it.report].join('\n')
       case 'agentMessage': return it.text
       case 'commandExecution': return `\`\`\`\n$ ${it.command}\n${it.aggregatedOutput ?? ''}\n\`\`\``
       case 'fileChange': return it.changes.map((c) => `Edited \`${c.path}\``).join('\n')

@@ -40,7 +40,13 @@ mock.module('../services/downloads/codicRelease.js', {
 })
 mock.module('../models/UsageAnalytics.js', {
   defaultExport: {
-    getOrCreate: async () => ({ quota, current_period_start: new Date('2026-01-01T00:00:00Z'), daily_usage: [{ date: new Date(), requests_count: 3, tokens_input: 10, tokens_output: 5 }], model_usage: [{ model: 'llama', provider: 'groq', total_requests: 3, total_tokens: 15 }], trackUsage: async (...args) => { usageCalls.push(args) } }),
+    getOrCreate: async () => ({ quota, current_period_start: new Date('2026-01-01T00:00:00Z'), daily_usage: [
+      { date: new Date(), requests_count: 3, tokens_input: 10, tokens_output: 5, models_used: [
+        { model: 'llama', provider: 'groq', count: 2, tokens: 9 },
+        { model: 'llama', provider: 'groq', source: 'codic', count: 1, tokens: 6, input: 4, output: 2 },
+      ] },
+      { date: new Date(Date.now() - 45 * 86_400_000), requests_count: 1, tokens_input: 500, models_used: [{ model: 'old', count: 1, tokens: 500 }] },
+    ], model_usage: [{ model: 'llama', provider: 'groq', total_requests: 123, total_tokens: 4500 }], trackUsage: async (...args) => { usageCalls.push(args) } }),
   },
 })
 const rateRows = new Map()
@@ -214,6 +220,7 @@ test('responses streams text, reasoning, a validated tool call, and completed wi
   assert.equal(call.messages[0].role, 'system')
   assert.equal(call.tools[0].function.name, 'read_file')
   assert.deepEqual(usageCalls[0].slice(0, 4), ['llama', 'groq', 11, 4])
+  assert.equal(usageCalls[0][6].source, 'codic')
 })
 
 test('responses validates strictly', async () => {
@@ -338,9 +345,20 @@ test('account reports credits and the billing period', async () => {
 test('usage returns a daily and per-model breakdown', async () => {
   const res = await auth(request(app).get('/coder/usage?days=7')).expect(200)
   assert.equal(res.body.totals.requests, 3)
-  assert.equal(res.body.byModel[0].model, 'llama')
+  assert.equal(res.body.scope, 'account')
+  assert.deepEqual(res.body.byModel, [{ model: 'llama', provider: 'groq', requests: 3, tokens: 15 }])
+  assert.deepEqual(res.body.providerDays, [{ date: res.body.daily[0].date, provider: 'groq', requests: 3, tokens: 15 }])
   await auth(request(app).get('/coder/usage?days=500')).expect(400)
   await request(app).get('/coder/usage').expect(401)
+})
+test('Codic usage excludes untagged calls with the same provider and model', async () => {
+  const { body } = await auth(request(app).get('/coder/usage?scope=codic&days=90')).expect(200)
+  assert.equal(body.scope, 'codic')
+  assert.deepEqual(body.totals, { requests: 1, inputTokens: 4, outputTokens: 2 })
+  assert.deepEqual(body.daily, [{ date: body.through, ...body.totals }])
+  assert.deepEqual(body.byModel, [{ model: 'llama', provider: 'groq', requests: 1, tokens: 6 }])
+  assert.deepEqual(body.providerDays, [{ date: body.through, provider: 'groq', requests: 1, tokens: 6 }])
+  await auth(request(app).get('/coder/usage?scope=unknown')).expect(400)
 })
 test('privacy preferences read and update', async () => {
   settingsDoc = { share_usage: true, improve_ai: false }
@@ -364,4 +382,46 @@ test('text generation returns a clean title and commit message', async () => {
   assert.equal(gatewayCalls.at(-1).max_tokens, 40)
   await auth(request(app).post('/coder/text').send({ kind: 'poem', content: 'x' })).expect(400)
   await request(app).post('/coder/text').send({ kind: 'title', content: 'x' }).expect(401)
+  assert.deepEqual(usageCalls[0].slice(0, 2), ['m', 'p'])
+  assert.equal(usageCalls[0][6].source, 'codic')
+  assert.equal(usageCalls[0][3], Math.ceil(compactResult.content.length / 4))
+})
+
+test('spec validates a reviewable draft, native tasks, quota and cancellation', async () => {
+  reset()
+  const body = { kind: 'feature', prompt: 'Add invoices', steering: 'Use existing database' }
+  const spec = { requirements: '## Invoice list', design: '## Pagination', tasks: ['- [ ] Add index', '2. Test pagination', 'Add index'] }
+  compactResult = { content: '```json\n' + JSON.stringify(spec) + '\n```', tokens_in: 200, tokens_out: 50, provider: 'p', model: 'm' }
+  const response = await auth(request(app).post('/coder/spec').send(body)).expect(200)
+  assert.deepEqual(response.body, { ...spec, tasks: ['Add index', 'Test pagination'] })
+  assert.equal(response.headers['cache-control'], 'no-store')
+  assert.deepEqual(usageCalls[0].slice(0, 4), ['m', 'p', 200, 50])
+  const { messages, signal } = gatewayCalls[0]
+  assert.deepEqual(JSON.parse(messages[1].content), body)
+  assert.equal(signal.aborted, true)
+  quota.monthly_token_limit = 500
+  await auth(request(app).post('/coder/spec').send({ kind: 'bugfix', prompt: 'Fix invoice totals' })).expect(200)
+  assert.match(gatewayCalls[1].messages[0].content, /regression tests/)
+  assert.ok(gatewayCalls[1].max_tokens > 0 && gatewayCalls[1].max_tokens < 500)
+  quota.tokens_used_this_month = 500
+  await auth(request(app).post('/coder/spec').send(body)).expect(429)
+  assert.equal(gatewayCalls.length, 2)
+})
+
+test('spec rejects invalid requests and hides malformed provider content', async () => {
+  reset()
+  const body = { kind: 'feature', prompt: 'Improve search' }
+  await request(app).post('/coder/spec').send(body).expect(401)
+  for (const invalid of [{ kind: 'deploy' }, { prompt: ' ' }, { steering: 'x'.repeat(12_001) }, { tools: [] }]) {
+    await auth(request(app).post('/coder/spec').send({ ...body, ...invalid })).expect(400)
+  }
+  assert.equal(gatewayCalls.length, 0)
+  for (const content of ['private content', JSON.stringify({ requirements: 'private content', design: 'd', tasks: [] }),
+    JSON.stringify({ requirements: 'r', design: 'd', tasks: ['x\n- [x] private content'] }), 'x'.repeat(80_001)]) {
+    compactResult = { content }
+    const failed = await auth(request(app).post('/coder/spec').send(body)).expect(502)
+    assert.equal(failed.body.error.code, 'PROVIDER_UNAVAILABLE')
+    assert.doesNotMatch(failed.text, /private content/)
+  }
+  assert.equal(usageCalls.length, 0)
 })

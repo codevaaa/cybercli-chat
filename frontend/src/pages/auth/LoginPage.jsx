@@ -3,12 +3,16 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, ArrowRight, Loader2 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuthStore } from '../../stores/authStore.js'
-import { CodevaMark } from '../../components/ui/CodevaLogo'
+import AuthScene from './AuthScene'
 import { Tooltip } from '../../components/ui/Tooltip.jsx'
 import { authDestination, authFlowQuery, authPagePath } from '../../lib/authFlow.js'
 import { returnToEditor } from '../../lib/editorAuth.js'
 
 export default function LoginPage() {
+  return <AuthScene><LoginContent /></AuthScene>
+}
+
+function LoginContent() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirect = searchParams.get('redirect') || ''
@@ -67,49 +71,31 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-background-primary py-12 px-4 sm:px-6 lg:px-8 transition-colors duration-300 relative overflow-hidden">
-      {/* Subtle organic light/dark glow matching Claude's soft styling */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden select-none">
-        <div className="absolute top-[-10%] left-[50%] -translate-x-1/2 w-[600px] h-[600px] bg-accent/5 rounded-full blur-[120px] opacity-40 dark:opacity-20" />
-      </div>
-
-      <motion.div
-        className="w-full max-w-[430px] relative z-10 flex flex-col items-center"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-      >
-        {/* Brand Mark Logo & Serif Heading */}
-        <div className="flex flex-col items-center mb-8 text-center">
-          <Tooltip content="Return to Home" position="top">
-            <Link to="/" className="flex items-center justify-center hover:opacity-90 transition-opacity">
-              <CodevaMark size={44} className="text-accent" />
-            </Link>
-          </Tooltip>
+    <>
+        <div className="auth-head">
           <h1 className="text-3xl font-serif font-medium text-foreground-primary tracking-tight mt-5">
             Welcome back
           </h1>
           <p className="text-sm text-foreground-secondary/70 mt-2 font-normal">
-            Select your preferred way to continue.
+            {redirect === 'codic' ? 'Sign in to connect your account to Codic.' : 'Use Google, your password or a link sent by email.'}
           </p>
         </div>
 
         {/* Auth Card Container */}
-        <div className="w-full bg-background-elevated border border-border-subtle rounded-2xl p-8 sm:p-10 shadow-[0_4px_24px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_32px_rgba(0,0,0,0.2)] transition-all duration-300">
+        <div className="auth-form-body">
           <AnimatePresence>
             {(error || editorError) && (
               <motion.div
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                className="mb-6 p-3.5 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-500 font-medium"
+                role="alert" className="mb-6 p-3.5 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-500 font-medium"
               >
                 {error || editorError}
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Claude Signature: Google SSO Button at the Top */}
           <button
             type="button"
             onClick={handleGoogleSignIn}
@@ -143,7 +129,7 @@ export default function LoginPage() {
               </label>
               <input
                 id="email"
-                type="email"
+                type="email" autoComplete="email"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 onFocus={() => setFocusedField('email')}
@@ -165,7 +151,7 @@ export default function LoginPage() {
                   Password
                 </label>
                 <Link
-                  to="/auth/forgot-password"
+                  to={authPagePath('forgot-password',searchParams)}
                   className="text-xs text-accent hover:underline font-medium transition-all"
                 >
                   Forgot password?
@@ -174,7 +160,7 @@ export default function LoginPage() {
               <div className="relative">
                 <input
                   id="password"
-                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password" type={showPassword ? 'text' : 'password'}
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
                   onFocus={() => setFocusedField('password')}
@@ -187,9 +173,10 @@ export default function LoginPage() {
                     boxShadow: focusedField === 'password' ? '0 0 0 2px rgba(217,119,87,0.06)' : 'none',
                   }}
                 />
-                <Tooltip content={showPassword ? 'Hide Password' : 'Show Password'} position="right">
+                <Tooltip content={showPassword ? 'Hide Password' : 'Show Password'} position="right" wrapperClassName="auth-show-password">
                   <button
                     type="button"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3.5 top-1/2 -translate-y-1/2 text-foreground-secondary/40 hover:text-foreground-primary transition-colors cursor-pointer"
                   >
@@ -231,7 +218,6 @@ export default function LoginPage() {
             </Link>
           </p>
         </div>
-      </motion.div>
-    </div>
+    </>
   )
 }

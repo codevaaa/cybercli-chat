@@ -9,7 +9,8 @@ describe('composerLogic', () => {
     expect(buildImageInput('x'.repeat(5000))).toBeNull()
   })
   it('keeps the existing permission presets and submit behaviour intact', () => {
-    expect(PERMISSION_PRESETS.map((p) => p.id)).toEqual(['default', 'read-only', 'full-access'])
+    expect(PERMISSION_PRESETS.map((p) => p.id)).toEqual(['default', 'read-only', 'full-access', 'review-edits'])
+    expect(presetFor('untrusted', 'workspace-write')?.id).toBe('review-edits')
     expect(presetFor('never', 'danger-full-access')?.id).toBe('full-access')
     expect(shouldSubmit({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }, 'hi', 'enter')).toBe(true)
     expect(cycleEffort('low', ['low', 'medium', 'high'], 1)).toBe('medium')

@@ -15,6 +15,7 @@ export interface DesktopIntegrationContext {
   getMainWindow(): BrowserWindow | null
   showMainWindow(): void
   readAccessToken(): string | null
+  freshAccessToken(): Promise<string | null>
   apiBase: string
   checkForUpdates(): void
   /** Builds the in-process engine used when the bundled app-server entry is missing. */
@@ -100,7 +101,7 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
     env: { ELECTRON_RUN_AS_NODE: '1', CYBERCODER_HOME: home, CODEVA_API_BASE_URL: ctx.apiBase },
     cwd: home,
     clientInfo: { name: 'codic-desktop', version: app.getVersion() },
-    getAccessToken: async () => ctx.readAccessToken(),
+    getAccessToken: ctx.freshAccessToken,
     onMessage: forward,
     onConnectionChange: (state) => { connection = state; broadcast('codic:appserver-connection', { state }) },
   })
@@ -142,6 +143,10 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
 
   handle('codic:appserver-request', async (_e, method: unknown, params: unknown) => {
     requireServer()
+    const localSkillMethod = engine && ['skills/list','skills/import','skills/config/write'].includes(String(method))
+    if (!localSkillMethod && !ctx.readAccessToken() && !['config/read', 'config/value/write', 'config/batchWrite', 'permissionProfile/list', 'collaborationMode/list', 'experimentalFeature/list'].includes(String(method))) {
+      throw new Error('Sign in to access your workspace.')
+    }
     if (engine) {
       if (!isAllowedAppServerMethod(method)) throw new Error(`Method not allowed: ${String(method)}`)
       return engine.request(method, params)
@@ -158,10 +163,11 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
       'config-toml': path.join(home, 'config.toml'),
       'agents-md': path.join(home, 'AGENTS.md'),
       'cybercoder-home': home,
+      'skills': path.join(home, 'skills'),
       'logs': path.join(home, 'log'),
       'user-data': app.getPath('userData'),
     }
-    if (typeof target !== 'string' || !(target in allowed)) throw new Error('Unknown location.')
+    if (typeof target !== 'string' || !Object.hasOwn(allowed,target)) throw new Error('Unknown location.')
     const p = allowed[target]
     if (!existsSync(p)) {
       if (path.extname(p)) { mkdirSync(path.dirname(p), { recursive: true }) } else mkdirSync(p, { recursive: true })

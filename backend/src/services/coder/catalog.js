@@ -40,7 +40,8 @@ function toModelInfo(entry, plan) {
   const contextWindow = contextWindowFor(upstream)
   const reasoning = !isAuto && (entry.tier === 'reasoning' || REASONING_MODEL.test(upstream))
   // `auto` can fall over to a tool-capable route, so tools are always available.
-  const supportsTools = isAuto || TOOL_CAPABLE_PROVIDERS.has(provider) || configuredTools === true
+  const supportsTools = entry.id.includes('/configured/') ? configuredTools === true
+    : isAuto || TOOL_CAPABLE_PROVIDERS.has(provider) || configuredTools === true
   return {
     slug: entry.id,
     displayName: entry.name,

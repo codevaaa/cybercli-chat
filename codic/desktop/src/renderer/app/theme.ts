@@ -41,8 +41,8 @@ export function readableOn(hex: string): string {
 }
 
 const BASE = {
-  dark: { bg: '#10110f', fg: '#ececea', accent: '#d97757' },
-  light: { bg: '#fafaf8', fg: '#1c1c1a', accent: '#c4603f' },
+  dark: { bg: '#151515', fg: '#f3f3f3', accent: '#9651f6' },
+  light: { bg: '#ffffff', fg: '#1c1c1a', accent: '#c4603f' },
 }
 
 const fontStack = (family: string, fallback: string) => (family.trim() ? `${JSON.stringify(family.trim().slice(0, 120))}, ${fallback}` : fallback)
@@ -54,7 +54,7 @@ export function computeThemeVars(input: ThemeInput, mode: ResolvedMode): Record<
   const fg = input.appearanceForeground ?? base.fg
   const accent = input.appearanceAccent ?? base.accent
   const contrast = Math.min(100, Math.max(0, input.appearanceContrast)) / 100
-  const borderAlpha = (0.08 + contrast * 0.2).toFixed(3)
+  const borderAlpha = (0.04 + contrast * 0.15).toFixed(3)
   const mutedAlpha = (0.5 + contrast * 0.3).toFixed(3)
   const codeTheme = mode === 'dark' ? input.appearanceDarkCodeThemeId : input.appearanceLightCodeThemeId
   const rgb = hexToRgb(fg) ?? [236, 236, 234]
@@ -67,7 +67,7 @@ export function computeThemeVars(input: ThemeInput, mode: ResolvedMode): Record<
     '--cx-muted': `rgba(${rgb.join(',')}, ${mutedAlpha})`,
     '--cx-surface': `color-mix(in srgb, ${fg} 5%, ${bg})`,
     '--cx-surface-2': `color-mix(in srgb, ${fg} 9%, ${bg})`,
-    '--cx-sidebar-bg': input.appearanceTranslucentSidebar ? `color-mix(in srgb, ${bg} 82%, transparent)` : `color-mix(in srgb, ${fg} 3%, ${bg})`,
+    '--cx-sidebar-bg': input.appearanceTranslucentSidebar ? `color-mix(in srgb, ${bg} 82%, transparent)` : `color-mix(in srgb, ${fg} ${mode === 'light' ? 4 : 7}%, ${bg})`,
     '--cx-font-size': `${input.sansFontSize}px`,
     '--cx-code-font-size': `${input.codeFontSize}px`,
     '--cx-font-ui': fontStack(input.uiFontFamily, 'system-ui, -apple-system, "Segoe UI", sans-serif'),

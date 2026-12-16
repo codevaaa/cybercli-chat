@@ -47,7 +47,7 @@ export function localCheck(text, dictionary = []) {
   const dict = new Set(dictionary.map(word => word.normalize('NFKC').toLocaleLowerCase()))
   for (const m of text.matchAll(/\b[a-zA-Z]+\b/g)) {
     const lower = m[0].toLowerCase()
-    const fix = SPELLING[lower]
+    const fix = Object.hasOwn(SPELLING, lower) && SPELLING[lower]
     if (!fix || fix === lower || dict.has(lower)) continue
     push(m.index, m[0], keepCase(m[0], fix), 'spelling', 'Possible misspelling')
   }
@@ -63,7 +63,8 @@ export function localCheck(text, dictionary = []) {
       push(m.index, m[0], replace(m), type, reason)
     }
   }
-  for (const m of text.matchAll(/(^|[.!?]\s+)([a-z])(?=[a-z]*\b)/g)) {
+  for (const m of text.matchAll(/(^|[.!?]\s+)([a-z])(?=([a-z]*)\b)/g)) {
+    if (dict.has(m[2] + m[3])) continue
     const start = m.index + m[1].length
     if (start > 0 && /\b(?:e\.g|i\.e|etc|vs|approx)\.\s*$/i.test(text.slice(Math.max(0, start - 8), start))) continue
     push(start, m[2], m[2].toUpperCase(), 'grammar', 'Start the sentence with a capital letter')

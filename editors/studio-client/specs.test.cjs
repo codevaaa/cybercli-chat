@@ -1,0 +1,275 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { ChatClient } = require('./chat.cjs');
+const { registerSpecs } = require('./specExplorer.cjs');
+const { slug, specRequest, documents, localDraft, checklist, listSpecs, pagePath, steeringPath, saveSpec, taskPrompt } = require('./specs.cjs');
+const fixture = { requirements: 'Enforce uniqueness', design: 'Use an index', tasks: ['Create index', 'Test conflict'] };
+async function temp(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mrcodevaa-specs-'));
+  t.after(async () => {
+    if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('mrcodevaa-specs-')) throw new Error('Unsafe test directory');
+    await fs.rm(root, { recursive: true });
+  });
+  return root;
+}
+
+test('specs enforce the model contract and never silently send steering', () => {
+  assert.deepEqual(specRequest('feature', '  Draft   '), { kind: 'feature', prompt: 'Draft' });
+  assert.deepEqual(specRequest('bugfix', 'Fix', ' Follow tests '), { kind: 'bugfix', prompt: 'Fix', steering: 'Follow tests' });
+  for (const id of ['..', '../escape', 'a\\b', 'a--b', 'aux', 'nul', 'prn', 'lpt1', 'com2', 'x'.repeat(65)]) assert.throws(() => slug(id));
+  for (const prompt of [' ', 'x'.repeat(12001), 'abc\0', 'sk-' + 'w'.repeat(30)]) assert.throws(() => specRequest('feature', prompt));
+  assert.throws(() => specRequest('other', 'description'));
+  for (const tasks of [[], [null], ['a\nb'], ['x'.repeat(301)], Array(33).fill('task')]) assert.throws(() => documents({ ...fixture, tasks }));
+  assert.match(documents(localDraft('bugfix', 'Lost work')).requirements, /Steps to reproduce/);
+  assert.match(documents(localDraft('feature', 'Save work')).requirements, /User stories/);
+});
+
+test('checklist supports nested Markdown, preserves line numbers and skips examples', () => {
+  const tasks = checklist('## Tests\r\n- [X] Pass\r\n  + [ ] Nested\r\n```md\r\n- [ ] Example\r\n```\r\n~~~\r\n- [x] Hidden\r\n~~~');
+  assert.equal(tasks.length, 2);
+  assert.equal(tasks[0].done, true);
+  assert.deepEqual(tasks[1], { line: 2, raw: '  + [ ] Nested', title: 'Nested', column: 5, done: false });
+});
+
+test('specs and steering persist in regular Markdown without clobbering existing documents', async t => {
+  const root = await temp(t);
+  assert.deepEqual(await listSpecs(root), []);
+  const steering = await steeringPath(root, true);
+  await fs.writeFile(steering, 'Handwritten guidance');
+  assert.equal(await fs.readFile(await steeringPath(root, true), 'utf8'), 'Handwritten guidance');
+  const results = await Promise.allSettled([saveSpec(root, 'db-index', fixture), saveSpec(root, 'db-index', fixture)]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  assert.match(results.find(r => r.status === 'rejected').reason.message, /already exists/);
+  assert.deepEqual(await listSpecs(root), ['db-index']);
+  assert.match(await taskPrompt(root, 'db-index', { title: 'Create index' }), /Use an index/);
+  await assert.rejects(pagePath(root, 'db-index', '../x'));
+  await assert.rejects(saveSpec(root, '../outside', fixture));
+  await fs.writeFile(await pagePath(root, 'db-index', 'design'), 'a'.repeat(96001));
+  await assert.rejects(pagePath(root, 'db-index', 'design'), /too large/);
+});
+
+test('specs refuse junctions and hard links outside the workspace', async t => {
+  const root = await temp(t), outside = await temp(t);
+  await fs.symlink(outside, path.join(root, '.codeva'), 'junction');
+  await assert.rejects(saveSpec(root, 'only-local', fixture), /regular/);
+  await assert.rejects(steeringPath(root, true), /regular/);
+  await assert.rejects(listSpecs(root), /regular/);
+  assert.deepEqual(await fs.readdir(outside), []);
+  const folder = await temp(t);
+  const file = await saveSpec(folder, 'sample', fixture);
+  await fs.link(file, path.join(outside, 'linked.md'));
+  await assert.rejects(pagePath(folder, 'sample', 'requirements'), /regular/);
+});
+
+function harness(root, services = {}) {
+  const commands = {}, state = new Map(), picks = [], inputs = [], errors = [], actions = [], calls = [];
+  let onSave;
+  const noop = () => ({ dispose() {} });
+  const config = { subscriptions: [], workspaceState: { get: (key, fallback) => state.get(key) ?? fallback, update: async (key, value) => state.set(key, value) } };
+  const uri = { scheme: 'file', fsPath: root };
+  const vscode = {
+    EventEmitter: class { fire() {} },
+    TreeItem: class { constructor(label) { this.label = label; } },
+    TreeItemCollapsibleState: { Collapsed: 1, None: 0 },
+    ThemeIcon: class {}, ProgressLocation: { Notification: 1 },
+    Range: class { constructor(line, column) { Object.assign(this, { line, column }); } },
+    WorkspaceEdit: class { replace(uri, range, value) { Object.assign(this, { uri, range, value }); } },
+    Uri: { file: fsPath => ({ fsPath, scheme: 'file' }) },
+    commands: { registerCommand: (id, handler) => { commands[id] = handler; }, executeCommand: async (...args) => actions.push(args) },
+    workspace: {
+      isTrusted: true, workspaceFolders: [{ uri }], onDidGrantWorkspaceTrust: noop, onDidChangeWorkspaceFolders: noop,
+      createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop }),
+      getWorkspaceFolder: () => ({ uri }), asRelativePath: uri => path.relative(root, uri.fsPath),
+      onDidSaveTextDocument: handler => { onSave = handler; },
+      openTextDocument: async uri => {
+        const text = await fs.readFile(uri.fsPath, 'utf8');
+        return { uri, getText: () => text, save: async () => true };
+      },
+      applyEdit: async ({ uri, range: { line, column }, value }) => {
+        const lines = (await fs.readFile(uri.fsPath, 'utf8')).split('\n');
+        lines[line] = lines[line].slice(0, column) + value + lines[line].slice(column + 1);
+        await fs.writeFile(uri.fsPath, lines.join('\n'));
+        return true;
+      }
+    },
+    window: {
+      registerTreeDataProvider: noop, showQuickPick: async rows => rows[picks.shift()], showInputBox: async () => inputs.shift(),
+      showTextDocument: async doc => doc, showInformationMessage: async (_, ...buttons) => buttons[picks.shift()],
+      showErrorMessage: async message => errors.push(message),
+      withProgress: async (_, run) => run({}, { onCancellationRequested: noop }),
+    },
+  };
+  const chatClient = () => new ChatClient({ baseUrl: 'https://example.invalid/api/v1', getToken: async () => 'test', fetcher: async (url, options) => {
+    calls.push([url, options]); return Response.json(fixture);
+  } });
+  const provider = registerSpecs(vscode, config, { chatClient, ...services });
+  return { vscode, provider, run: (name, ...args) => commands['codeva.' + name](...args), onSave, actions, calls, picks, inputs, errors };
+}
+
+test('native spec commands create through authenticated API, review tasks and reject stale actions', async t => {
+  const root = await temp(t);
+  const { provider, run, actions, calls, picks, inputs, errors, vscode } = harness(root);
+  assert.equal((await provider.getChildren())[0].label, 'New specification');
+  await run('steering');
+  picks.push(0, 2);
+  inputs.push('db-index', 'Add an index');
+  await run('newSpec');
+  assert.deepEqual(errors, []);
+  assert.equal(calls[0][0], 'https://example.invalid/api/v1/coder/spec');
+  assert.equal(calls[0][1].headers.Authorization, 'Bearer test');
+  assert.match(JSON.parse(calls[0][1].body).steering, /Project guidance/);
+  const spec = (await provider.getChildren())[0];
+  assert.equal(spec.description, '0/2 complete');
+  const pages = await provider.getChildren(spec);
+  assert.equal(provider.getTreeItem(pages[0]).command.command, 'codeva.openSpecPage');
+  await run('openSpecPage', pages[0]);
+  const task = (await provider.getChildren(pages[2]))[0];
+  await run('askTask', task);
+  assert.equal(actions.at(-1)[1].isPartialQuery, true);
+  assert.match(actions.at(-1)[1].query, /Create index/);
+  await run('planSpec', spec);
+  assert.match(actions.at(-1)[1].query, /^\/plan /);
+  await run('toggleTask', task);
+  assert.equal((await provider.getChildren())[0].description, '1/2 complete');
+  await run('toggleTask', task);
+  assert.match(errors.pop(), /checklist changed/);
+  vscode.workspace.isTrusted = false;
+  assert.match((await provider.getChildren())[0].label, /trusted/);
+  await run('askTask', task);
+  assert.match(errors.pop(), /trusted/);
+});
+
+test('local spec, selection workflows and opt-in review hook never send code automatically', async t => {
+  const root = await temp(t);
+  const { provider, run, actions, calls, picks, inputs, errors, vscode, onSave } = harness(root);
+  picks.push(1, 0);
+  inputs.push('fix-save', 'Save the change');
+  await run('newSpec');
+  await run('openSpecs');
+  await run('refreshSpecs');
+  assert.equal((await provider.getChildren())[0].description, '0/3 complete');
+  const doc = { uri: { scheme: 'file', fsPath: path.join(root, 'app.ts') }, getText: () => 'const x = 1;' };
+  vscode.window.activeTextEditor = { document: doc, selection: { isEmpty: false } };
+  picks.push(2);
+  await run('power');
+  assert.match(actions.at(-1)[1].query, /const x/);
+  const count = actions.length;
+  await onSave(doc);
+  assert.equal(actions.length, count);
+  picks.push(0, 0, 1);
+  await run('reviewHook');
+  await onSave(doc);
+  assert.match(actions.at(-1)[1].query, /app.ts/);
+  assert.doesNotMatch(actions.at(-1)[1].query, /const x/);
+  await onSave(doc);
+  assert.equal((await provider.getChildren()).find(row => row.label === 'Review on save').description, 'Off');
+  picks.push(1);
+  doc.uri.fsPath = path.join(root, '.env');
+  await run('power');
+  assert.match(errors.pop(), /trusted workspace/);
+  assert.deepEqual(calls, []);
+});
+
+test('the next task links once, reopens after a failed navigation and tracks project evidence', async t => {
+  const root = await temp(t);
+  await saveSpec(root, 'db-index', fixture);
+  const project = '507f1f77bcf86cd799439011', controller = {}, requests = [], opened = [];
+  const { provider, run, actions, picks, errors } = harness(root, {
+    controller,
+    client: () => ({ request: async (...args) => { requests.push(args); return { project_id: project }; } }),
+    openProject: async id => { opened.push(id); if (opened.length === 1) throw new Error('Offline'); },
+  });
+  const spec = (await provider.getChildren())[0];
+  const tasks = (await provider.getChildren(spec))[2];
+  const first = (await provider.getChildren(tasks))[0];
+  await run('handoffTask', first);
+  assert.equal(requests.length, 0, 'cancelled confirmation must not create anything');
+  picks.push(1);
+  await run('nextTask', spec);
+  assert.match(errors.pop(), /Offline/);
+  assert.equal(requests[0][0], '/studio/projects');
+  assert.equal(requests[0][1], 'POST');
+  assert.match(requests[0][2].prompt, /Create index/);
+  assert.match(requests[0][2].prompt, /Enforce uniqueness/);
+  assert.match(requests[0][2].prompt, /Use an index/);
+  assert.doesNotMatch(requests[0][2].prompt, /Test conflict/);
+  assert.equal(requests[0][2].pack, 'general');
+  await run('handoffTask', first);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(opened, [project, project]);
+  assert.deepEqual(actions.at(-1), ['codeva.dossier.focus']);
+  for (const [record, expected] of [
+    [{ state: 'wait_for_user' }, 'Review plan'],
+    [{ state: 'build', tasks: [{ status: 'tested' }, { status: 'queued' }] }, '1/2 tested'],
+    [{ state: 'blocked', blocked: { reason: 'Missing input' } }, 'Blocked'],
+    [{ state: 'test', editor_reviews: [{ status: 'pending' }] }, 'Review 1 change'],
+    [{ state: 'live' }, 'Preview ready'],
+    [{ state: 'done' }, 'Verified'],
+  ]) {
+    controller.observeTask(project, record);
+    controller.observeTask(project, record);
+    const rows = await provider.getChildren(tasks);
+    assert.equal(rows[0].description, expected);
+    assert.equal(rows[0].task.done, false, 'cloud status must not mark local work complete');
+    assert.equal(rows[1].description, undefined);
+  }
+  controller.observeTask();
+  assert.equal((await provider.getChildren(tasks))[0].description, 'Open project');
+});
+
+test('task handoff rejects duplicates, stale checklist entries, credentials and excessive UTF-8 payloads', async t => {
+  const root = await temp(t);
+  await saveSpec(root, 'db-index', { ...fixture, tasks: ['Same title', 'Same title'] });
+  const { provider, run, errors } = harness(root, { client: () => assert.fail('must not send an invalid task') });
+  const spec = (await provider.getChildren())[0];
+  const pages = await provider.getChildren(spec);
+  const old = (await provider.getChildren(pages[2]))[0];
+  await run('nextTask', spec);
+  assert.match(errors.pop(), /unique title/);
+  await fs.writeFile(await pagePath(root, spec.id, 'tasks'), '- [ ] Other task');
+  await run('handoffTask', old);
+  assert.match(errors.pop(), /checklist changed/);
+  await fs.writeFile(await pagePath(root, spec.id, 'design'), 'sk-' + 'x'.repeat(40));
+  await run('nextTask', spec);
+  assert.match(errors.pop(), /credentials/);
+  await fs.writeFile(await pagePath(root, spec.id, 'design'), 'क'.repeat(6000));
+  await run('nextTask', spec);
+  assert.match(errors.pop(), /16,000-byte/);
+});
+
+test('concurrent task handoff is single-flight and requires continued workspace trust', async t => {
+  const root = await temp(t);
+  await saveSpec(root, 'publish', fixture);
+  const requests = [];
+  const { provider, run, errors, vscode } = harness(root, {
+    client: () => ({ request: async (...args) => {
+      requests.push(args);
+      return { project_id: '507f1f77bcf86cd799439011' };
+    } }),
+    openProject: async () => {},
+  });
+  const spec = (await provider.getChildren())[0];
+  let opened, confirm;
+  const showing = new Promise(resolve => { opened = resolve; });
+  vscode.window.showInformationMessage = async () => {
+    opened();
+    return new Promise(resolve => { confirm = resolve; });
+  };
+  const first = run('nextTask', spec);
+  await showing;
+  await run('nextTask', spec);
+  vscode.workspace.isTrusted = false;
+  confirm('Create project');
+  await first;
+  assert.match(errors.pop(), /trusted/);
+  assert.equal(requests.length, 0);
+  vscode.workspace.isTrusted = true;
+  vscode.window.showInformationMessage = async () => 'Create project';
+  await Promise.all([run('nextTask', spec), run('nextTask', spec)]);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(errors, []);
+});

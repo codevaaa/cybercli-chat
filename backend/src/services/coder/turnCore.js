@@ -2,7 +2,7 @@ import rateLimit from 'express-rate-limit'
 import { getPlan } from '../../config/plans.js'
 import { CodicRateLimitStore } from '../CodicRateLimitStore.js'
 import { APINEX_MODELS, APINEX_SUBSCRIPTION_MODELS, apinexId } from '../llm/apinex.js'
-import { publicBrowserModels, providerModelTier } from '../llm/browserProviders.js'
+import { publicBrowserModels } from '../llm/browserProviders.js'
 import { hasKeys } from '../llm/keyPool.js'
 
 // Shared turn plumbing for /api/v1/codic (installed Codic 0.1.x) and
@@ -23,33 +23,18 @@ const modelCatalog = [
   { id: 'codeva/shiv', name: 'Shiv', description: 'Codeva security review route.', tier: 'reasoning' },
 ]
 
-export const modelAliases = {
-  ravan: 'opencode/default',
-  abhimanyu: 'seek100/default',
-  madhav: 'freemodel/default',
-  yudhishthir: 'aihubmix/default',
-  bheem: 'unorouter/default',
-  arjun: 'llm7/default',
-  nakul: 'radox/default',
-  sahadeva: 'gemini/default',
-  chanakya: 'apinex/default',
-  shiv: 'openrouter/default',
-  auto: 'auto',
-}
+export { modelAliases, resolveCoderModel } from '../llm/codevaRoutes.js'
 
 /** Every model route a coder client may select. */
 export function getCoderCatalog() {
   return [
     ...modelCatalog,
     ...publicBrowserModels().map(model => {
-      const configured = model.id === 'apinex/default'
-        ? process.env.APINEX_MODEL || 'free/gpt-6-luna'
-        : model.name.slice(model.name.indexOf(' · ') + 3)
       return {
         id: model.id,
         name: model.name,
         description: model.description,
-        tier: providerModelTier(configured),
+        tier: model.tier === 'free' ? 'balanced' : model.tier,
       }
     }),
     ...(hasKeys('apinex') ? APINEX_MODELS.map(id => ({
@@ -59,12 +44,6 @@ export function getCoderCatalog() {
       tier: APINEX_SUBSCRIPTION_MODELS.has(id) ? 'reasoning' : 'balanced',
     })) : []),
   ]
-}
-
-/** Maps a public model id (`codeva/ravan`, `ravan`, or a route id) to the gateway model id. */
-export function resolveCoderModel(model) {
-  const normalized = String(model).toLowerCase().replace(/^codeva\//, '')
-  return modelAliases[normalized] || model
 }
 
 /** Hourly per-user request limiter for turns; `message` keeps each API's historic body. */
@@ -85,12 +64,16 @@ export function createTurnLimiter(prefix, message = {
 }
 
 const messageTextLength = message => {
-  const content = typeof message.content === 'string' ? message.content.length : 0
+  const content = typeof message.content === 'string' ? message.content.length
+    : Array.isArray(message.content) ? message.content.reduce((sum, part) => sum + (part.type === 'image_url' ? 1024 : part.text?.length || 0), 0) : 0
   const calls = message.tool_calls ? JSON.stringify(message.tool_calls).length : 0
   return content + calls
 }
 
-export const estimateTokens = messages => Math.max(1, Math.ceil(messages.reduce((total, message) => total + messageTextLength(message), 0) / 4))
+export function estimateTokens(messages, tools) {
+  const toolChars = tools?.length ? JSON.stringify(tools).length : 0
+  return Math.max(1, Math.ceil(messages.reduce((total, message) => total + messageTextLength(message), toolChars) / 4))
+}
 
 /**
  * Monthly token quota check. `ok` is false when the quota is exhausted or the

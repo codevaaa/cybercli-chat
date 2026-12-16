@@ -1,0 +1,52 @@
+
+.cv-collection-row,.cv-collection-actions,.cv-collection button,.cv-collection a{display:flex;align-items:center;gap:8px}
+.cv-collection-row,.cv-collection-actions{justify-content:space-between;flex-wrap:wrap}
+.cv-collection section>.cv-collection-row{gap:24px}
+.cv-collection button,.cv-collection a{font-size:14px}
+.cv-collection button{padding:10px;border-radius:14px}
+.cv-collection button:hover{background:#db815725}
+.cv-collection a:hover{text-decoration:underline}
+.cv-collection button.primary{padding:13px 20px;background:#ffbd99;color:#351f16;font-weight:600}
+.cv-collection button.primary:hover{background:#ffcca9}
+.cv-collection button:disabled{opacity:.55}
+.cv-collection-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));gap:16px}
+.cv-collection-grid article,.cv-collection dialog,.cv-collection-empty{padding:24px;background:var(--bg-secondary);border:1px solid var(--border-medium);border-radius:22px;overflow-wrap:anywhere}
+.cv-collection-grid article{display:flex;flex-direction:column;gap:14px;transition:border-color .2s}
+.cv-collection-grid article:hover{border-color:#d97757}
+.cv-collection-grid article>.cv-collection-row:first-child>svg{color:#d97757}
+.cv-collection-grid article p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:14px}
+.cv-collection-grid article small{margin-top:auto}
+.cv-collection-grid article>.cv-collection-row:last-child{border-top:1px solid var(--border-subtle);padding-top:14px}
+.cv-collection h2{font-size:21px;letter-spacing:-.03em}
+.cv-collection-empty{display:grid;justify-items:center;gap:7px;padding-block:60px;background:radial-gradient(ellipse at 50% 0%,#da775723,transparent 75%)}
+.cv-collection-empty button{color:#dc805d}
+.cv-collection-stack{perspective:520px;width:104px;height:96px;margin-bottom:20px}
+.cv-collection-stack i{position:absolute;inset:10px 0;border-radius:18px;border:1px solid #ffe3c180;display:grid;place-items:center;box-shadow:0 8px 22px #1f0c0a30;background:#875247;transform:rotateX(36deg) rotateZ(-14deg) translateZ(-35px)}
+.cv-collection-stack i:nth-child(2){background:#ce7657;transform:rotateX(36deg) rotateZ(-14deg) translateZ(-12px)}
+.cv-collection-stack i:last-child{background:linear-gradient(145deg,#ffdfb8,#ed926d);color:#572f22;transform:rotateX(36deg) rotateZ(-14deg) translateZ(12px)}
+@media(prefers-reduced-motion:no-preference){.cv-collection-stack i:last-child{animation:cv-stack 3s ease-in-out infinite alternate}}
+@keyframes cv-stack{to{transform:rotateX(25deg) rotateZ(-8deg) translateZ(32px)}}
+.cv-collection dialog{margin:auto;width:min(520px,94vw);color:var(--text-primary);max-height:92dvh}
+.cv-collection dialog::backdrop{background:#080609ad;backdrop-filter:blur(5px)}
+.cv-collection form{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.cv-collection form label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:0;border:0;font-size:14px}
+.cv-collection form :is(input,textarea,select){background:var(--bg-primary);border:1px solid var(--border-medium);width:100%;border-radius:12px;padding:12px;color:inherit}
+.cv-collection form input:focus{outline:2px solid #d97757}
+.cv-collection form textarea{resize:vertical}
+.cv-collection form .cv-collection-actions{justify-content:flex-end}
+.cv-collection details{font-size:14px;max-height:170px;overflow:auto}
+.cv-collection summary{cursor:pointer}
+.cv-collection details a{padding:7px 0;color:var(--text-secondary)}
+
+.cv-starters {margin:40px 0}
+.cv-starters h2,.cv-collection .cv-saved-heading h2 {font-size:18px;font-weight:550}
+.cv-starters>div:last-child {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin-top:14px}
+.cv-starters button {text-align:left;background:linear-gradient(125deg,#d9775715,transparent),var(--bg-secondary);padding:18px;border:1px solid var(--border-subtle);gap:15px}
+.cv-starters button>svg {flex:none;color:var(--accent)}
+.cv-starters button>svg:last-child {margin-left:auto}
+.cv-starters button small {display:block;margin-top:4px;line-height:1.45}
+.cv-collection .cv-saved-heading+.cv-tools {margin:16px 0}
+@media(prefers-reduced-motion:no-preference){
+  .cv-starters button {transition:transform .2s,border-color .2s}
+  .cv-starters button:hover {transform:translateY(-3px);border-color:var(--accent)}
+}

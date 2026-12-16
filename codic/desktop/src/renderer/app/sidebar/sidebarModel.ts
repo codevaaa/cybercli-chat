@@ -5,16 +5,24 @@ export interface SidebarGroup { key: string; title: string; threads: Thread[] }
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p
 
 /** Build sidebar sections: Pinned, then by project or a flat Recents list (settings: sidebar-group-by, sidebar-show-projects-in-recents). */
-export function buildSidebarGroups(threads: Thread[], opts: { pinned: string[]; groupBy: 'project' | 'recent'; showProjectsInRecents: boolean; search?: string }): SidebarGroup[] {
+export function buildSidebarGroups(threads: Thread[], opts: { pinned: string[]; groupBy: 'project' | 'recent'; showProjectsInRecents: boolean; sections?: Record<string,string>; search?: string }): SidebarGroup[] {
   const q = opts.search?.trim().toLowerCase() ?? ''
   const visible = threads
     .filter((t) => !q || threadTitle(t).toLowerCase().includes(q) || t.cwd.toLowerCase().includes(q))
     .sort((a, b) => toMs(b.updatedAt) - toMs(a.updatedAt))
   const pinnedSet = new Set(opts.pinned)
   const pinned = visible.filter((t) => pinnedSet.has(t.id))
-  const rest = visible.filter((t) => !pinnedSet.has(t.id))
+  const rest:Thread[]=[]
+  const sections = new Map<string,Thread[]>()
+  for(const t of visible){
+    if(pinnedSet.has(t.id)) continue
+    const name=opts.sections?.[t.id]
+    if(typeof name==='string' && name) sections.set(name,[...(sections.get(name)??[]),t])
+    else rest.push(t)
+  }
   const groups: SidebarGroup[] = []
   if (pinned.length) groups.push({ key: 'pinned', title: 'Pinned', threads: pinned })
+  for(const [title,threads] of sections) groups.push({key:'section:'+title,title,threads})
   if (opts.groupBy === 'recent') {
     if (rest.length) groups.push({ key: 'recent', title: 'Chats', threads: rest })
     return groups

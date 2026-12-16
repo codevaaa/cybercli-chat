@@ -2,7 +2,7 @@
   "name": "codeva-studio",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "publisher": "codeva",
   "license": "MIT",
   "engines": {
@@ -25,6 +25,17 @@
         "title": "%signOut%"
       },
       { "command": "codeva.manageAccount", "title": "MrCodevaa: Manage Codeva Account" },
+      { "command": "codeva.newSpec", "title": "MrCodevaa: New Specification", "icon": "$(add)" },
+      { "command": "codeva.openSpecs", "title": "MrCodevaa: Open Specifications", "icon": "$(checklist)" },
+      { "command": "codeva.steering", "title": "MrCodevaa: Edit Project Steering", "icon": "$(compass)" },
+      { "command": "codeva.power", "title": "MrCodevaa: Choose an Agent Workflow", "icon": "$(sparkle)" },
+      { "command": "codeva.reviewHook", "title": "MrCodevaa: Toggle Review on Save", "icon": "$(bell)" },
+      { "command": "codeva.refreshSpecs", "title": "MrCodevaa: Refresh Specifications", "icon": "$(refresh)" },
+      { "command": "codeva.toggleTask", "title": "Toggle Task Completion", "icon": "$(check)" },
+      { "command": "codeva.askTask", "title": "Draft Task in Chat", "icon": "$(comment-discussion)" },
+      { "command": "codeva.handoffTask", "title": "Start or Open Task Project", "icon": "$(play)" },
+      { "command": "codeva.nextTask", "title": "Continue First Unfinished Task", "icon": "$(debug-continue)" },
+      { "command": "codeva.planSpec", "title": "Plan Spec in Codeva", "icon": "$(send)" },
       { "command": "codeva.startPlan", "title": "MrCodevaa: Start a Project Plan" },
       { "command": "codeva.startBuild", "title": "MrCodevaa: Build an Accepted Project" },
       { "command": "codeva.inlineEdit", "title": "MrCodevaa: Edit Selection" },
@@ -44,11 +55,13 @@
       "title": "MrCodevaa",
       "properties": {
         "codeva.apiBaseUrl": {
+          "scope": "application",
           "type": "string",
           "default": "https://cybercli-api.onrender.com/api/v1",
           "description": "%apiBaseUrl%"
         },
         "codeva.webUrl": {
+          "scope": "application",
           "type": "string",
           "default": "https://cybermindcli.info",
           "description": "%webUrl%"
@@ -79,7 +92,25 @@
         { "command": "codeva.acceptChanges", "when": "resourceScheme == mrcodevaa-diff && codeva.hasReview", "group": "navigation" },
         { "command": "codeva.rejectChanges", "when": "resourceScheme == mrcodevaa-diff && codeva.hasReview", "group": "navigation" }
       ],
-      "view/title": [{ "command": "codeva.openAgents", "when": "view == codeva.dossier", "group": "navigation" }]
+      "view/title": [
+        { "command": "codeva.openAgents", "when": "view == codeva.dossier", "group": "navigation" },
+        { "command": "codeva.newSpec", "when": "view == codeva.specs", "group": "navigation@1" },
+        { "command": "codeva.refreshSpecs", "when": "view == codeva.specs", "group": "navigation@2" }
+      ],
+      "view/item/context": [
+        { "command": "codeva.handoffTask", "when": "view == codeva.specs && viewItem == task", "group": "inline@0" },
+        { "command": "codeva.nextTask", "when": "view == codeva.specs && viewItem == spec", "group": "inline@0" },
+        { "command": "codeva.toggleTask", "when": "view == codeva.specs && viewItem == task", "group": "inline@1" },
+        { "command": "codeva.askTask", "when": "view == codeva.specs && viewItem == task", "group": "inline@2" },
+        { "command": "codeva.planSpec", "when": "view == codeva.specs && viewItem == spec", "group": "inline" }
+      ],
+      "commandPalette": [
+        { "command": "codeva.handoffTask", "when": "false" },
+        { "command": "codeva.nextTask", "when": "false" },
+        { "command": "codeva.toggleTask", "when": "false" },
+        { "command": "codeva.askTask", "when": "false" },
+        { "command": "codeva.planSpec", "when": "false" }
+      ]
     },
     "viewsContainers": {
       "activitybar": [
@@ -93,15 +124,22 @@
     "views": {
       "codeva": [
         {
+          "id": "codeva.specs",
+          "name": "Specs & workflows",
+          "when": "workspaceFolderCount > 0",
+          "initialSize": 2
+        },
+        {
           "type": "webview",
           "id": "codeva.dossier",
-          "name": "%dossier%"
+          "name": "%dossier%",
+          "initialSize": 3
         }
       ]
     }
   },
   "scripts": {
     "test": "node --test *.test.cjs",
-    "build": "node --check extension.cjs && node --check client.cjs && node --check auth.cjs && node --check chat.cjs && node --check preview.cjs && node --check view.js"
+    "build": "node --check extension.cjs && node --check client.cjs && node --check auth.cjs && node --check chat.cjs && node --check preview.cjs && node --check specs.cjs && node --check specExplorer.cjs && node --check taskHandoff.cjs && node --check view.js"
   }
 }

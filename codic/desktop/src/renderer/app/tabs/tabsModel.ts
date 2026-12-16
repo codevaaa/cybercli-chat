@@ -20,25 +20,34 @@ function dropSplitIfBroken(s: TabsState): TabsState {
 /** Show `hash` in the active tab, or create the first tab. Navigation inside a tab replaces its route. */
 export function navigateActive(s: TabsState, hash: string, title: string): TabsState {
   if (!s.activeId) { const t = tabFor(hash, title); return { ...s, tabs: [t], activeId: t.id } }
+  if (s.tabs.some(t => t.id === s.activeId && t.hash === hash)) return s
   const existing = s.tabs.find((t) => t.hash === hash && t.id !== s.activeId)
-  if (existing && !s.split) return { ...s, activeId: existing.id }
+  if (existing) return activateTab(s, existing.id)
   return { ...s, tabs: s.tabs.map((t) => (t.id === s.activeId ? { ...t, hash, title } : t)) }
 }
 export function openTab(s: TabsState, hash = '#/new-tab', title = 'New tab'): TabsState {
   const t = tabFor(hash, title)
-  return { ...s, tabs: [...s.tabs, t], activeId: t.id }
+  return { ...s, tabs: [...s.tabs, t], activeId: t.id, split: null }
 }
+/** Keep this exact draft or conversation on the left. Never reuse an unrelated browser. */
+export function browseBesideChat(s: TabsState): TabsState {
+  const chat = s.tabs.find(t => t.id === s.activeId)
+  if (!chat || !isChatTab(chat)) return s
+  const next = openTab(s)
+  return { ...next, split:[chat.id, next.activeId!] }
+}
+export const isChatTab = (t: WorkspaceTab) => t.hash === '#/new' || t.hash.startsWith('#/local/')
 export function activateTab(s: TabsState, id: string): TabsState {
-  return s.tabs.some((t) => t.id === id) ? { ...s, activeId: id } : s
+  return s.tabs.some((t) => t.id === id) ? { ...s, activeId: id, split: s.split?.includes(id) ? s.split : null } : s
 }
 export function activateByIndex(s: TabsState, index: number): TabsState {
   const t = s.tabs[index]
-  return t ? { ...s, activeId: t.id } : s
+  return t ? activateTab(s, t.id) : s
 }
 export function stepTab(s: TabsState, direction: 1 | -1): TabsState {
   if (s.tabs.length < 2 || !s.activeId) return s
   const i = s.tabs.findIndex((t) => t.id === s.activeId)
-  return { ...s, activeId: s.tabs[(i + direction + s.tabs.length) % s.tabs.length].id }
+  return activateTab(s, s.tabs[(i + direction + s.tabs.length) % s.tabs.length].id)
 }
 function removeTabs(s: TabsState, ids: Set<string>): TabsState {
   if (!ids.size) return s
@@ -67,7 +76,7 @@ export function closeTabsToRight(s: TabsState, id: string): TabsState {
 export function reopenClosedTab(s: TabsState): TabsState {
   const [last, ...rest] = s.closed
   if (!last) return s
-  return { ...s, tabs: [...s.tabs, last], activeId: last.id, closed: rest }
+  return { ...s, tabs: [...s.tabs, last], activeId: last.id, closed: rest, split: null }
 }
 /** Split the active tab with its right neighbour, or with a fresh new-chat tab when it is the only or last one. */
 export function splitRight(s: TabsState): TabsState {

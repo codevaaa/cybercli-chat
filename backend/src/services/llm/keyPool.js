@@ -71,6 +71,9 @@ function ensurePool(provider) {
   const prefixMap = {
     apinex: 'APINEX',
     seek100: 'SEEK100',
+    crowllm: 'CROWLLM',
+    cantrustai: 'CANTRUSTAI',
+    bazaarlink: 'BAZAARLINK',
     freemodel: 'FREEMODEL',
     unorouter: 'UNOROUTER',
     aihubmix: 'AIHUBMIX',
@@ -134,14 +137,8 @@ export function getKey(provider) {
     return entry.key
   }
 
-  // All keys are in cooldown — return the one that cools down soonest
-  // (better to retry with a possibly-recovered key than to fail entirely)
-  let soonest = pool[0]
-  for (const entry of pool) {
-    if (entry.cooldownUntil < soonest.cooldownUntil) soonest = entry
-  }
-  indices[provider] = (pool.indexOf(soonest) + 1) % pool.length
-  return soonest.key
+  // Respect the cooldown even if all keys failed. Let the gateway fail over.
+  return null
 }
 
 /**
@@ -172,7 +169,7 @@ export function reportFailure(provider, key, statusCode) {
 
   // Rate-limited or auth failure → cool down this key
   if (statusCode === 429 || statusCode === 401 || statusCode === 403) {
-    // Exponential cooldown: 60s, 120s, 240s (max 5 min)
+    // Increase the cooldown by a minute per failure, capped at four minutes.
     const multiplier = Math.min(entry.failures, 4)
     entry.cooldownUntil = Date.now() + COOLDOWN_MS * multiplier
   }

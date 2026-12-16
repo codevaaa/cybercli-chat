@@ -1,7 +1,8 @@
+import './chatWorkspace.css'
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import {
-  Plus, Search, MessageSquare, FolderOpen, Layers, Code2, Sliders,
+  Users, Plus, Search, MessageSquare, FolderOpen, Layers, Code2, Sliders,
   ChevronLeft, ChevronRight, ChevronDown, Mic, Paperclip, Radio,
   Copy, Check, GitBranch, Volume2, VolumeX, Trash2, Pin, X, RotateCcw,
   Download, Zap, Settings, AlertCircle, Globe, Terminal, Image as ImageIcon, Brain, Folder, Camera,
@@ -26,7 +27,6 @@ import InviteFriendsModal from '../../components/invite/InviteFriendsModal.jsx'
 import { Skeleton } from '../../components/ui/Skeleton.jsx'
 import { Tooltip } from '../../components/ui/Tooltip.jsx'
 
-const VoiceChatModal = lazy(() => import('../../components/chat/VoiceChatModal.jsx'))
 const HelpCenterPanel = lazy(() => import('../../components/chat/HelpCenterPanel.jsx'))
 const KaliKalView = lazy(() => import('../../components/chat/KaliKalView.jsx'))
 const MatrixRain = lazy(() => import('../../components/chat/MatrixRain.jsx'))
@@ -37,83 +37,33 @@ const ImageGeneratorWidget = lazy(() => import('../../components/chat/ImageGener
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
-const MODELS = [
-  { id: 'codeva/abhimanyu',                    name: 'Abhimanyu (Default)',  tag: 'Abhimanyu', color: '#EC4899', desc: 'The All-Rounder Prodigy (Cloudflare 70B + FLUX)', kali: false, caps: ['code', 'vision'] },
-  { id: 'codeva-ravan-v1',                     name: 'Ravan',                tag: 'Ravan',     color: '#EF4444', desc: 'God-Tier brute force coder. Unimaginable coding power and elite intelligence.', kali: false, caps: ['code'] },
-  { id: 'opencode/deepseek-v4-pro',            name: 'Madhav',               tag: 'Madhav',    color: '#F59E0B', desc: 'The supreme intelligence. Unrivalled reasoning, deep analysis, and creative mastery.', kali: false, caps: ['research', 'code'] },
-  { id: 'groq/llama-3.1-8b',                   name: 'Arjun',                tag: 'Arjun',     color: '#10B981', desc: 'The swift warrior. Blazing fast responses, lightweight and razor-precise.', kali: false, caps: ['speed'] },
-]
+import { MODELS, workspaceModel } from './workspaceModels'
+import { useProviderModels, ModelBrowser } from './ProviderModels.jsx'
 
-const EXTRA_MODELS = [
-  { id: 'huggingface/thecnical/cybermindcli',  name: 'Codeva',            tag: 'Codeva', color: '#7C3AED', desc: 'The proprietary flagship model of Codeva. Unmatched reasoning, security analysis, and specialized technical operations.', kali: false, caps: ['code', 'research'] },
-  { id: 'opencode/deepseek-v4-flash',          name: 'Vyas',                  tag: 'Vyas',     color: '#0D9488', desc: 'The omniscient researcher. Deeply searches the web to compile definitive answers.', kali: false, caps: ['research'] },
-  { id: 'apifreellm/gpt-4o',                   name: 'Bheem',                tag: 'Bheem',     color: '#3B82F6', desc: 'The reliable powerhouse. Versatile and capable for everyday intelligence tasks with high accuracy.', kali: false, caps: ['vision', 'code'] },
-  { id: 'council',                             name: 'Panchayat',            tag: 'Panchayat', color: '#D97757', desc: 'The council of minds. Streams your query to multiple minds simultaneously.', kali: false, caps: ['research'] },
-  { id: 'huggingface/deepseek-ai/DeepSeek-R1-Distill-Llama-70B', name: 'Chanakya', tag: 'Chanakya', color: '#00A3FF', desc: 'The grand strategist. Explicit chain-of-thought reasoning for multi-step problem solving.', kali: false, caps: ['research'] },
-  { id: 'openrouter/gpt-4o-mini',              name: 'Nakul',                 tag: 'Nakul',    color: '#8B5CF6', desc: 'The skilled strategist. Fast, capable, and multimodal.', kali: false, caps: ['vision', 'speed'] },
-  { id: 'gemini/gemini-2.5-pro',               name: 'Sahadeva',              tag: 'Sahadeva', color: '#4285F4', desc: 'The wise seer. High-speed intelligence with enormous context window.', kali: false, caps: ['vision', 'research'] },
-  { id: 'mistral/mistral-large-latest',        name: 'Vayu',                  tag: 'Vayu',     color: '#F97316', desc: 'The swift wind. Top-tier reasoning and logic capabilities.', kali: false, caps: ['code', 'research'] },
-  { id: 'groq/llama-3.1-70b',                  name: 'Yudhishthira',          tag: 'Yudhishthir', color: '#FFD21E', desc: 'The righteous elder. Open-weights flagship model built for balanced output.', kali: false },
-  { id: 'huggingface/Qwen/Qwen2.5-72B-Instruct', name: 'Vikrama',             tag: 'Vikrama',  color: '#FF6B35', desc: 'The multilingual emperor. Broad multilingual and cross-cultural intelligence.', kali: false },
-  { id: 'huggingface/Qwen/Qwen2.5-Coder-32B-Instruct', name: 'Vishwakarma',   tag: 'Vishwakarma', color: '#ED8936', desc: 'The divine architect. Trained on millions of code repositories.', kali: false },
-  { id: 'opencode/qwen3.7-max',                name: 'Sanjaya',               tag: 'Sanjaya',  color: '#059669', desc: 'The visionary observer. Real-time web knowledge with deep reasoning.', kali: false },
-  { id: 'opencode/minimax-m2.5',               name: 'Narada',                tag: 'Narada',   color: '#047857', desc: 'The swift messenger. Rapid web-search capabilities for instant, cited facts.', kali: false },
-  { id: 'opencode/nemotron-3-ultra-free',      name: 'Brahma',                tag: 'Brahma',   color: '#6D28D9', desc: 'The supreme creator. NVIDIA Nemotron 3 Ultra — unmatched reasoning power, free tier.', kali: false },
-  { id: 'opencode/mimo-v2.5-free',             name: 'Garuda',                tag: 'Garuda',   color: '#DC2626', desc: 'The divine eagle. Xiaomi MiMo V2.5 — fast multilingual reasoning.', kali: false },
-  { id: 'opencode/nemotron-3.5-lightning-free', name: 'Indra',                 tag: 'Indra',    color: '#2563EB', desc: 'The lightning king. NVIDIA Nemotron 3.5 Lightning — ultra-fast responses.', kali: false },
-  { id: 'opencode/laguna-s-2.1-free',          name: 'Varuna',                tag: 'Varuna',   color: '#0891B2', desc: 'The ocean lord. Laguna S 2.1 — deep reasoning with vast knowledge.', kali: false },
-  { id: 'opencode/ox-alpha-free',              name: 'Kubera',                tag: 'Kubera',   color: '#CA8A04', desc: 'The wealth keeper. Ox Alpha — powerful general intelligence, free.', kali: false },
-  { id: 'image-gen',                           name: 'Chitrakar',             tag: 'Chitrakar',color: '#E11D48', desc: 'The divine painter. Generates stunning, high-quality images using backend API.', kali: false },
-  
-  // Backing models restored from previous version
-  { id: 'gemini/gemini-2.5-flash',                               name: 'Sahadeva',              tag: 'Sahadeva',    color: '#4285F4', desc: 'The wise seer. High-speed multimodal intelligence with enormous context window for documents and media.', kali: false },
-  { id: 'nvidia/llama-3.1-nemotron-70b',                         name: 'Dronacharya',           tag: 'Dronacharya', color: '#76B900', desc: 'The grand master. Research-grade academic reasoning for deep technical tasks and complex instruction.', kali: false },
-  { id: 'cerebras/llama-3.1-8b',                                 name: 'Abhimanyu (Speed)',     tag: 'Abhimanyu',   color: '#EC4899', desc: 'The lightning striker. Powered by wafer-scale silicon delivering unmatched sub-100ms response speed.', kali: false },
-  { id: 'huggingface/meta-llama/Llama-3.3-70B-Instruct',         name: 'Yudhishthira (Llama)',  tag: 'Yudhishthir', color: '#FFD21E', desc: 'The righteous elder. High-parameter open-weights flagship model built for balanced, ethical, quality output.', kali: false },
-  { id: 'huggingface/mistralai/Mixtral-8x7B-Instruct-v0.1',      name: 'Saptarishi',            tag: 'Saptarishi',  color: '#FF4D88', desc: 'The seven sages. Mixture-of-experts architecture combining the wisdom of seven specialized expert models.', kali: false },
-  { id: 'huggingface/NousResearch/Hermes-3-Llama-3.1-70B',       name: 'Parashurama',           tag: 'Parashurama', color: '#9F7AEA', desc: 'The agentic warrior. Specialized for tool use, function calling, and autonomous agentic orchestration.', kali: false },
-  { id: 'huggingface/cognitivecomputations/dolphin-2.9.4-llama3-70b', name: 'Ashwatthama',   tag: 'Ashwatthama', color: '#38B2AC', desc: 'The free warrior. Uncensored high-parameter intelligence for unrestricted debate and creative thinking.', kali: true },
-  { id: 'huggingface/cognitivecomputations/dolphin-2.9.2-qwen2.5-72b', name: 'Kali',         tag: 'Kali',        color: '#FF0055', desc: '🔥 The destroyer of limits. Fully uncensored 72B flagship — maximum freedom of thought, unfiltered intelligence.', kali: true },
-  { id: 'huggingface/cognitivecomputations/dolphin-2.9.3-mistral-nemo-12b', name: 'Rudra',    tag: 'Rudra',       color: '#EF4444', desc: 'The fierce one. Uncensored edge model built for raw unconstrained intelligence at high speed.', kali: true },
-  { id: 'huggingface/defog/sqlcoder-70b-v1.5',                   name: 'Agastya',               tag: 'Agastya',     color: '#D69E2E', desc: 'The sage of data. Specialized in translating natural language into precise, optimized SQL queries.', kali: false },
-  { id: 'openrouter/moonshotai/moonshot-v1-8k',                  name: 'Karna',                 tag: 'Karna',       color: '#6366F1', desc: 'The focused archer. High-precision model from Moonshot AI, perfect for long-context understanding.', kali: false },
-]
-
-
-
-const QUICK_ACTIONS = [
-  { id: 'write', label: 'Write', value: 'Write a ', icon: Pencil },
-  { id: 'learn', label: 'Learn', value: 'Explain the concept of ', icon: GraduationCap },
-  { id: 'code', label: 'Code', value: 'Help me write code for ', icon: Code2 },
-  { id: 'life', label: 'Life stuff', value: 'Give me advice on ', icon: Coffee },
-  { id: 'choice', label: "Codeva's choice", value: "Give me a creative idea or recommendation ", icon: Lightbulb },
-]
+const EXTRA_MODELS = ['Bheem', 'Nakul', 'Chanakya', 'Sahadeva', 'Shiv', 'Yudhishthir'].map(name => ({
+  id: 'codeva/' + name.toLowerCase(), name, tag: name,
+  reasoning: !['Bheem', 'Nakul'].includes(name),
+}))
 
 const NAV_ITEMS = [
   { id: 'search',         label: 'Search',         icon: Search        },
   { id: 'chats',          label: 'Chats',           icon: MessageSquare },
-  { id: 'projects',       label: 'Projects',        icon: FolderOpen    },
+  { id: 'council', label:'Council Mode', icon:Users },
+  { id: 'projects',       label: 'Folders',    icon: Folder    },
+  { id: 'workspaceProjects', label:'Projects', path:'/projects', icon:FolderOpen },
+  { id: 'workflows', label:'Workflows', path:'/workflows', icon:GitBranch },
+  { id: 'discover', label:'Discover', path:'/discover', icon:Sparkles },
+  { id: 'library', label:'Library', path:'/library', icon:BookOpen },
+  { id: 'agents', label:'Agents', path:'/agents', icon:Brain },
+  { id: 'usage', label:'Usage', path:'/usage', icon:LineChart },
   { id: 'artifacts',      label: 'Artifacts',       icon: Layers        },
   { id: 'kali_kal',       label: 'Kali_Kal',        icon: Terminal      },
   { id: 'voice',          label: 'Voice',           icon: Radio         },
   { id: 'api_keys',       label: 'API Keys',        icon: Code2         },
   { id: 'customize',      label: 'Customize',       icon: Sliders       },
-  { id: 'anonymous_chat', label: 'Anonymous Chat',  icon: Ghost         },
 ]
 
-const LANGUAGES = [
-  { name: 'English (United States)', code: 'EN' },
-  { name: 'Français (France)', code: 'FR' },
-  { name: 'Deutsch (Deutschland)', code: 'DE' },
-  { name: 'हिन्दी (भारत)', code: 'HI' },
-  { name: 'Indonesia (Indonesia)', code: 'ID' },
-  { name: 'Italiano (Italia)', code: 'IT' },
-  { name: '日本語 (日本)', code: 'JA' },
-  { name: '한국어 (대한민국)', code: 'KO' },
-  { name: 'Português (Brasil)', code: 'PT' },
-  { name: 'Español (Latinoamérica)', code: 'ES' },
-  { name: 'Español (España)', code: 'ES' }
-]
+import { LANGUAGES } from '../../lib/languages.js'
 
 
 
@@ -281,25 +231,103 @@ function CodeBlock({ language, value, codeExecutionEnabled }) {
 
 // ─── Message Bubble ──────────────────────────────────────────────────────────
 
+function PromptRail({ messages, viewportRef, followEnd }) {
+  const prompts = messages.filter(message => message.role === 'user')
+  const [active, setActive] = useState(0)
+  const [preview, setPreview] = useState(null)
+  const rail = useRef(null)
+  const jump = useRef(null)
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    const targets = viewport.querySelectorAll('[data-chat-prompt]')
+    if (!targets.length) return
+    function update() {
+      // Several short turns can share the same clamped scroll position.
+      if (jump.current?.top === viewport.scrollTop && targets[jump.current.index]) return
+      jump.current = null
+      const atEnd = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2
+      if (atEnd) followEnd.current = true
+      let index = targets.length - 1
+      if (!atEnd) {
+        const threshold = viewport.getBoundingClientRect().top + 26
+        while (index > 0 && targets[index].getBoundingClientRect().top > threshold) index--
+      }
+      setActive(index)
+    }
+    update()
+    viewport.addEventListener('scroll', update)
+    const observer = new ResizeObserver(update)
+    observer.observe(viewport)
+    observer.observe(targets[0].parentElement)
+    return () => {
+      viewport.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [messages.length, prompts.length, viewportRef, followEnd])
+
+  useEffect(() => {
+    const nav = rail.current
+    const button = nav?.children[active]
+    if (!button || nav.matches(':hover, :focus-within')) return
+    nav.scrollTop = button.offsetTop - (nav.clientHeight - button.offsetHeight) / 2
+  }, [active, prompts.length])
+
+  function goTo(index) {
+    const viewport = viewportRef.current
+    const target = viewport.querySelectorAll('[data-chat-prompt]')[index]
+    const top = viewport.scrollTop + target.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 24
+    viewport.scrollTo({ top, behavior: 'instant' })
+    jump.current = { index, top: viewport.scrollTop }
+    followEnd.current = index === prompts.length - 1 && viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2
+    setActive(index)
+  }
+
+  function showPreview(event, index) {
+    const top = event.currentTarget.getBoundingClientRect().top - rail.current.getBoundingClientRect().top
+    setPreview({ index, top: top + 12 })
+  }
+
+  if (!prompts.length) return null
+  return (
+    <div className="cv-prompt-rail">
+      <nav ref={rail} aria-label="Conversation prompts" onScroll={() => setPreview(null)}
+        onKeyDown={event => { if (event.key === 'Escape') setPreview(null) }}>
+        {prompts.map((prompt, index) => (
+          <button key={prompt._id || index} type="button"
+            aria-label={`Jump to prompt ${index + 1}: ${prompt.content?.slice(0, 160) || 'Attachment'}`}
+            aria-current={index === active ? 'location' : undefined}
+            onMouseEnter={event => showPreview(event, index)} onMouseLeave={() => setPreview(null)}
+            onFocus={event => showPreview(event, index)} onBlur={() => setPreview(null)}
+            onClick={() => goTo(index)} />
+        ))}
+      </nav>
+      {preview && <span aria-hidden="true" style={{ top: preview.top }}>
+        {prompts[preview.index]?.content?.slice(0, 160) || 'Attachment'}
+      </span>}
+    </div>
+  )
+}
+
 function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onFork, onStop, ttsLoading, isPlaying, copied, codeExecutionEnabled, onSuggestionClick }) {
   const isUser = msg.role === 'user'
   const isAssistant = msg.role === 'assistant'
   const [councilExpanded, setCouncilExpanded] = useState(false)
 
   return (
-    <div className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'} mb-8 group`}>
-      <div className={`flex max-w-[92%] md:max-w-[75%] ${isUser ? 'flex-row-reverse gap-3' : 'gap-4'} relative`}>
+    <div data-chat-prompt={isUser || undefined} className={`cv-message flex w-full ${isUser ? 'justify-end' : 'justify-start'} mb-8 group`}>
+      <div className={`flex min-w-0 ${isUser ? "max-w-[86%]" : "w-full"} ${isUser ? 'flex-row-reverse gap-3' : 'gap-4'} relative`}>
         
         {/* Assistant Avatar */}
         {isAssistant && (
           <div className="flex-shrink-0 mt-0.5">
             <div className="w-8 h-8 rounded-[0.4rem] flex items-center justify-center bg-transparent shadow-sm border border-black/5 dark:border-white/5 overflow-hidden">
-              <img src="/icon.png" alt="Codeva Avatar" className="w-full h-full object-cover" />
+              <CodevaMark size={27} />
             </div>
           </div>
         )}
 
-        <div className={`flex flex-col w-full ${isUser ? 'items-end' : 'items-start'}`}>
+        <div className={`flex flex-col min-w-0 w-full ${isUser ? 'items-end' : 'items-start'}`}>
           {/* Content */}
           {isUser ? (
             <div className="flex items-center gap-2 group/user relative">
@@ -310,7 +338,7 @@ function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onF
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
-              <div className="px-5 py-3.5 rounded-3xl rounded-tr-md bg-[#f3f2eb] dark:bg-[#2C2C2C] text-foreground-primary text-[15px] leading-relaxed whitespace-pre-wrap break-words shadow-sm border border-black/5 dark:border-[#3E3E3E]">
+              <div className="cv-user-text px-5 py-3.5 rounded-3xl rounded-tr-md bg-[#f3f2eb] dark:bg-[#2C2C2C] text-foreground-primary text-[15px] leading-relaxed whitespace-pre-wrap break-words shadow-sm border border-black/5 dark:border-[#3E3E3E]">
                 {msg.content}
               </div>
             </div>
@@ -437,8 +465,8 @@ function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onF
 
           {/* Council Mode — Individual Model Responses */}
           {isAssistant && !isStreaming && msg.councilResponses && msg.councilResponses.length > 0 && (
-            <div className="mt-3 w-full">
-              <button
+            <div className="cv-council-panel mt-3 w-full">
+              <button aria-expanded={councilExpanded}
                 onClick={() => setCouncilExpanded(!councilExpanded)}
                 className="flex items-center gap-2 text-[11px] font-semibold text-foreground-muted hover:text-foreground-secondary transition-colors uppercase tracking-wider"
               >
@@ -453,11 +481,11 @@ function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onF
                       <summary className="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-white/5 transition-colors select-none">
                         <span className="text-base">{cr.emoji}</span>
                         <span className="text-xs font-semibold text-foreground-primary">{cr.label}</span>
-                        <span className="text-[10px] text-foreground-muted capitalize">({cr.role?.replace('_', ' ')})</span>
+                        {cr.role && <span className="text-[10px] text-foreground-muted capitalize">({cr.role.replaceAll('_', ' ')})</span>}
                         <span className="ml-auto text-[10px] text-foreground-muted">{cr.elapsed}ms</span>
                       </summary>
                       <div className="px-3 pb-3 text-xs text-foreground-secondary leading-relaxed whitespace-pre-wrap border-t border-border-subtle pt-2 max-h-60 overflow-y-auto">
-                        {cr.content.slice(0, 1500)}{cr.content.length > 1500 ? '...' : ''}
+                        {cr.content}
                       </div>
                     </details>
                   ))}
@@ -507,7 +535,8 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  const allAvailableModels = [...MODELS, ...EXTRA_MODELS]
+  const catalog = useProviderModels(userPlan, open || selectedModel.includes('/configured/') || selectedModel.endsWith('/default'))
+  const allAvailableModels = [...MODELS, ...EXTRA_MODELS, ...catalog.models]
   const selected = allAvailableModels.find(m => m.id === selectedModel) || MODELS[1]
   const baseModels = MODELS.filter(m => m.id !== 'council')
   const isAdaptive = selectedModel === 'council'
@@ -515,6 +544,8 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
   return (
     <div className="relative" ref={ref}>
       <button
+        aria-expanded={open}
+        aria-label={'Choose model, '+(isAdaptive ? 'Council' : selected.tag)}
         onClick={() => { setOpen(!open); setShowMore(false); setShowEffort(false) }}
         className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[13px] font-medium text-foreground-secondary hover:text-foreground-primary hover:bg-black/5 dark:hover:bg-white/5 transition-all"
       >
@@ -584,36 +615,11 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
                 </div>
               </div>
             ) : showMore ? (
-              <div className="flex flex-col max-h-[300px] overflow-y-auto">
-                <div className="flex items-center gap-2 px-3 py-2 border-b border-border-subtle bg-background-secondary/30">
-                  <button
-                    onClick={() => setShowMore(false)}
-                    className="text-xs font-semibold text-foreground-muted hover:text-foreground-primary"
-                  >
-                    ← Back
-                  </button>
-                  <span className="text-xs font-medium text-foreground-secondary">More Models</span>
-                </div>
-                <div className="p-1">
-                  {EXTRA_MODELS.map((model) => {
-                    const isSelected = selectedModel === model.id
-                    return (
-                      <button
-                        key={model.id}
-                        onClick={() => {
-                          onSelect(model.id)
-                          setOpen(false)
-                          setShowMore(false)
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-foreground-primary/5 transition-all flex items-center justify-between"
-                      >
-                        <span className="text-[13px] text-foreground-primary">{model.name}</span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-foreground-primary shrink-0" />}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
+              <ModelBrowser catalog={catalog} selected={selectedModel}
+                extras={EXTRA_MODELS.map(m => ({...m, locked: m.reasoning && (!userPlan || userPlan === 'free'), plan:'Pro'}))}
+                onBack={() => setShowMore(false)}
+                onUpgrade={() => { setOpen(false); onRequirePro?.() }}
+                onSelect={id => { onSelect(id); setOpen(false); setShowMore(false) }} />
             ) : (
               <div className="p-1">
                 {baseModels.map((model) => {
@@ -667,18 +673,13 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
                 <div className="h-px bg-border-subtle my-1" />
                 <button
                   onClick={() => {
-                    if (userPlan === 'free' || !userPlan) {
-                      if (onRequirePro) onRequirePro()
-                      else alert('More Models are only available for Pro users. Please upgrade your plan.')
-                      return
-                    }
                     setShowMore(true)
                   }}
                   className="w-full text-left px-3 py-2 rounded-lg hover:bg-foreground-primary/5 transition-all flex items-center justify-between text-foreground-secondary"
                 >
                   <div className="flex items-center gap-2">
                     <span className="text-[13px]">More models</span>
-                    {userPlan === 'free' && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-accent/20 text-accent uppercase tracking-wider">PRO</span>}
+
                   </div>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -715,7 +716,7 @@ function AgentSelector({ selectedAgentId, onSelect }) {
 
   // Lazy-load the registry the first time the picker opens.
   useEffect(() => {
-    if (!open || agents.length > 0 || loading) return
+    if ((!open && !selectedAgentId) || agents.length > 0) return
     let cancelled = false
     setLoading(true)
     setError(null)
@@ -728,7 +729,7 @@ function AgentSelector({ selectedAgentId, onSelect }) {
       .catch(() => { if (!cancelled) setError('Could not load agents') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [open, agents.length, loading])
+  }, [open, agents.length, selectedAgentId])
 
   const selectedAgent = agents.find(a => a.id === selectedAgentId) || null
 
@@ -748,6 +749,8 @@ function AgentSelector({ selectedAgentId, onSelect }) {
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-label={selectedAgent ? 'Agent: '+selectedAgent.name : 'Choose an expert agent'}
         title={selectedAgent ? `Agent: ${selectedAgent.name}` : 'Choose an expert agent'}
         className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[13px] font-medium transition-all ${
           selectedAgent
@@ -755,7 +758,7 @@ function AgentSelector({ selectedAgentId, onSelect }) {
             : 'text-foreground-secondary hover:text-foreground-primary hover:bg-black/5 dark:hover:bg-white/5'
         }`}
       >
-        <span>{selectedAgent ? `${selectedAgent.emoji} ${selectedAgent.name}` : '🎭 Agent'}</span>
+        <Users size={16} className="cv-agent-glyph"/><span>{selectedAgent ? `${selectedAgent.emoji || ''} ${selectedAgent.name}` : 'Agent'}</span>
         <ChevronDown className={`w-3.5 h-3.5 text-foreground-muted transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -952,7 +955,7 @@ function InputArea({
   }, [input])
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !loading) {
       e.preventDefault()
       onSend()
     }
@@ -962,7 +965,7 @@ function InputArea({
     <div className="w-full max-w-[768px] mx-auto flex flex-col gap-4 px-2 sm:px-0">
       {/* Input container card */}
       <div
-        className="rounded-2xl transition-all relative flex flex-row items-end p-1 sm:p-1.5 gap-1.5 sm:gap-2 bg-[#f4f4f0] dark:bg-[#2a2a2a] border border-[#e5e5e0] dark:border-[#3E3E3E] focus-within:border-[#D0D0D0] dark:focus-within:border-[#4E4E4E] shadow-sm"
+        className="cv-compose rounded-2xl transition-all relative flex flex-row items-end p-1 sm:p-1.5 gap-1.5 sm:gap-2 bg-[#f4f4f0] dark:bg-[#2a2a2a] border border-[#e5e5e0] dark:border-[#3E3E3E] focus-within:border-[#D0D0D0] dark:focus-within:border-[#4E4E4E] shadow-sm"
       >
         <div className="relative" ref={attachmentMenuRef}>
           <button 
@@ -1203,7 +1206,8 @@ function InputArea({
               }
             }
           }}
-          placeholder="Message Codeva..."
+          aria-label="Message Codeva"
+          placeholder="Ask a question, explore an idea, or attach a file…"
           rows={1}
           disabled={loading}
           className="flex-1 bg-transparent text-[14px] sm:text-[15px] text-foreground-primary placeholder:text-foreground-muted/70 resize-none focus:outline-none leading-relaxed py-2.5 min-h-[44px]"
@@ -1221,10 +1225,10 @@ function InputArea({
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 flex-shrink-0 mb-0.5 pr-0.5">
+        <div className="cv-tools flex items-center gap-1.5 flex-shrink-0 mb-0.5 pr-0.5">
           <button
             onClick={onToggleDeepResearch}
-            title="Deep Research"
+            title="Deep Research" aria-pressed={deepResearchEnabled}
             className={`p-2 rounded-xl transition-all ${
               deepResearchEnabled
                 ? 'text-[#D97757] bg-[#D97757]/10'
@@ -1277,6 +1281,7 @@ function InputArea({
 
           <button
             onClick={onSend}
+            aria-label="Send message"
             disabled={!input.trim() || loading}
             className={`p-2 rounded-xl transition-all flex items-center justify-center ml-1 ${
               input.trim() && !loading
@@ -1303,28 +1308,13 @@ function InputArea({
 // ─── Thread Item ──────────────────────────────────────────────────────────────
 
 function ThreadItem({ thread, isActive, onSelect, onDelete, onPin }) {
-  const [hovering, setHovering] = useState(false)
-
   return (
-    <div
-      className={`flex items-center gap-2 px-2 py-2 rounded-xl cursor-pointer transition-colors group ${
-        isActive ? 'bg-background-tertiary text-foreground-primary' : 'hover:bg-background-secondary text-foreground-secondary hover:text-foreground-primary'
-      }`}
-      onClick={onSelect}
-      onMouseEnter={() => setHovering(true)}
-      onMouseLeave={() => setHovering(false)}
-    >
-      <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 text-foreground-muted" />
-      <span className="text-[13px] truncate flex-1">{thread.title || 'Untitled Chat'}</span>
-      <AnimatePresence>
-        {hovering && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="flex items-center gap-0.5 flex-shrink-0"
-            onClick={(e) => e.stopPropagation()}
-          >
+    <div className="cv-thread">
+      <button aria-current={isActive?'page':undefined} onClick={onSelect} title={thread.title || 'Untitled Chat'}>
+        {thread.model_id==='council'?<Users size={15}/>:<MessageSquare size={14}/>}
+        <span className="truncate">{thread.title || 'Untitled Chat'}</span>
+      </button>
+      <div className="cv-thread-actions">
             <button
               onClick={onPin}
               className={`p-1 rounded hover:bg-background-elevated transition-colors ${thread.is_pinned ? 'text-accent' : 'text-foreground-muted'}`}
@@ -1339,9 +1329,7 @@ function ThreadItem({ thread, isActive, onSelect, onDelete, onPin }) {
             >
               <Trash2 className="w-3 h-3" />
             </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </div>
     </div>
   )
 }
@@ -2022,37 +2010,38 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
 
 // ─── Hero State ───────────────────────────────────────────────────────────────
 
-export const chatSuggestions = [
-  { icon: <Code2 className="w-4 h-4" />, label: 'Code', query: 'I need help writing some code for ' },
-  { icon: <GraduationCap className="w-4 h-4" />, label: 'Learn', query: 'I want to learn about ' },
-  { icon: <LineChart className="w-4 h-4" />, label: 'Strategize', query: 'Help me create a strategy for ' },
-  { icon: <Pencil className="w-4 h-4" />, label: 'Write', query: 'Help me write a ' },
-  { icon: <Coffee className="w-4 h-4" />, label: 'Life stuff', query: 'I need some advice on ' }
+const councilSuggestions = [
+  {icon:Layers,label:'Compare',query:'Compare two options from different perspectives. Ask me for the options and constraints first.'},
+  {icon:Search,label:'Review',query:'Review my proposal for assumptions and gaps. Ask me to share the proposal first.'},
+  {icon:Users,label:'Debate',query:'Give me strong arguments for and against a decision, then explain what could change the outcome. Ask me for the decision first.'},
 ]
 
-function HeroState({ userName }) {
-  const firstName = userName ? userName.split(' ')[0] : 'User'
+export const chatSuggestions = [
+  { icon: Code2, label: 'Code', query: 'Help me debug this code. Ask me for the expected behavior and the error first.' },
+  { icon: GraduationCap, label: 'Learn', query: 'Teach me a topic with a short example, then quiz me. Ask which topic to begin with.' },
+  { icon: LineChart, label: 'Plan', query: 'Help me turn a project into milestones. Ask me about the goal and deadline first.' },
+  { icon: Pencil, label: 'Write', query: 'Help me rewrite a draft in my own voice. Ask for the draft and the intended reader.' },
+  { icon: Lightbulb, label: 'Brainstorm', query: 'Help me brainstorm three different approaches. Ask me about the problem first.' },
+]
 
+function HeroState({ userName, council }) {
+  const name = userName?.trim().split(/\s+/)[0]
   return (
-    <div className="flex flex-col items-center justify-center text-center px-4 w-full mt-[18vh] mb-8">
-      <motion.div
-        initial={{ opacity: 0, y: 5 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-        className="flex items-center justify-center gap-3"
-      >
-        <img src="/icon.png" alt="Codeva Logo" className="w-9 h-9 object-contain drop-shadow-md" />
-        <h1 className="text-[32px] md:text-[40px] font-serif font-medium tracking-tight text-foreground-primary">
-          Back at it, {firstName}
-        </h1>
-      </motion.div>
+    <div className="cv-chat-intro">
+      <div className="cv-prism" aria-hidden="true">
+        <div>{Array.from({length:16}, (_, i) => <i key={i} style={{'--n':i}} />)}</div>
+      </div>
+      {council ? <>
+        <h1>Ask the <em>council.</em></h1>
+        <p>Compare replies from several models and read a combined answer.</p>
+      </> : <h1>{name && name!=='User' && name.length<=18 ? <>Hello, <em>{name}.</em></> : <>What's on your <em>mind?</em></>}</h1>}
     </div>
   )
 }
 
 // ─── Projects Sub-View Component ───────────────────────────────────────────────
 
-function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
+function FoldersView({ threads, navigate, setActiveNav, handleCreateThread }) {
   const [folders, setFolders] = useState([])
   const [loading, setLoading] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
@@ -2091,7 +2080,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
 
   const handleDelete = async (id, e) => {
     e.stopPropagation()
-    if (!confirm('Delete this project? Chats inside will remain but will be unlinked.')) return
+    if (!confirm('Delete this folder? Chats inside will remain but will be unlinked.')) return
     try {
       await api.delete(`/folders/${id}`)
       loadFolders()
@@ -2109,7 +2098,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
           onClick={() => setSelectedFolder(null)}
           className="text-xs text-foreground-muted hover:text-foreground-primary mb-4 flex items-center gap-1"
         >
-          ← Back to Projects
+          ← Back to Folders
         </button>
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
@@ -2120,7 +2109,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
             onClick={() => handleCreateThread('New Chat', selectedFolder._id).then(() => setActiveNav('chats'))}
             className="px-4 py-2 bg-accent hover:bg-accent-light text-white text-xs font-semibold rounded-xl transition-all shadow-md"
           >
-            + New Chat in Project
+            + New Chat in Folder
           </button>
         </div>
 
@@ -2142,7 +2131,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
           ))}
           {folderChats.length === 0 && (
             <div className="text-center py-12 text-foreground-muted text-sm border border-dashed border-border-subtle rounded-2xl bg-background-secondary">
-              No chats in this project yet. Start a new one above!
+              No chats in this folder yet. Start a new one above!
             </div>
           )}
         </div>
@@ -2154,23 +2143,23 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
     <div className="p-6 max-w-5xl mx-auto w-full">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-2xl font-serif font-bold text-foreground-primary">Projects</h2>
+          <h2 className="text-2xl font-serif font-bold text-foreground-primary">Folders</h2>
           <p className="text-xs text-foreground-muted">Group your chats and files into local security directories.</p>
         </div>
         <button
           onClick={() => setShowCreate(true)}
           className="px-4 py-2 bg-accent hover:bg-accent-light text-white text-xs font-semibold rounded-xl transition-all shadow-md"
         >
-          + Create Project
+          + Create Folder
         </button>
       </div>
 
       {showCreate && (
         <form onSubmit={handleCreate} className="mb-6 p-4 rounded-2xl border border-border-subtle bg-background-secondary space-y-4">
-          <h3 className="text-sm font-bold text-foreground-primary">Create New Project</h3>
+          <h3 className="text-sm font-bold text-foreground-primary">Create New Folder</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-foreground-muted mb-1.5">Project Name</label>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-foreground-muted mb-1.5">Folder Name</label>
               <input
                 type="text"
                 value={name}
@@ -2206,7 +2195,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
               type="submit"
               className="px-4 py-2 bg-accent hover:bg-accent-light text-white text-xs font-semibold rounded-xl transition-all"
             >
-              Save Project
+              Save Folder
             </button>
           </div>
         </form>
@@ -2246,7 +2235,7 @@ function ProjectsView({ threads, navigate, setActiveNav, handleCreateThread }) {
           })}
           {folders.length === 0 && (
             <div className="col-span-full text-center py-16 text-foreground-muted text-sm border border-dashed border-border-subtle rounded-3xl bg-background-secondary/50">
-              No projects created yet. Let's build your first security environment folder!
+              Create a folder to organize your chats.
             </div>
           )}
         </div>
@@ -3409,7 +3398,41 @@ export default function ChatPage() {
   const [activeProject, setActiveProject] = useState(null)
   const [activeStyle, setActiveStyle] = useState(null)
   const [selectedModel, setSelectedModel] = useState('codeva/abhimanyu')
-  const [selectedAgentId, setSelectedAgentId] = useState(null)
+  const location = useLocation()
+  const expertId=location.state?.expertId
+  const [launch, setLaunch] = useState(null)
+  const [attempt, retryLaunch] = useState(0)
+  useEffect(()=>{
+    if (threadId) { setLaunch(null); setActiveProject(null); return }
+    const params = new URLSearchParams(location.search)
+    const project = params.get('project')
+    const id = project || params.get('workflow')
+    if (!id) {
+      setLaunch(null)
+      setActiveProject(null)
+      if (params.get('mode') === 'council') {
+        setSelectedModel('council')
+        setActiveNav('chats')
+      }
+      return
+    }
+    const controller = new AbortController()
+    setLaunch({pending:true})
+    const path = project ? '/projects/' : '/workflows/'
+    api.get(path+encodeURIComponent(id),{signal:controller.signal}).then(({data})=>{
+      if (controller.signal.aborted) return
+      const item=project ? data : data.workflow
+      if (!item || item._id!==id || (!project && !item.prompt)) throw new Error('Missing record')
+      setSelectedModel(workspaceModel(item.model).id)
+      setActiveProject(project ? item : null)
+      setInput(project ? '' : item.prompt)
+      setLaunch({label:(project?'Project · ':'Workflow · ')+item.name})
+    }).catch(()=>{
+      if (!controller.signal.aborted) setLaunch({failed:true})
+    })
+    return ()=>controller.abort()
+  },[location.search,threadId,attempt])
+  const [selectedAgentId, setSelectedAgentId] = useState(()=>typeof expertId==='string'?expertId:null)
   const [effortLevel, setEffortLevel] = useState('low')
   const [thinkingEnabled, setThinkingEnabled] = useState(false)
   const [copied, setCopied] = useState(null)
@@ -3619,9 +3642,6 @@ export default function ChatPage() {
     }
   }
 
-  // Voice overlay state
-  const [voiceChatOpen, setVoiceChatOpen] = useState(false)
-  const voiceChatOpenRef = useRef(false)
 
   // User plan (drives voice deep-research gating: Pro/Max research before reply)
   const [userPlan, setUserPlan] = useState('free')
@@ -3723,6 +3743,8 @@ export default function ChatPage() {
   }, [inlineSpeechListening, input])
 
   const messagesEndRef = useRef(null)
+  const viewportRef = useRef(null)
+  const followEnd = useRef(true)
   const creatingThreadRef = useRef(null)
 
   const {
@@ -3738,9 +3760,6 @@ export default function ChatPage() {
 
   const activeThreadId = threadId || null
 
-  useEffect(() => {
-    voiceChatOpenRef.current = voiceChatOpen
-  }, [voiceChatOpen])
 
   // ── Data loading & Dynamic Settings application ──
 
@@ -3852,12 +3871,17 @@ export default function ChatPage() {
   }, [])
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    followEnd.current = true
+  }, [activeThreadId, messages.length])
+
+  useEffect(() => {
+    if (followEnd.current) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, streamingIndex])
 
   const handleNewChat = useCallback(() => {
     navigate('/chat')
     setMessages([])
+    setSelectedModel(model=>model==='council'?'codeva/abhimanyu':model)
     setActiveNav('chats')
   }, [navigate])
 
@@ -3899,7 +3923,9 @@ export default function ChatPage() {
       if (activeThreadIdRef.current !== id) return
       setMessages(data.messages || [])
       const thread = threads.find(t => t._id === id)
-      if (thread?.model_id) setSelectedModel(thread.model_id)
+      const lastAnswer = data.messages?.findLast(message => message.role === 'assistant')
+      if (lastAnswer?.model === 'council' || lastAnswer?.councilResponses?.length) setSelectedModel('council')
+      else if (thread?.model_id) setSelectedModel(thread.model_id)
       if (thread?.mode === 'kali_kal') {
         setActiveNav('kali_kal')
       }
@@ -4125,7 +4151,7 @@ export default function ChatPage() {
 
   const handleSend = useCallback(async (textOverride, modelOverride = null) => {
     const rawText = typeof textOverride === 'string' ? textOverride : input
-    if (!rawText.trim() || loading) return false
+    if (!rawText.trim() || loading || launch?.pending || launch?.failed) return false
     const userText = rawText.trim()
 
     // Handle /compare command — opens multi-model comparison view
@@ -4149,44 +4175,17 @@ export default function ChatPage() {
     const extraSystemMessages = []
 
     if (userLanguage && userLanguage.toUpperCase() !== 'EN') {
-      extraSystemMessages.push({ role: 'system', content: `Please reply in ${userLanguage} language.`, _skip_inject: true })
+      extraSystemMessages.push({ role: 'system', content: `Please reply in ${LANGUAGES.find(l=>l.code===userLanguage)?.name || 'English'}.`, _skip_inject: true })
     }
 
     if (customInstructions && customInstructions.trim() !== '') {
       extraSystemMessages.push({ role: 'system', content: `Custom User Instructions: ${customInstructions}`, _skip_inject: true })
     }
     
-    if (voiceChatOpenRef.current) {
-      const voice = currentVoice ? currentVoice.toLowerCase() : 'gemini_female'
-      // Plan-gated power: Pro/Max voice agents do deeper reasoning + web research
-      // before answering; Free stays fast and snappy.
-      const isPaid = userPlan === 'pro' || userPlan === 'max' || userPlan === 'enterprise'
-      const researchLine = isPaid
-        ? ' Before answering, briefly reason about the question and use any provided web/search context to give an accurate, well-grounded answer. Remember earlier turns in this conversation and stay consistent with them.'
-        : ' Remember earlier turns in this conversation and stay consistent with them.'
-
-      // Voice ids come from VoiceChatModal: gemini_female / gemini_male_1 / gemini_male_2
-      const VOICE_AGENTS_BRAINS = {
-        gemini_female: {
-          model: isPaid ? 'gemini/gemini-2.5-pro' : 'gemini/gemini-2.5-flash',
-          prompt: `You are Kushi, a highly responsive, warm, and natural conversational AI voice assistant. Act like a real human girl. Keep responses ultra-fast, brief and conversational (max 1-2 short sentences). DO NOT use markdown, lists, bullet points, asterisks, or code blocks — your text is read aloud. Speak in a warm, friendly, natural tone.${researchLine}`
-        },
-        gemini_male_1: {
-          model: isPaid ? 'gemini/gemini-2.5-pro' : 'gemini/gemini-2.5-flash',
-          prompt: `You are Rudra, a lightning-fast, warm, and highly capable male voice assistant. Act like a real human man, similar to JARVIS. Keep responses precise, logical, and concise (max 1-2 sentences). DO NOT use markdown, bold text, or lists. Speak clearly and professionally with a warm, calm male tone.${researchLine}`
-        },
-        gemini_male_2: {
-          model: isPaid ? 'mistral/mistral-large-latest' : 'groq/llama-3.1-8b',
-          prompt: `You are Sankalp, an ultra-fast, expressive male strategic advisor. Act like a real human man. Keep responses thoughtful, technical, and short (max 1-2 sentences). DO NOT use markdown, bullet points, or code blocks. Speak with confidence and a warm, expressive male tone.${researchLine}`
-        }
-      }
-      const brain = VOICE_AGENTS_BRAINS[voice] || VOICE_AGENTS_BRAINS.gemini_female
-      activeModel = brain.model
-      extraSystemMessages.push({ role: 'system', content: brain.prompt, _skip_inject: true })
-    }
 
     // Incognito path — bypass DB entirely
     if (incognitoMode) {
+      if (activeProject?.custom_instructions) extraSystemMessages.push({role:'system',content:activeProject.custom_instructions})
       if (typeof textOverride !== 'string') setInput('')
       setLoading(true)
       setError(null)
@@ -4198,7 +4197,6 @@ export default function ChatPage() {
       const assistantIdx = messages.length + 1
       setStreamingIndex(assistantIdx)
       let fullReply = ''
-      let spokenIndex = 0
       try {
         const token = await getFreshToken()
         const res = await fetch(`${API_BASE}/completions`, {
@@ -4242,23 +4240,6 @@ export default function ChatPage() {
                   return next
                 })
 
-                if (voiceChatOpenRef.current) {
-                  const textSegment = fullReply.slice(spokenIndex)
-                  const sentenceBoundaries = /[.!?]+(?=\s+|$)/g
-                  let sentenceMatch
-                  let lastPos = 0
-                  while ((sentenceMatch = sentenceBoundaries.exec(textSegment)) !== null) {
-                    const endPos = sentenceMatch.index + sentenceMatch[0].length
-                    const sentence = textSegment.slice(lastPos, endPos).trim()
-                    if (sentence.length > 0) {
-                      speak(sentence)
-                    }
-                    lastPos = endPos
-                  }
-                  if (lastPos > 0) {
-                    spokenIndex += lastPos
-                  }
-                }
               } else if (parsed.type === 'info') {
                 setMessages(prev => {
                   const next = [...prev]
@@ -4300,12 +4281,6 @@ export default function ChatPage() {
             } catch {}
           }
         }
-        if (voiceChatOpenRef.current) {
-          const remaining = fullReply.slice(spokenIndex).trim()
-          if (remaining.length > 0) {
-            speak(remaining)
-          }
-        }
       } catch (err) {
         console.error('Incognito stream error:', err)
         setMessages(prev => {
@@ -4335,33 +4310,9 @@ export default function ChatPage() {
       console.error('Failed to get token:', e)
     }
 
-    // ── OVERRIDES ──
-    if (deepResearchEnabled && activeModel !== 'opencode/deepseek-v4-flash' && activeModel !== 'council') {
-      activeModel = 'opencode/deepseek-v4-flash'
-    }
-
-    // ── AUTO-MODEL INTELLIGENCE ──
-    // When model is set to default (Abhimanyu), detect intent and route to specialized model
-    if (activeModel === 'codeva/abhimanyu' && !deepResearchEnabled) {
-      const lowerText = userText.toLowerCase()
-      // Code intent → Ravan (brute-force coder)
-      const codePatterns = /\b(write|code|function|implement|debug|fix|refactor|class|component|api|endpoint|script|program|algorithm|regex|sql|html|css|javascript|python|typescript|react|node|rust|golang)\b/i
-      if (codePatterns.test(lowerText) && lowerText.length > 20) {
-        activeModel = 'codeva-ravan-v1'
-      }
-      // Research/analysis intent → DeepSeek (deep reasoning)
-      const researchPatterns = /\b(explain|analyze|compare|research|summarize|review|evaluate|difference between|pros and cons|how does|why does|what is the|in-depth|detailed analysis)\b/i
-      if (researchPatterns.test(lowerText) && lowerText.length > 40) {
-        activeModel = 'opencode/deepseek-v4-pro'
-      }
-      // Image intent → Gemini Vision (handled by gateway, but also route early)
-      if (/\b(image|photo|picture|screenshot|diagram|chart|graph|visual)\b/i.test(lowerText) && (lowerText.includes('analyze') || lowerText.includes('describe') || lowerText.includes('what'))) {
-        activeModel = 'gemini/gemini-2.5-flash'
-      }
-    }
-
+    // Respect the selected provider. Task routing is managed by the server.
     // ── IMAGE GENERATION AUTO-INTERCEPT ──
-    const isImageRequest = activeModel === 'image-gen' || (imageGenerationEnabled && /^(draw|generate image|create an image|make an image|paint)/i.test(userText.trim()))
+    const isImageRequest = activeModel === 'image-gen' || (activeModel !== 'council' && imageGenerationEnabled && /^(draw|generate image|create an image|make an image|paint)/i.test(userText.trim()))
     
     if (isImageRequest) {
       const isGuest = !token
@@ -4371,7 +4322,7 @@ export default function ChatPage() {
         if (!isCreatingThreadRef.current) {
           isCreatingThreadRef.current = true
           try {
-            const { data } = await api.post('/chat', { title: userText.substring(0, 50), model_id: activeModel })
+            const { data } = await api.post('/chat', { title: userText.substring(0, 50), model_id: activeModel, project_id: activeProject?._id || null })
             setThreads(prev => [data, ...prev])
             currentId = data._id
             activeThreadIdRef.current = currentId
@@ -4489,23 +4440,6 @@ export default function ChatPage() {
                   return next
                 })
 
-                if (voiceChatOpenRef.current) {
-                  const textSegment = fullReply.slice(spokenIndex)
-                  const sentenceBoundaries = /[.!?]+(?=\s+|$)/g
-                  let sentenceMatch
-                  let lastPos = 0
-                  while ((sentenceMatch = sentenceBoundaries.exec(textSegment)) !== null) {
-                    const endPos = sentenceMatch.index + sentenceMatch[0].length
-                    const sentence = textSegment.slice(lastPos, endPos).trim()
-                    if (sentence.length > 0) {
-                      speak(sentence)
-                    }
-                    lastPos = endPos
-                  }
-                  if (lastPos > 0) {
-                    spokenIndex += lastPos
-                  }
-                }
               } else if (parsed.type === 'info') {
                 setMessages(prev => {
                   const next = [...prev]
@@ -4525,12 +4459,6 @@ export default function ChatPage() {
                 throw new Error(parsed.content)
               }
             } catch {}
-          }
-        }
-        if (voiceChatOpenRef.current) {
-          const remaining = fullReply.slice(spokenIndex).trim()
-          if (remaining.length > 0) {
-            speak(remaining)
           }
         }
       } catch (err) {
@@ -4575,6 +4503,7 @@ export default function ChatPage() {
           break
         } catch (err) {
           lastErr = err
+          if (activeProject && err.response?.status===404) break
           retries--
           if (retries > 0) {
             console.warn(`Thread creation attempt failed (${retries} retries left):`, err.message)
@@ -4584,6 +4513,12 @@ export default function ChatPage() {
       }
       isCreatingThreadRef.current = false
       
+      if (lastErr && activeProject) {
+        setError('Could not start a project chat. Check your project and try again.')
+        setInput(userText)
+        setLoading(false)
+        return false
+      }
       if (lastErr) {
         console.warn('Thread creation failed after 3 retries. Falling back to guest mode.')
         // Graceful fallback: use completions endpoint (no thread persistence)
@@ -4666,7 +4601,6 @@ export default function ChatPage() {
     setMessages(prev => [...prev, userMsg, { role: 'assistant', content: '', model: activeModel, clientId }])
     setStreamingIndex(messages.length + 1)
     let fullReply = ''
-    let spokenIndex = 0
     const updateResponse = patch => {
       if (controller.signal.aborted) return
       setMessages(prev => prev.map(message => message.clientId === clientId ? { ...message, ...(typeof patch === 'function' ? patch(message) : patch) } : message))
@@ -4702,18 +4636,6 @@ export default function ChatPage() {
         if (parsed.type === 'token') {
           fullReply += parsed.content || ''
           updateResponse({ content: fullReply })
-          if (voiceChatOpenRef.current) {
-            const textSegment = fullReply.slice(spokenIndex)
-            const boundaries = /[.!?]+(?=\s+|$)/g
-            let match, lastPos = 0
-            while ((match = boundaries.exec(textSegment)) !== null) {
-              const endPos = match.index + match[0].length
-              const sentence = textSegment.slice(lastPos, endPos).trim()
-              if (sentence) speak(sentence)
-              lastPos = endPos
-            }
-            spokenIndex += lastPos
-          }
         } else if (parsed.type === 'info') {
           updateResponse(message => ({ thinkingContent: [message.thinkingContent, parsed.content].filter(Boolean).join('\n') }))
         } else if (parsed.type === 'council_responses') {
@@ -4725,7 +4647,6 @@ export default function ChatPage() {
         }
       }
       controller.signal.throwIfAborted()
-      if (voiceChatOpenRef.current && fullReply.slice(spokenIndex).trim()) speak(fullReply.slice(spokenIndex).trim())
       await loadMessages(currentId)
       await loadThreads()
       return true
@@ -4742,7 +4663,7 @@ export default function ChatPage() {
         setLoading(false)
       }
     }
-  }, [input, loading, activeThreadId, messages, selectedModel, selectedAgentId, webSearchEnabled, deepResearchEnabled, codeExecutionEnabled, imageGenerationEnabled, memoryEnabled, speak, incognitoMode, currentVoice, customInstructions, userPlan, effortLevel, thinkingEnabled])
+  }, [input, loading, activeThreadId, activeProject, activeStyle, launch, messages, selectedModel, selectedAgentId, webSearchEnabled, deepResearchEnabled, codeExecutionEnabled, imageGenerationEnabled, memoryEnabled, speak, incognitoMode, currentVoice, customInstructions, userPlan, effortLevel, thinkingEnabled])
 
   // ── User info (from state & localStorage) ──
   const [userName, setUserName] = useState(() => localStorage.getItem('user_name') || 'User')
@@ -4750,7 +4671,8 @@ export default function ChatPage() {
   const userInitials = useMemo(() => {
     return userName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || 'U'
   }, [userName])
-  const [userLanguage, setUserLanguage] = useState(() => localStorage.getItem('user_language') || 'EN')
+  const userLanguage = useSettingsStore(s=>s.language)
+  const [languageError,setLanguageError] = useState(false)
 
   const [showProfilePopover, setShowProfilePopover] = useState(false)
   const [helpPanelOpen, setHelpPanelOpen] = useState(false)
@@ -4842,9 +4764,9 @@ export default function ChatPage() {
 
   return (
     <div
-      className={`relative h-dvh flex overflow-hidden ${isKaliMode ? 'kali-theme' : ''}`}
+      className={`cv-chat relative h-dvh flex overflow-hidden ${isKaliMode ? 'kali-theme' : ''}`}
       style={{
-        background: '#0C0C0C',
+        background: 'var(--chat-bg)',
         paddingTop: 'env(safe-area-inset-top)',
       }}
       onDragOver={handleDragOver}
@@ -4903,20 +4825,10 @@ export default function ChatPage() {
                   ))}
                 </div>
               ) : (
-                <Link to="/" className="flex items-center gap-2.5">
-                  <motion.div
-                    className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ background: 'rgba(217,119,87,0.15)' }}
-                  >
-                    <CodevaMark size={24} />
-                  </motion.div>
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-sm leading-tight text-foreground-primary">Codeva</span>
-                    <span className="text-[9px] text-foreground-muted leading-none tracking-wide">by Codeva</span>
-                  </div>
-                </Link>
+                <Link to="/" aria-label="Codeva home" className="cv-brand"><CodevaMark size={30}/>Codeva</Link>
               )}
               <button
+                aria-label="Collapse sidebar"
                 onClick={() => setSidebarOpen(false)}
                 className="p-1.5 rounded-lg text-foreground-muted hover:text-foreground-primary hover:bg-foreground-primary/5 transition-colors"
               >
@@ -4927,30 +4839,41 @@ export default function ChatPage() {
             {/* New Chat */}
             <div className="px-3 pb-4 pt-1 flex-shrink-0">
               <button
-                onClick={() => { navigate('/chat'); setMessages([]); setActiveNav('chats') }}
-                className="w-full flex items-center justify-between px-4 py-2 rounded-full text-[13px] font-medium transition-colors bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.02] text-foreground-primary shadow-sm"
+                onClick={() => { handleNewChat(); if(isMobile) setSidebarOpen(false) }}
+                className="cv-new-chat w-full flex items-center justify-between px-4 py-2 rounded-full text-[13px] font-medium transition-colors bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.02] text-foreground-primary shadow-sm"
               >
                 <div className="flex items-center gap-2">
                   <Plus className="w-4 h-4" />
                   <span>New chat</span>
-                </div>
+                </div><ArrowUp size={15} style={{transform:"rotate(45deg)"}}/>
               </button>
             </div>
 
             {/* Nav items */}
-            <div className="px-2 pb-3 flex-shrink-0">
-              {NAV_ITEMS.filter(item => !!window.electronAPI ? ['search', 'chats', 'projects', 'artifacts', 'kali_kal', 'voice', 'customize'].includes(item.id) : true).map(item => (
+            <nav className="cv-navigation" aria-label="Chat navigation">
+              {NAV_ITEMS.filter(item => !!window.electronAPI ? ['search', 'chats', 'council', 'projects', 'artifacts', 'kali_kal', 'voice', 'customize'].includes(item.id) : true).map(item => (
                 <button
                   key={item.id}
+                  aria-current={(activeNav==='chats' && selectedModel==='council' ? 'council' : activeNav)===item.id?'page':undefined}
+                  data-item={item.id}
                   onClick={() => {
-                    if (item.id === 'api_keys') {
+                    if(isMobile) setSidebarOpen(false)
+                    if (item.path) {
+                      navigate(item.path)
+                    } else if (item.id === 'api_keys') {
                       navigate('/api-keys')
                     } else if (item.id === 'voice') {
-                      setVoiceChatOpen(true)
+                      navigate('/voice-chat')
                     } else if (item.id === 'search') {
                       setIsSearchModalOpen(true)
-                    } else if (item.id === 'anonymous_chat') {
-                      navigate('/anonymous-chat')
+                    } else if (item.id === 'council' || item.id === 'chats') {
+                      if (activeNav !== 'chats') handleNewChat()
+                      if (item.id === 'council') {
+                        setSelectedModel('council')
+                      } else if (selectedModel === 'council') {
+                        setSelectedModel('codeva/abhimanyu')
+                      }
+                      requestAnimationFrame(() => inputRef.current?.focus())
                     } else {
                       if (activeNav !== item.id && activeThreadId) {
                         navigate('/chat')
@@ -4974,14 +4897,11 @@ export default function ChatPage() {
                   )}
                 </button>
               ))}
-            </div>
-
-            <div className="border-t border-border-subtle my-1 mx-3 flex-shrink-0" />
-
-            <div className="border-t border-border-subtle my-1 mx-3 flex-shrink-0" />
+              {!window.electronAPI && <Link to="/codic" className="cv-codic"><Terminal size={16}/>Codic desktop<ArrowUp size={13}/></Link>}
+            </nav>
 
             {/* Recents */}
-            <div className="flex-1 overflow-y-auto px-3 py-2">
+            <div className="cv-history flex-1 overflow-y-auto px-3 py-2">
               {(pinnedThreads.length > 0 || recentThreads.length > 0) && (
                 <p className="text-[11px] font-bold uppercase tracking-wider text-foreground-muted/65 mb-2 px-2">
                   Recents
@@ -5090,6 +5010,8 @@ export default function ChatPage() {
 
                     <button 
                       onMouseEnter={() => setHoveredSubmenu('language')}
+                      onClick={() => setHoveredSubmenu('language')}
+                      aria-expanded={hoveredSubmenu==='language'}
                       className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm text-foreground-secondary hover:text-foreground-primary hover:bg-foreground-primary/5 transition-all text-left group"
                     >
                       <div className="flex items-center gap-2.5">
@@ -5173,24 +5095,24 @@ export default function ChatPage() {
                     transition={{ duration: 0.15 }}
                     onMouseEnter={() => handleUserBarMouseEnter('language')}
                     onMouseLeave={handleUserBarMouseLeave}
-                    className="fixed bottom-[140px] left-[285px] w-[240px] rounded-2xl border border-border-subtle shadow-2xl p-2 z-[60] flex flex-col gap-0.5"
+                    className="fixed bottom-5 left-3 sm:bottom-[120px] sm:left-[278px] w-[min(275px,90vw)] max-h-[75dvh] rounded-2xl border border-border-subtle shadow-2xl p-2 z-[60] flex flex-col gap-0.5"
                     style={{ 
                       background: 'var(--bg-elevated)', 
                       backdropFilter: 'blur(12px)',
                       boxShadow: '0 20px 40px rgba(0, 0, 0, 0.15)'
                     }}
                   >
-                    <div className="px-3 py-1.5 text-[10px] font-bold text-foreground-muted uppercase tracking-wider border-b border-border-subtle mb-1">Select Language</div>
+                    <div className="px-3 py-1.5 text-[10px] font-bold text-foreground-muted uppercase tracking-wider border-b border-border-subtle mb-1">Response language</div>{languageError && <p role="alert">Could not sync. Check your connection.</p>}
                     <div className="max-h-[300px] overflow-y-auto pr-1">
                       {LANGUAGES.map(lang => (
                         <button
                           key={lang.name}
-                          onClick={() => {
-                            setUserLanguage(lang.code)
-                            localStorage.setItem('user_language', lang.code)
-                            localStorage.setItem('user_language_name', lang.name)
-                            // Sync to global settings store
-                            useSettingsStore.getState().setLanguage(lang.code, lang.name)
+                          aria-pressed={userLanguage===lang.code}
+                          onClick={async () => {
+                            setLanguageError(false)
+                            const success=await useSettingsStore.getState().setLanguage(lang.code, lang.name)
+                            if(success===false) setLanguageError(true)
+                            else setHoveredSubmenu(null)
                           }}
                           className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs text-foreground-secondary hover:text-foreground-primary hover:bg-foreground-primary/5 transition-all text-left"
                         >
@@ -5275,7 +5197,10 @@ export default function ChatPage() {
                 )}
               </AnimatePresence>
 
-              <div className="flex items-center justify-between px-2 py-1.5 rounded-full bg-white/[0.02] border border-white/[0.04] hover:bg-white/[0.05] transition-all cursor-pointer group">
+              <div role="button" tabIndex={0} aria-expanded={showProfilePopover} aria-label="Account menu"
+                onClick={()=>setShowProfilePopover(true)}
+                onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setShowProfilePopover(v=>!v)}else if(e.key==="Escape")setShowProfilePopover(false)}}
+                className="cv-account flex items-center justify-between px-2 py-1.5 rounded-full bg-white/[0.02] border border-white/[0.04] hover:bg-white/[0.05] transition-all cursor-pointer group">
                 <div className="flex items-center gap-2">
                   {userAvatar ? (
                     <img
@@ -5293,7 +5218,7 @@ export default function ChatPage() {
                   </div>
                   <div className="w-1 h-1 rounded-full bg-white/20" />
                   <div className="text-[11px] text-foreground-muted group-hover:text-foreground-secondary">
-                    {!localStorage.getItem('sb-access-token') ? 'Guest' : 'Free'}
+                    {userPlan}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -5316,13 +5241,13 @@ export default function ChatPage() {
           {(!sidebarOpen && !window.electronAPI) && (
             <div className="flex items-center gap-3" style={{ WebkitAppRegion: 'no-drag' }}>
               <button
-                onClick={() => setSidebarOpen(true)}
+                aria-label="Open sidebar" onClick={() => setSidebarOpen(true)}
                 className="p-1.5 rounded-lg text-foreground-muted hover:text-foreground-primary hover:bg-foreground-primary/5 transition-colors"
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <Link to="/" className="flex items-center group transition-opacity hover:opacity-90">
-                <CodevaWordmark size={24} />
+              <Link to="/" aria-label="Codeva home" className="flex items-center group transition-opacity hover:opacity-90">
+                {activeThreadId && isMobile ? <CodevaMark size={24}/> : <CodevaWordmark size={24} />}
               </Link>
             </div>
           )}
@@ -5358,7 +5283,7 @@ export default function ChatPage() {
           )}
 
           {activeThreadId && activeNav === 'chats' && (
-            <div className="flex items-center gap-2 text-sm" style={{ WebkitAppRegion: 'no-drag' }}>
+            <div className="flex items-center min-w-0 gap-2 text-sm" style={{ WebkitAppRegion: 'no-drag' }}>
               <span className="truncate max-w-[200px] font-medium text-foreground-secondary">
                 {threads.find(t => t._id === activeThreadId)?.title || 'Chat'}
               </span>
@@ -5371,21 +5296,11 @@ export default function ChatPage() {
             </span>
           )}
 
-          {/* Top-Center Billing Badge - Now perfectly styled for Claude desktop aesthetic */}
-          <div className="absolute left-1/2 transform -translate-x-1/2 flex items-center justify-center pointer-events-auto z-10" style={{ WebkitAppRegion: 'no-drag' }}>
-            <Link
-              to="/upgrade"
-              className="text-[12px] font-sans px-3.5 py-1.5 rounded-full bg-[#1e1e1e] border border-white/5 hover:bg-[#252525] text-[#d4d4d4] transition-all flex items-center gap-2 select-none shadow-sm"
-            >
-              <span>{userPlan === 'free' ? 'Free plan' : `${userPlan.charAt(0).toUpperCase() + userPlan.slice(1)} plan`}</span>
-              <span className="w-[3px] h-[3px] rounded-full bg-[#666666]" />
-              <span className="text-[#a3a3a3] hover:text-[#d4d4d4] underline decoration-white/20 underline-offset-4">Upgrade</span>
-            </Link>
-          </div>
-
           <div className="flex-1" />
-          
-          <div className="flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' }}>
+          <div className="cv-header-actions" style={{ WebkitAppRegion:'no-drag' }}>
+            {!window.electronAPI && <Link to="/upgrade" className="cv-plan">
+              <span>{userPlan} plan</span><strong>Upgrade</strong>
+            </Link>}
             {/* Limit UI */}
             {activeNav === 'kali_kal' && (
               <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-900/20 border border-red-500/30 text-[11px] font-mono shadow-[0_0_10px_rgba(220,38,38,0.2)]">
@@ -5395,7 +5310,7 @@ export default function ChatPage() {
                 </span>
               </div>
             )}
-            {imageUsage && imageUsage.limit !== 'unlimited' && (
+            {Number.isFinite(imageUsage?.limit) && Number.isFinite(imageUsage?.count) && (
               <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-medium mr-2 shadow-sm">
                 <span className="text-yellow-400">⚡ Images:</span>
                 <span className={imageUsage.count >= imageUsage.limit ? 'text-rose-400 font-bold' : 'text-gray-300'}>
@@ -5424,7 +5339,7 @@ export default function ChatPage() {
                       ? 'bg-blue-500/20 border-blue-500/40 text-blue-400' 
                       : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'
                   }`}
-                  title="Toggle Deep Research Agents"
+                  title="Toggle Deep Research Agents" aria-pressed={deepResearchEnabled}
                 >
                   <Brain className="w-4 h-4" />
                 </button>
@@ -5528,9 +5443,15 @@ export default function ChatPage() {
               )}
               {activeNav === 'chats' ? (
                 messages.length === 0 && !loading ? (
-                  <div className="flex-1 flex flex-col items-center justify-center max-w-2xl mx-auto w-full px-4 pb-20 chat-input-safe">
-                    <HeroState userName={userName} />
-                    <div className="w-full mt-4">
+                  <div className="cv-blank chat-input-safe" data-mode={selectedModel==='council'?'council':'chat'}>
+                    <HeroState userName={userName} council={selectedModel==='council'} />
+                    {(launch || activeProject) && <div className="flex flex-wrap justify-center items-center gap-3 mt-3 text-sm max-w-full">
+                      {launch?.pending ? <span role="status">Opening workspace…</span> :
+                        launch?.failed ? <><span role="alert">This item could not be opened.</span><button className="underline" onClick={()=>retryLaunch(n=>n+1)}>Retry</button></> :
+                        <span className="truncate">{activeProject ? 'Project · '+activeProject.name : launch?.label}</span>}
+                      <button className="underline" onClick={()=>{setActiveProject(null); setLaunch(null); navigate('/chat',{replace:true})}}>Detach</button>
+                    </div>}
+                    <div hidden={launch?.pending || launch?.failed} className="w-full mt-4">
                       <InputArea
                         textareaRef={inputRef}
                         userPlan={userPlan}
@@ -5552,7 +5473,7 @@ export default function ChatPage() {
                         thinkingEnabled={thinkingEnabled}
                         setThinkingEnabled={setThinkingEnabled}
                         onMicClick={toggleInlineSpeech}
-                        onWaveformClick={() => setVoiceChatOpen(true)}
+                        onWaveformClick={() => navigate('/voice-chat')}
                         webSearchEnabled={webSearchEnabled}
                         onToggleWebSearch={() => setWebSearchEnabled(v => !v)}
                         codeExecutionEnabled={codeExecutionEnabled}
@@ -5574,23 +5495,23 @@ export default function ChatPage() {
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       transition={{ duration: 0.4, delay: 0.1 }}
-                      className="flex flex-wrap justify-center gap-2 mt-4"
+                      className="cv-prompts"
                     >
-                      {chatSuggestions.map((item, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => { setInput(item.query); inputRef.current?.focus(); }}
-                          className="flex items-center gap-2 px-3.5 py-2.5 rounded-[12px] bg-[#32302D] hover:bg-[#3A3835] border border-white/5 text-[#d4d4d4] hover:text-white transition-colors text-[13px] font-medium shadow-sm"
-                        >
-                          <span className="text-[#a3a3a3]">{item.icon}</span>
-                          {item.label}
+                      {(selectedModel==='council'?councilSuggestions:chatSuggestions).map(({icon: Icon,label,query}) => (
+                        <button key={label} title={query} onClick={() => {
+                          setInput(current=>current.trim()?current+'\n'+query:query)
+                          inputRef.current?.focus()
+                        }}>
+                          <Icon size={18}/>{label}<ArrowUp size={14} aria-hidden="true"/>
                         </button>
                       ))}
                     </motion.div>
                   </div>
                 ) : (
                   <div className="flex-1 flex flex-col min-h-0">
-                    <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6 chat-messages-scroll">
+                    <div className="relative flex-1 min-h-0">
+                    <PromptRail key={activeThreadId} messages={messages} viewportRef={viewportRef} followEnd={followEnd} />
+                    <div ref={viewportRef} className="h-full overflow-y-auto px-4 py-6 space-y-6 chat-messages-scroll">
                       {loading && messages.length === 0 ? (
                         <div className="flex items-center justify-center py-12">
                           <motion.div
@@ -5621,8 +5542,9 @@ export default function ChatPage() {
                       )}
                       <div ref={messagesEndRef} />
                     </div>
+                    </div>
                     {/* Input pinned at bottom */}
-                    <div className="px-3 py-3 sm:px-4 sm:py-4 border-t border-border-subtle bg-background-primary flex-shrink-0 chat-input-safe">
+                    <div className="cv-bottom px-3 py-3 sm:px-4 sm:py-4 flex-shrink-0 chat-input-safe">
                       {loading && chatRequestRef.current && <button onClick={() => chatRequestRef.current?.controller.abort()} className="block mx-auto mb-2 px-3 py-1.5 rounded-lg border border-white/15 text-xs text-text-secondary hover:text-white">Stop response</button>}
                       <InputArea
                         textareaRef={inputRef}
@@ -5645,7 +5567,7 @@ export default function ChatPage() {
                         thinkingEnabled={thinkingEnabled}
                         setThinkingEnabled={setThinkingEnabled}
                         onMicClick={toggleInlineSpeech}
-                        onWaveformClick={() => setVoiceChatOpen(true)}
+                        onWaveformClick={() => navigate('/voice-chat')}
                         webSearchEnabled={webSearchEnabled}
                         onToggleWebSearch={() => setWebSearchEnabled(v => !v)}
                         codeExecutionEnabled={codeExecutionEnabled}
@@ -5671,7 +5593,7 @@ export default function ChatPage() {
                   description="Global search across all your chats, projects, and artifacts is currently being upgraded."
                 />
               ) : activeNav === 'projects' ? (
-                <ProjectsView
+                <FoldersView
                   threads={threads}
                   navigate={navigate}
                   setActiveNav={setActiveNav}
@@ -5732,30 +5654,6 @@ export default function ChatPage() {
         onClose={() => setIsSearchModalOpen(false)} 
         navigate={navigate} 
       />
-
-      {/* Voice Chat overlay modal */}
-      {voiceChatOpen && (
-        <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 text-sm text-white" role="status">Opening voice chat…</div>}>
-          <VoiceChatModal
-            isOpen={voiceChatOpen}
-            onClose={() => {
-              setVoiceChatOpen(false)
-              stop()
-            }}
-            onSendMessage={(text) => {
-              handleSend(text)
-            }}
-            isPlaying={isPlaying}
-            isProcessing={loading}
-            ttsLoading={ttsLoading}
-            speak={speak}
-            stop={stop}
-            updateProvider={updateProvider}
-            updateVoice={updateVoice}
-            assistantReply={streamingIndex !== null ? messages[streamingIndex]?.content : null}
-          />
-        </Suspense>
-      )}
 
       {/* Keyboard Shortcuts Modal */}
       <AnimatePresence>

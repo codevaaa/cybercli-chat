@@ -8,6 +8,32 @@ import { Tooltip } from '@components/ui/Tooltip'
 
 // Full articles content (1500+ words each)
 const ARTICLES = {
+  'testing-agent-workflows': {
+    content: `
+## One release, three different tasks
+
+Imagine asking an agent to ship a desktop app. It identifies the failed job, changes a workflow and reports success. You download the artifact. It launches the wrong application. How would you score that run?
+
+Start by splitting the request. Diagnosing a failed build takes evidence from logs. Correcting the workflow takes an edit. Verifying the artifact requires an independent check of the product identity and version inside the package. A single green build tells you very little about that last step.
+
+## Why the kind of work matters
+
+OpenAI’s November 2026 report on its own research workflows found that agents independently succeeded on 79% of training monitoring tasks, 35% of training launch tasks and 25% of inference and serving code tasks. Those figures describe a particular internal evaluation. They cannot predict the success rate of a Codeva session.
+
+Anthropic’s guide to agent evaluations makes a useful distinction between the transcript and the outcome. A transcript helps explain how the agent got there. The outcome is what you can observe in the environment after the run.
+
+## A small test you can repeat
+
+Choose five past requests where you know what a correct result looks like. Write one sentence for each expected outcome before you run the agent. Include one request where the correct action is to leave the project alone.
+
+For the desktop example, record the expected app name, operating system, version and signing requirement. Run each task several times from a clean copy. Keep the model, tools and permissions fixed. Save a redacted transcript, elapsed time, cost if known and the result of each independent check.
+
+## Read a failure before changing a prompt
+
+If the agent selected the correct workflow but produced the wrong package, inspect the packaging configuration. If it ran the wrong workflow, examine how it chose among the available commands. Those failures need different changes. Rerun the same cases after a fix and add one fresh case to catch a solution that only fits your original examples.
+`,
+    sources: [['OpenAI · Research acceleration, the jagged frontier','https://openai.com/index/research-acceleration-jagged-frontier/'],['Anthropic · Demystifying evals for AI agents','https://www.anthropic.com/research/demystifying-evals-for-ai-agents']]
+  },
   'quantum-cryptography-post-quantum-security': {
     content: `
 ## The Looming Threat of Quantum Computing to Digital Security
@@ -746,7 +772,7 @@ export default function BlogPostPage() {
   }
 
   return (
-    <div className="pt-24 pb-20">
+    <div className="cv-journal-post pt-28 pb-20">
       <SEOHead
         title={post.title}
         description={post.excerpt}
@@ -764,7 +790,7 @@ export default function BlogPostPage() {
       />
       {/* Read progress bar */}
       <motion.div
-        className="fixed top-0 left-0 h-0.5 z-50"
+        className="fixed top-0 left-0 h-0.5 z-[90]"
         style={{ background: 'linear-gradient(to right, #D97757, #B85D3D)', width: `${readProgress}%` }}
       />
 
@@ -842,6 +868,7 @@ export default function BlogPostPage() {
             className="prose-codeva"
           >
             {renderContent(article.content)}
+            {article.sources?.map(([label,url])=><a key={url} className="block py-2 text-accent underline" href={url}>{label} ↗</a>)}
           </motion.div>
 
           {/* Tags */}
@@ -849,9 +876,9 @@ export default function BlogPostPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <Tag className="w-4 h-4 text-foreground-muted" />
               {post.tags.map(tag => (
-                <span key={tag} className="text-xs px-3 py-1.5 rounded-full bg-background-secondary border border-border-subtle text-foreground-muted hover:border-accent/30 hover:text-foreground-primary transition-colors cursor-pointer">
+                <Link to={'/blog?topic='+encodeURIComponent(tag)} key={tag} className="text-xs px-3 py-1.5 rounded-full bg-background-secondary border border-border-subtle text-foreground-muted hover:border-accent/30 hover:text-foreground-primary transition-colors cursor-pointer">
                   #{tag}
-                </span>
+                </Link>
               ))}
             </div>
           </div>

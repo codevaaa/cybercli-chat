@@ -1,10 +1,6 @@
 import UsageAnalytics from '../../models/UsageAnalytics.js'
 
-// Credits are the user-facing unit of a plan's monthly token allowance. This
-// module is the single swappable seam for billing: today it is a LOCAL STUB
-// backed by the UsageAnalytics token quota, but a real ledger can replace
-// `creditLedger` without touching any route. All labels/values are ORIGINAL to
-// Codic (the user-facing unit is simply "Credits").
+// Writing credits are units of the same token allowance used by Codic.
 
 export const TOKENS_PER_CREDIT = 1000
 export const CREDIT_LABEL = 'Credits'
@@ -26,14 +22,10 @@ export function estimateWritingCredits(text) {
   return Math.max(1, Math.ceil(tokens / TOKENS_PER_CREDIT))
 }
 
-/**
- * LOCAL STUB credit ledger backed by the monthly token quota. Replaceable by a
- * real ledger that implements the same `balance`/`charge` interface.
- */
 class UsageAnalyticsCreditLedger {
   /** Current credit balance for a user: { label, total, used, remaining, resetsAt }. */
-  async balance(userId) {
-    const analytics = await UsageAnalytics.getOrCreate(userId)
+  async balance(userId, plan) {
+    const analytics = await UsageAnalytics.getOrCreate(userId, plan)
     const limit = Number(analytics?.quota?.monthly_token_limit)
     const used = Number(analytics?.quota?.tokens_used_this_month || 0)
     const balance = creditsOf(Number.isFinite(limit) ? limit : null, used)
@@ -42,11 +34,10 @@ class UsageAnalyticsCreditLedger {
 
   /** Deduct whole credits by recording their token equivalent against the quota. */
   async charge(userId, credits) {
-    const amount = Math.max(0, Math.ceil(credits || 0))
-    if (amount === 0) return
+    if (!Number.isSafeInteger(credits) || credits < 1) throw new RangeError('Invalid credit amount')
     const analytics = await UsageAnalytics.getOrCreate(userId)
-    analytics.quota.tokens_used_this_month = Number(analytics.quota.tokens_used_this_month || 0) + amount * TOKENS_PER_CREDIT
-    await analytics.save()
+    const recorded = await analytics.trackUsage('writing', 'codeva', credits * TOKENS_PER_CREDIT, 0, 0, 0, { enforceLimit: true })
+    return recorded !== false
   }
 }
 

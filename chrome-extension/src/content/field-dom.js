@@ -1,6 +1,6 @@
 // DOM access for editable elements: eligibility, text reading, offset to
 // rectangle mapping, and fix application.
-const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', ''])
+const TEXT_INPUT_TYPES = new Set(['text', 'search', ''])
 const BLOCK_TAGS = new Set(['DIV', 'P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'TR'])
 // Autocomplete tokens that mark payment, credential and one-time-code fields.
 const SENSITIVE_AUTOCOMPLETE = /(^|\s)(cc-[a-z-]+|one-time-code|[a-z-]*password)(\s|$)/i
@@ -18,17 +18,33 @@ export function resolveField(target) {
 }
 
 // Name/id/autocomplete hints that mark a field as holding secrets or payment data.
-const SENSITIVE_FIELD = /password|one-time-code|cc-|credit|card.?number|cvc|cvv|secret|token/i
-export function isSensitiveField({ autocomplete = '', name = '', id = '' } = {}) {
-  return SENSITIVE_AUTOCOMPLETE.test(autocomplete) || SENSITIVE_FIELD.test(` ${name} ${id}`)
+const SENSITIVE_FIELD = /password|passcode|passphrase|one.time.code|cc-|credit|card.?number|cvc|cvv|secret|token|api.?key|private.?key|\b(?:otp|pin|ssn)\b/i
+export function isSensitiveField({ autocomplete = '', name = '', id = '', label = '', placeholder = '' } = {}) {
+  return SENSITIVE_AUTOCOMPLETE.test(autocomplete) || SENSITIVE_FIELD.test(` ${name} ${id} ${label} ${placeholder}`)
 }
+const PRIVATE = '[hidden],[inert],[aria-hidden="true"],[data-private],[data-sensitive],[data-codic-ignore]'
+export function isPrivateRegion(el) {
+  for (let current = el; current; current = current.getRootNode()?.host) {
+    if (current.closest(PRIVATE)) return true
+  }
+  return false
+}
+
 export function isCheckable(el) {
   if (!el || !el.isConnected) return false
   if (el instanceof HTMLInputElement) {
     if (!TEXT_INPUT_TYPES.has(el.type)) return false
   } else if (!(el instanceof HTMLTextAreaElement) && !el.isContentEditable) return false
   if (el.disabled || el.readOnly || el.getAttribute('aria-readonly') === 'true' || el.getAttribute('aria-hidden') === 'true') return false
-  if (isSensitiveField({ autocomplete: el.getAttribute('autocomplete') || '', name: el.getAttribute('name') || '', id: el.id || '' })) return false
+  if (isPrivateRegion(el) || (el.isContentEditable && el.querySelector(PRIVATE))) return false
+  if (el.matches(':disabled') || el.closest('form')?.querySelector('input[type=password]')) return false
+  if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
+  const label = [el.getAttribute('aria-label'), ...[...(el.labels || [])].map(node => node.textContent),
+    ...(el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => el.getRootNode().getElementById(id)?.textContent)].join(' ')
+  if (isSensitiveField({ autocomplete: el.getAttribute('autocomplete') || '', name: el.getAttribute('name') || '', id: el.id || '',
+    label, placeholder: el.getAttribute('placeholder') || '' })) return false
+  const style = el.ownerDocument.defaultView.getComputedStyle(el)
+  if (style.visibility !== 'visible' || style.opacity === '0' || style.webkitTextSecurity !== 'none') return false
   const rect = el.getBoundingClientRect()
   return rect.width >= 40 && rect.height >= 16
 }

@@ -6,7 +6,7 @@ describe('new-tab tools grid', () => {
     expect(NEW_TAB_TOOLS.map((t) => t.label)).toEqual(['Files', 'New chat', 'Terminal', 'Changes', 'Pull requests', 'Device'])
     expect(new Set(NEW_TAB_TOOLS.map((t) => t.id)).size).toBe(NEW_TAB_TOOLS.length)
   })
-  it('wires each tile to a route, a panel or the seamed device stub', () => {
+  it('wires each tile to a route, a panel or the account device list', () => {
     const by = (id: string) => NEW_TAB_TOOLS.find((t) => t.id === id)!.target
     expect(by('files')).toEqual({ kind: 'panel', panel: 'files' })
     expect(by('new-chat')).toEqual({ kind: 'route', hash: '#/new' })
@@ -26,9 +26,9 @@ describe('omnibox input', () => {
     expect(normalizeOmniboxInput('https://codic.dev/docs')).toEqual({ kind: 'url', url: 'https://codic.dev/docs' })
     expect(normalizeOmniboxInput('  http://example.com ')).toEqual({ kind: 'url', url: 'http://example.com' })
   })
-  it('promotes bare hosts, localhost and ports to https', () => {
+  it('uses HTTPS for public hosts and HTTP for local development', () => {
     expect(normalizeOmniboxInput('example.com')).toEqual({ kind: 'url', url: 'https://example.com' })
-    expect(normalizeOmniboxInput('localhost:5173/app')).toEqual({ kind: 'url', url: 'https://localhost:5173/app' })
+    expect(normalizeOmniboxInput('localhost:5173/app')).toEqual({ kind: 'url', url: 'http://localhost:5173/app' })
   })
   it('treats free text as a search', () => {
     expect(normalizeOmniboxInput('how to write tests')).toEqual({ kind: 'search', url: 'https://duckduckgo.com/?q=how%20to%20write%20tests' })

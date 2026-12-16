@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBudget, isValidBudget, parseGoal, serializeGoal } from './goalLogic'
+import { formatBudget, isValidBudget, parseGoal, serializeGoal } from '../../../shared/goalLogic'
 
 describe('goalLogic', () => {
   it('round-trips a goal with a budget', () => {

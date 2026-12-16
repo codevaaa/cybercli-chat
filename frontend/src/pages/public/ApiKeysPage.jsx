@@ -1,173 +1,101 @@
-import { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
-import { Key, Copy, Check, Trash2, Plus, Shield, ArrowRight } from 'lucide-react'
-import api, { isLoggedIn } from '../../lib/api.js'
+import {useState} from 'react'
+import {Link} from 'react-router-dom'
+import {useQuery} from '@tanstack/react-query'
+import {KeyRound, Copy, Plus, ArrowUpRight, RefreshCw, Trash2, ShieldCheck} from 'lucide-react'
+import {useAuthStore} from '@stores/authStore'
+import api from '../../lib/api'
 import SEOHead from '@components/seo/SEOHead'
-import { Tooltip } from '@components/ui/Tooltip'
+import './keyVault.css'
 
-/**
- * /api-keys — Standalone API key management page. Works for both the website
- * and the VS Code extension's "Open API Keys page" flow. If the user isn't
- * logged in, shows a clear sign-in prompt. If logged in, shows key creation +
- * list + revoke — the same functionality as Settings → API Keys but accessible
- * without navigating through the full settings UI.
- */
-export default function ApiKeysPage() {
-  const [keys, setKeys] = useState([])
-  const [newKeyName, setNewKeyName] = useState('')
-  const [generatedKey, setGeneratedKey] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState(null)
-  const [copied, setCopied] = useState(false)
-  const loggedIn = isLoggedIn()
+const date=value=>value?new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'Never'
 
-  const loadKeys = async () => {
-    try {
-      const { data } = await api.get('/api-keys')
-      setKeys(data || [])
-    } catch (err) {
-      console.error(err)
+export default function ApiKeysPage({embedded=false}) {
+  const owner=useAuthStore(s=>s.accountReady?s.user?.id:null)
+  return <KeyVault key={owner} owner={owner} embedded={embedded}/>
+}
+
+function KeyVault({owner,embedded}) {
+  const Container=embedded?'div':'main'
+  const [search,setSearch]=useState('')
+  const [name,setName]=useState('')
+  const [secret,setSecret]=useState('')
+  const [copied,setCopied]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [confirm,setConfirm]=useState(null)
+  const [error,setError]=useState('')
+  const keys=useQuery({
+    queryKey:['key-vault',owner],enabled:Boolean(owner),retry:1,gcTime:0,
+    queryFn:async({signal})=>{
+      const {data}=await api.get('/api-keys',{signal})
+      if(!Array.isArray(data))throw new Error()
+      return data.map(({key,...meta})=>({...meta,mask:'•••• '+String(key||'').slice(-4)}))
     }
-  }
-
-  useEffect(() => { if (loggedIn) loadKeys() }, [loggedIn])
-
-  const handleCreate = async (e) => {
+  })
+  const list=keys.data||[]
+  const filtered=list.filter(k=>(k.name+' '+k.mask).toLowerCase().includes(search.trim().toLowerCase()))
+  const create=async e=>{
     e.preventDefault()
-    if (!newKeyName.trim()) return
-    setLoading(true); setError(null)
-    try {
-      const { data } = await api.post('/api-keys', { name: newKeyName.trim() })
-      setGeneratedKey(data.key)
-      setNewKeyName('')
-      loadKeys()
-    } catch (err) {
-      setError(err?.response?.data?.error || 'Failed to create API key. Please try again.')
-    } finally { setLoading(false) }
+    if(busy||secret||!name.trim())return
+    setBusy(true);setError('');setConfirm(null)
+    try{
+      const {data}=await api.post('/api-keys',{name:name.trim()})
+      if(!data?.key)throw new Error()
+      setName('');setSecret(data.key);setCopied(false);setSearch('')
+      await keys.refetch()
+    }catch(e){setError(e.response?.status===409?'Revoke an existing key before creating another.':'Could not create a key. Refresh the list before trying again.')}
+    finally{setBusy(false)}
   }
-
-  const handleRevoke = async (id) => {
-    if (!confirm('Revoke this API key? Any CLI/extension using it will disconnect.')) return
-    try { await api.delete(`/api-keys/${id}`); loadKeys() } catch (err) { console.error(err) }
+  const revoke=async id=>{
+    if(busy||id!==confirm)return
+    setBusy(true);setError('')
+    try{
+      await api.delete('/api-keys/'+encodeURIComponent(id))
+      setConfirm(null)
+      await keys.refetch()
+    }catch{setError('Could not revoke this key. Check your connection and retry.')}
+    finally{setBusy(false)}
   }
-
-  const handleCopy = () => {
-    if (!generatedKey) return
-    navigator.clipboard.writeText(generatedKey)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+  const copy=async()=>{
+    try{await navigator.clipboard.writeText(secret);setCopied(true)}
+    catch{setError('Clipboard unavailable. Select and copy your key manually.')}
   }
-
-  return (
-    <div className="min-h-screen bg-[#1a1a18] pt-32 pb-20 px-6">
-      <SEOHead title="API Keys — CyberCoder & Extension Access" path="/api-keys" />
-      <div className="max-w-2xl mx-auto">
-        <div className="flex items-center gap-3 mb-2">
-          <Key className="w-6 h-6 text-[#C96442]" />
-          <h1 className="text-2xl font-serif font-normal text-[#f5f4ef]" style={{ fontFamily: "'Instrument Serif', serif" }}>API Keys</h1>
-        </div>
-        <p className="text-sm text-gray-400 mb-8 max-w-lg">
-          Create API keys to connect the CyberCoder CLI, VS Code extension, or any integration to your Codeva account.
-        </p>
-
-        {!loggedIn ? (
-          <div className="p-8 rounded-2xl border border-white/[0.06] bg-[#211f1c] text-center">
-            <Shield className="w-10 h-10 text-[#C96442] mx-auto mb-4" />
-            <h2 className="text-lg font-semibold text-[#f5f4ef] mb-2">Sign in to manage API keys</h2>
-            <p className="text-sm text-gray-400 mb-6">You need a Codeva account to create and manage API keys.</p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-              <Tooltip content="Sign in to your account">
-                <Link to="/auth/login" className="px-6 py-2.5 rounded-xl bg-[#C96442] text-white text-sm font-semibold hover:bg-[#b9573a] transition-colors">
-                  Sign in
-                </Link>
-              </Tooltip>
-              <Tooltip content="Create a new account">
-                <Link to="/auth/signup" className="px-6 py-2.5 rounded-xl border border-white/[0.1] text-[#f5f4ef] text-sm font-medium hover:bg-white/5 transition-colors">
-                  Create account
-                </Link>
-              </Tooltip>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Generated key banner */}
-            {generatedKey && (
-              <div className="p-5 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 mb-6">
-                <p className="text-sm font-semibold text-emerald-300 mb-2">✓ API Key created! Copy it now — it won't be shown again.</p>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 px-3 py-2 rounded-lg bg-black/30 border border-emerald-500/20 text-xs font-mono text-white break-all select-all">{generatedKey}</code>
-                  <Tooltip content="Copy to clipboard">
-                    <button onClick={handleCopy} className="px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-semibold hover:bg-emerald-500/30 transition-colors flex items-center gap-1.5">
-                      {copied ? <><Check className="w-3.5 h-3.5" /> Copied</> : <><Copy className="w-3.5 h-3.5" /> Copy</>}
-                    </button>
-                  </Tooltip>
-                </div>
-                <button onClick={() => setGeneratedKey(null)} className="text-xs text-emerald-400 hover:underline mt-3">Done, I've copied it</button>
-              </div>
-            )}
-
-            {/* Create form */}
-            <form onSubmit={handleCreate} className="flex gap-3 mb-6">
-              <input
-                type="text"
-                value={newKeyName}
-                onChange={(e) => setNewKeyName(e.target.value)}
-                placeholder="Key name (e.g. VS Code Extension)"
-                className="flex-1 px-4 py-2.5 rounded-xl bg-[#211f1c] border border-white/[0.08] text-sm text-[#f5f4ef] placeholder:text-gray-500 focus:outline-none focus:border-[#C96442]"
-              />
-              <Tooltip content="Create a new API key">
-                <button type="submit" disabled={loading || !newKeyName.trim()} className="px-5 py-2.5 rounded-xl bg-[#C96442] text-white text-sm font-semibold hover:bg-[#b9573a] transition-colors disabled:opacity-50 flex items-center gap-1.5">
-                  <Plus className="w-4 h-4" /> Create
-                </button>
-              </Tooltip>
-            </form>
-
-            {error && <p className="text-sm text-rose-400 mb-4">{error}</p>}
-
-            {/* Key list */}
-            <div className="space-y-2">
-              {keys.map((k) => (
-                <div key={k._id} className="flex items-center justify-between p-4 rounded-xl border border-white/[0.06] bg-[#211f1c]">
-                  <div>
-                    <p className="text-sm font-medium text-[#f5f4ef]">{k.name}</p>
-                    <p className="text-xs font-mono text-gray-500 mt-0.5">{k.key}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-[10px] text-gray-500 hidden sm:inline">
-                      {k.created_at ? new Date(k.created_at).toLocaleDateString() : ''}
-                    </span>
-                    <button onClick={() => handleRevoke(k._id)} className="p-1.5 text-gray-500 hover:text-rose-400 hover:bg-white/5 rounded-lg transition-colors" title="Revoke">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-              {keys.length === 0 && (
-                <p className="text-center text-sm text-gray-500 py-8">No API keys yet. Create one above to connect the CLI or extension.</p>
-              )}
-            </div>
-
-            {/* Usage hint */}
-            <div className="mt-8 p-5 rounded-2xl border border-white/[0.06] bg-[#211f1c]">
-              <h3 className="text-sm font-semibold text-[#f5f4ef] mb-2">How to use your API key</h3>
-              <div className="space-y-3 text-xs text-gray-400">
-                <div className="flex items-start gap-2">
-                  <span className="text-[#C96442] font-bold mt-0.5">CLI:</span>
-                  <code className="bg-black/20 px-2 py-1 rounded text-gray-300">cm login --key sk_cyber_…</code>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-[#C96442] font-bold mt-0.5">VS Code:</span>
-                  <span>Open CyberCoder → Sign In → paste the key</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-[#C96442] font-bold mt-0.5">API:</span>
-                  <code className="bg-black/20 px-2 py-1 rounded text-gray-300">Authorization: Bearer sk_cyber_…</code>
-                </div>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  )
+  return <Container className={embedded?'kv-wrap kv-embedded':'kv-wrap'}>
+    {!embedded&&<SEOHead title="API keys · Codeva" path="/api-keys"/>}
+    <nav><Link to="/developers">Developers</Link><Link to="/api-reference">API reference <ArrowUpRight size={14}/></Link><Link to="/playground">Playground <ArrowUpRight size={14}/></Link></nav>
+    {!embedded&&<header><KeyRound size={30}/><h1>API keys</h1><p>Give each integration its own key so you can rotate access independently.</p></header>}
+    {!owner?<section><h2>Connect your account</h2><p>Sign in to manage keys for the CLI, your editor and server applications.</p>
+      <nav><Link className="kv-primary" to="/auth/login?next=%2Fapi-keys">Sign in</Link><Link to="/auth/signup?next=%2Fapi-keys">Create account</Link></nav>
+    </section>:<>
+    {error&&<p role="alert">{error}</p>}
+    <div className="kv-grid">
+      <aside>
+        {secret?<section><h2>Save your key now</h2><p>You can only view this key once. Keep it in a secure secret store.</p>
+          <code>{secret}</code>
+          <button className="kv-primary" onClick={copy}><Copy size={16}/>{copied?'Copied':'Copy key'}</button>
+          <button onClick={()=>{setSecret('');setError('')}}>Dismiss key</button>
+        </section>:<form onSubmit={create}><h2>New key</h2>
+          <label>Key name<input required maxLength={80} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Staging server"/></label>
+          <button disabled={busy||!name.trim()||list.length>=25||keys.isPending||keys.isError} className="kv-primary"><Plus size={16}/>Create key</button>
+          {list.length>=25&&<p>Revoke a key to free a slot.</p>}
+        </form>}
+        <div className="kv-note"><ShieldCheck size={20}/><p>Never embed keys in browser code or commit them to a repository. Replace a compromised key immediately.</p></div>
+      </aside>
+      <section>
+        <div className="kv-row"><h2>Access inventory</h2><button disabled={keys.isFetching||busy} onClick={()=>keys.refetch()}><RefreshCw size={14}/> Refresh</button></div>
+        {keys.isError?<p role="alert">Could not load your keys. Try refreshing.</p>:keys.isPending?<p role="status">Loading keys…</p>:<>
+          <p>{list.length} of 25 keys · {list.reduce((sum,k)=>sum+(Number(k.usage_count)||0),0).toLocaleString()} recorded uses</p>
+          <input type="search" aria-label="Find key" placeholder="Search name or last four characters" value={search} onChange={e=>{setSearch(e.target.value);setConfirm(null)}}/>
+          {!filtered.length&&<p>{list.length?'No matching keys.':'No active API keys found.'}</p>}
+          {filtered.map(k=><article key={k._id}>
+            <div className="kv-row"><h3>{k.name}</h3><small>{k.is_active===false?'Inactive':'Active'} · {k.mask}</small></div>
+            <p>Created {date(k.created_at)} · Last used {date(k.last_used_at)} · {k.usage_count||0} uses</p>
+            {confirm===k._id?<div><p>Revoke this key? Connected apps will lose access immediately.</p>
+              <button disabled={busy} className="kv-danger" onClick={()=>revoke(k._id)}>Confirm revocation</button>
+              <button disabled={busy} onClick={()=>setConfirm(null)}>Cancel</button></div>:
+              <button className="kv-danger" disabled={busy||!!secret} onClick={()=>setConfirm(k._id)}><Trash2 size={14}/> Revoke</button>}
+          </article>)}
+        </>}
+      </section>
+    </div></>}
+  </Container>
 }

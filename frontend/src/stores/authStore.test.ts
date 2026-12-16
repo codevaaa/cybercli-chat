@@ -100,6 +100,17 @@ test('account setup can recover from a temporary outage using the saved session'
   expect(sdk.auth.onAuthStateChange).toHaveBeenCalledOnce()
 })
 
+test('a previously verified token needs fresh verification after sign-out', async () => {
+  const { useAuthStore } = await import('./authStore.js')
+  await useAuthStore.getState().initialize()
+  expect(useAuthStore.getState().accountReady).toBe(true)
+  await useAuthStore.getState().signOut()
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ banned: true, reason: 'Account suspended' }, { status: 403 }))
+  await useAuthStore.getState().initialize()
+  expect(useAuthStore.getState().accountReady).toBe(false)
+  expect(useAuthStore.getState().session).toBeNull()
+})
+
 test('password recovery and profile changes expose service errors and update only confirmed profile data', async () => {
   const { useAuthStore } = await import('./authStore.js')
   sdk.auth.resetPasswordForEmail.mockResolvedValue({})
@@ -132,4 +143,18 @@ test('desktop session delivery is bound once and verifies the delivered account'
     sdk.auth.setSession.mockResolvedValue({ error: new Error('Session expired') })
     await deliver!({ token: 'invalid', refresh: 'invalid' }); expect(useAuthStore.getState().accountReady).toBe(false)
   } finally { delete (window as any).electronAPI }
+})
+
+test.each([200,401,403])('HTML response %i keeps an unverified session locked and retryable', async status => {
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('<html>Checking browser</html>', {
+    status, headers:{'Content-Type':'text/html; charset=utf-8'}
+  }))
+  const {useAuthStore}=await import('./authStore.js')
+  await useAuthStore.getState().initialize()
+  expect(useAuthStore.getState().accountReady).toBe(false)
+  expect(useAuthStore.getState().error).toMatch(/web page/)
+  expect(localStorage.getItem('codeva-account-ready')).toBe('false')
+  expect(sdk.auth.signOut).not.toHaveBeenCalled()
+  await useAuthStore.getState().initialize()
+  expect(useAuthStore.getState().accountReady).toBe(true)
 })

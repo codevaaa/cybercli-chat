@@ -1,3 +1,18 @@
+import type { PetLibrary } from './pets.js'
+export type CompanionState = { enabled:boolean; activity:CompanionActivity; library:PetLibrary; shortcut:string | null }
+export type BrowserReading = { text:string; links:string[] }
+export type BrowserSuggestion = { answer:string; link?:number; destination?:string }
+export type BrowserGuideCommand = {type:'read'|'cancel'} | {type:'ask'; question:string; reading:BrowserReading} | {type:'follow'; destination:string}
+export type BrowserGuideResult = {reading?: BrowserReading; suggestion?: BrowserSuggestion}
+export type BrowserCommand =
+  | { type: 'navigate'; url: string; private: boolean; profile?:string }
+  | { type: 'bounds'; rect: [number, number, number, number] | null; zoom: number }
+  | { type: 'back' | 'forward' | 'reload' | 'external' | 'stop' | 'close' | 'capture' }
+export interface BrowserState {
+  profile?: string
+  id: string; title: string; url: string; loading: boolean; back: boolean; forward: boolean; error: string
+}
+
 export type ApiMethod = 'GET' | 'POST'
 
 export type CompanionActivity = 'idle' | 'thinking' | 'working' | 'approval' | 'completed' | 'error' | 'cancelled'
@@ -69,7 +84,9 @@ export interface CodicUpdateCheck {
   available: boolean
   downloadPath: string | null
   message: string
-  phase: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'not-available' | 'error' | 'unsupported'
+  phase: 'idle' | 'checking' | 'available' | 'manual' | 'downloading' | 'downloaded' | 'not-available' | 'error' | 'unsupported'
+  checkedAt?: number
+  canAutoUpdate?: boolean
   percent: number | null
   transferredBytes: number | null
   totalBytes: number | null
@@ -99,7 +116,7 @@ export type RuntimeCoreEvent =
 export type CodicRuntimeEvent =
   | { type: 'run_started'; runId: string }
   | { type: 'agent_event'; runId: string; event: RuntimeCoreEvent }
-  | { type: 'subagent_progress'; runId: string; agentId: string; label: string; skill: 'research' | 'plan' | 'code-review'; status: 'running' | 'done' | 'error' | 'cancelled'; model: string; summary?: string; durationMs?: number; toolCalls?: number; inputTokens?: number; outputTokens?: number; error?: string }
+  | { type: 'subagent_progress'; runId: string; agentId: string; label: string; skill: 'research' | 'plan' | 'code-review' | 'architecture' | 'testing' | 'accessibility' | 'performance' | 'integration'; status: 'running' | 'done' | 'error' | 'cancelled'; model: string; summary?: string; durationMs?: number; toolCalls?: number; inputTokens?: number; outputTokens?: number; error?: string }
   | { type: 'approval_required'; runId: string; approvalId: string; toolName: string; input: Record<string, unknown>; summary: string; unsandboxed: boolean }
   | { type: 'tool_blocked'; runId: string; toolName: string; reason: string }
   | { type: 'checkpoint_created'; runId: string; checkpoint: CodicCheckpointSummary }
@@ -158,6 +175,16 @@ export interface ThreadHistory {
   truncated: boolean
 }
 
+export interface AccountPrivacy { shareUsage: boolean; improveModels: boolean; saveHistory: boolean }
+export interface RegisteredDevice { device_id: string; platform: string; display_name: string; app_version: string; last_seen_at: string; current: boolean }
+
+export interface CodicProfile {
+  name: string
+  username: string
+  avatar: string
+  isPublic: boolean
+  revision: number
+}
 export interface CodicAccountSummary {
   user: { id: string; email?: string; plan: string; viaApiKey: boolean }
   limits: {
@@ -172,6 +199,7 @@ export interface CodicUsageReport {
   days: number
   totals: { requests: number; inputTokens: number; outputTokens: number }
   daily: Array<{ date: string; requests: number; inputTokens: number; outputTokens: number }>
+  providerDays?: Array<{ date: string; provider: string; requests: number; tokens: number }>
   byModel: Array<{ model: string; provider: string; requests: number; tokens: number }>
   period?: unknown
 }
@@ -185,16 +213,18 @@ export interface GithubPullFile { filename: string; status: string; additions: n
 export interface GithubPullDetail extends GithubPullSummary { body: string; additions: number; deletions: number; changedFiles: number; mergeable: boolean | null; files: GithubPullFile[] }
 export interface CodicEditorInfo { id: string; label: string }
 export interface CodicSearchHit { file: string; line: number; text: string }
-export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/community' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
+export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/codic/account' | '/community' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
 export interface CodicBridge {
   companion: {
-    getState(): Promise<{ enabled: boolean; activity: CompanionActivity }>
+    getState(): Promise<CompanionState>
+    configure(library: PetLibrary): Promise<CompanionState>
+    passthrough(ignore: boolean): void
     getActivity(): Promise<CompanionActivity>
     toggle(): Promise<{ enabled: boolean }>
     focusApp(): Promise<void>
     hide(): Promise<void>
     submitPrompt(prompt: string): Promise<void>
-    onStateChange(callback: (state: { enabled: boolean; activity: CompanionActivity }) => void): () => void
+    onStateChange(callback: (state: CompanionState) => void): () => void
     onActivityChange(callback: (activity: CompanionActivity) => void): () => void
     onPrompt(callback: (prompt: string) => void): () => void
   }
@@ -255,17 +285,22 @@ export interface CodicBridge {
     addComment(comment: { workspacePath: string; filePath: string; lineNumber: number; side: 'old' | 'new'; body: string }): Promise<ReviewComment>
   }
   auth: {
+    isSignedIn(): Promise<boolean>
     getLocalPreviewStatus(): Promise<{ available: boolean; enabled: boolean }>
     continueLocally(): Promise<void>
     getItem(key: string): Promise<string | null>
     setItem(key: string, value: string): Promise<void>
     removeItem(key: string): Promise<void>
-    beginCodevaSignIn(): Promise<void>
+    beginCodevaSignIn(intent?: 'login' | 'signup'): Promise<void>
+    hasPendingSignIn(): Promise<boolean>
+    cancelSignIn(): Promise<void>
+    pasteSignInLink(): Promise<void>
     redeemHandoff(ticket: string): Promise<{ access_token: string; refresh_token: string }>
     onCallback(callback: (url: string) => void): () => void
     onSignedOut(callback: () => void): () => void
   }
   api: {
+    transcribe(audio: Uint8Array): Promise<string>
     getModels(): Promise<CodicModelCatalog>
     syncAccount(): Promise<{ banned?: boolean; plan?: string; status?: string }>
     registerDevice(): Promise<void>
@@ -303,6 +338,11 @@ export interface CodicBridge {
     openBlank(): Promise<void>
     editAction(action: EditAction): Promise<void>
     openThread(workspacePath: string, threadId: string): Promise<void>
+    chatAction(threadId:string,action:'open'|'save'):Promise<boolean>
+    browserTab(id: string, command: BrowserCommand): Promise<string | void>
+    browserGuide(id: string, command: BrowserGuideCommand): Promise<BrowserGuideResult>
+    onBrowserState(callback: (state: BrowserState) => void): () => void
+    onBrowserKey(callback: (id: string, key: string) => void): () => void
     openBrowser(url?: string): Promise<void>
     browserAction(action: 'back' | 'forward' | 'reload' | 'external' | 'close'): Promise<void>
   }
@@ -335,6 +375,10 @@ export interface CodicBridge {
   }
   account: {
     getSummary(): Promise<CodicAccountSummary>
+    profile(update?: CodicProfile): Promise<CodicProfile>
+    devices(): Promise<RegisteredDevice[]>
+    removeDevice(id: string): Promise<void>
+    privacy(patch?: Partial<AccountPrivacy>): Promise<AccountPrivacy>
     listDownloads(): Promise<CodicDownloadCatalog>
     getUsage(days: number): Promise<CodicUsageReport>
     getProviderStatus(): Promise<import('./providerStatus.js').ProviderStatusSummary>
@@ -358,8 +402,13 @@ export interface CodicBridge {
     listPulls(request: { workspacePath: string; state?: 'open' | 'closed' | 'all' }): Promise<{ repo: { owner: string; repo: string } | null; pulls: GithubPullSummary[] }>
     getPull(request: { workspacePath: string; number: number }): Promise<GithubPullDetail>
   }
+  snapshots: {
+    capture(rect: {x:number; y:number; width:number; height:number}, markdown:string): Promise<string>
+    list(): Promise<string[]>
+    show(name?:string): Promise<void>
+  }
   shell: {
-    open(target: 'config-toml' | 'agents-md' | 'cybercoder-home' | 'logs' | 'user-data'): Promise<string | null>
+    open(target: 'config-toml' | 'agents-md' | 'cybercoder-home' | 'skills' | 'logs' | 'user-data'): Promise<string | null>
     setKeepAwake(running: boolean): Promise<void>
   }
 }

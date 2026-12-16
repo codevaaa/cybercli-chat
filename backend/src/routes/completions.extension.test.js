@@ -12,7 +12,16 @@ const auth = (req, res, next) => {
   req.user = { id: req.headers.authorization, plan: req.headers.authorization === 'free' ? 'free' : 'pro' }; next()
 }
 mock.module('../middleware/auth.js', { namedExports: { requireAuth: auth, optionalAuth: auth } })
-mock.module('../services/agents/registry.js', { namedExports: { getPersonaById: () => null } })
+let charges = 0, credits = 10
+mock.module('../services/billing/credits.js', { namedExports: {
+  estimateWritingCredits: () => 1, creditLedger: {
+    balance: async () => ({ remaining: credits }),
+    charge: async () => { charges++; return credits > 0 },
+  },
+} })
+mock.module('../services/agents/registry.js', { namedExports: { getPersonaById: id => id === 'editor' ? { name: 'Editor', systemPrompt: 'Edit carefully.' } : null } })
+const searches = []
+mock.module('../utils/webSearch.js', { namedExports: { performWebSearch: async query => { searches.push(query); return [] } } })
 mock.module('../models/UserSettings.js', { defaultExport: { findOne: async () => null } })
 mock.module('../services/llm/gateway.js', { namedExports: { llmGateway: {
   completeNonStream: async options => { calls.push(options); return { content: output } },
@@ -26,7 +35,7 @@ mock.module('../services/llm/gateway.js', { namedExports: { llmGateway: {
   },
 } } })
 const { default: router } = await import('./completions.routes.js')
-const app = express(); app.use(express.json()); app.use('/completions', router)
+const app = express(); app.use(express.json({ limit: '1mb' })); app.use('/completions', router)
 
 test('grammar requires auth, bounds text and validates writing goals', async () => {
   await request(app).post('/completions/grammar').send({ text: 'teh' }).expect(401)
@@ -54,6 +63,7 @@ test('grammar uses account plans, exact source positions and caches per account 
   assert.ok(calls.at(-1).messages.filter(m => m.role === 'system').every(m => m._skip_inject === true))
   const second = await request(app).post('/completions/grammar').set('Authorization', 'cache-one').send(body).expect(200)
   assert.equal(second.body.cached, true); assert.equal(calls.length, before + 1)
+  assert.equal(charges, 1)
   await request(app).post('/completions/grammar').set('Authorization', 'cache-two').send(body).expect(200)
   assert.equal(calls.length, before + 2)
   output = 'not valid JSON'
@@ -93,6 +103,8 @@ test('public Madhav model resolves consistently and Council respects account acc
   await request(app).post('/completions').set('Authorization', 'chat').send({ model: 'madhav', messages: [{ role: 'user', content: 'Hello' }] }).expect(200)
   assert.equal(calls.at(-1).model, 'llm7/deepseek-v3.1:671b-terminus')
   await request(app).post('/completions').set('Authorization', 'free').send({ model: 'council', messages: [{ role: 'user', content: 'Hello' }] }).expect(403)
+  await request(app).post('/completions/council').set('Authorization', 'free').send({ messages: [{ role: 'user', content: 'Hello' }] }).expect(403)
+  await request(app).post('/completions/research').set('Authorization', 'free').send({ withCouncil: true, messages: [{ role: 'user', content: 'Hello' }] }).expect(403)
   await request(app).post('/completions').set('Authorization', 'chat').send({ model: {}, messages: [{ role: 'user', content: 'Hello' }] }).expect(400)
 })
 test('writing dictionary and goals are validated, and rewrites return a reviewable draft', async () => {
@@ -109,4 +121,39 @@ test('writing dictionary and goals are validated, and rewrites return a reviewab
   await request(app).post('/completions/rewrite').set('Authorization', 'rewrite').send({ text: 'Hello', mode: 'inject' }).expect(400)
   output = ''
   await request(app).post('/completions/rewrite').set('Authorization', 'rewrite').send({ text: 'Hello', mode: 'formal' }).expect(502)
+})
+
+test('rewrite variants require credits, preserve the original and return no-store responses', async () => {
+  output = 'A revised draft.'
+  const rewrite = mode => request(app).post('/completions/rewrite').set('Authorization', 'variants').send({ text: 'The original.', mode })
+  for (const mode of ['diplomatic', 'direct', 'empathetic', 'proofread']) {
+    const res = await rewrite(mode).expect(200)
+    assert.equal(res.body.original, 'The original.')
+    assert.equal(res.body.rewritten, output)
+    assert.equal(res.body.mode, mode)
+    assert.equal(res.headers['cache-control'], 'no-store')
+    assert.equal(calls.at(-1).signal.aborted, true)
+  }
+  await rewrite(['direct']).expect(400)
+  const before = calls.length
+  credits = 0
+  try {
+    await rewrite('direct').expect(429)
+    await request(app).post('/completions/grammar').set('Authorization', 'variants').send({ text: 'New draft.' }).expect(429)
+    assert.equal(calls.length, before)
+  } finally { credits = 10 }
+})
+
+test('assistant uses the selected persona and never infers search consent', async () => {
+  const chat = (content, options = {}) => request(app).post('/completions').set('Authorization', 'page')
+    .send({ messages: [{ role: 'user', content }], agentId: 'editor', ...options })
+  await chat('Private page with current prices').expect(200)
+  assert.ok(calls.at(-1).messages.some(message => message.content.includes('Edit carefully.')))
+  assert.equal(searches.length, 0)
+  await chat('Public query', { webSearchEnabled: true }).expect(200)
+  assert.deepEqual(searches, ['Public query'])
+  await chat('x'.repeat(240_001)).expect(400)
+  await chat([null]).expect(400)
+  await chat('hello', { webSearchEnabled: 'false' }).expect(400)
+  await chat('hello', { temperature: -20 }).expect(400)
 })

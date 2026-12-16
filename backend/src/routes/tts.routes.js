@@ -14,13 +14,16 @@ const VALID_VOICES = new Set([
 ])
 
 router.post('/', optionalAuth, async (req, res) => {
-  const { text, voice_id = 'gemini_female', speed = 1.0 } = req.body
-  const clientApiKey = req.headers['x-gemini-api-key']
-  const serverApiKey = clientApiKey || getKey('gemini')
-
-  if (!text || !text.trim()) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  const { text, voice_id = 'gemini_female', speed = 1.0 } = req.body ?? {}
+  if (typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ error: 'text is required' })
   }
+  if (typeof voice_id !== 'string' || !Number.isFinite(speed)) {
+    return res.status(400).json({ error: 'Provide a voice name and a numeric playback speed.' })
+  }
+  const clientApiKey = req.headers['x-gemini-api-key']
+  const serverApiKey = clientApiKey || getKey('gemini')
 
   // Check if Gemini key is available at all (server or client)
   if (!serverApiKey) {
@@ -43,25 +46,31 @@ router.post('/', optionalAuth, async (req, res) => {
     res.setHeader('Content-Length', audioBuffer.length)
     res.send(audioBuffer)
   } catch (error) {
-    console.error('TTS route error:', error.message)
     // On Gemini API failure, also signal browser fallback
-    if (error.message?.includes('key not configured') || error.message?.includes('API_KEY') || error.status === 403 || error.status === 401) {
+    if (/key not configured|API_KEY/i.test(error?.message || '') || error?.status === 403 || error?.status === 401) {
       return res.status(503).json({
         error: 'TTS_KEY_UNAVAILABLE',
-        message: error.message,
+        message: 'Speech synthesis is unavailable. Use browser speech instead.',
         fallback: 'browser'
       })
     }
-    res.status(500).json({ error: error.message })
+    res.status(502).json({ error: 'Speech synthesis is temporarily unavailable.', fallback: 'browser' })
   }
 })
 
 router.post('/stt', requireAuth, async (req, res) => {
   try {
-    const { audio_base64, mime_type = 'audio/webm' } = req.body
-    if (!audio_base64) {
-      return res.status(400).json({ error: 'audio_base64 is required' })
+    const { audio_base64, mime_type = 'audio/webm' } = req.body ?? {}
+    if (typeof audio_base64 !== 'string' || !audio_base64 || audio_base64.length > 8 * 1024 * 1024 ||
+        !['audio/wav', 'audio/webm', 'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/flac'].includes(mime_type)) {
+      return res.status(400).json({ error: 'Provide a supported audio recording up to 6 MiB.' })
     }
+    const audio = Buffer.from(audio_base64, 'base64')
+    if (audio.toString('base64') !== audio_base64 || (mime_type === 'audio/wav' &&
+        (audio.length <= 44 || audio.toString('latin1', 0, 4) !== 'RIFF' || audio.toString('latin1', 8, 12) !== 'WAVE'))) {
+      return res.status(400).json({ error: 'Invalid recording.' })
+    }
+    res.setHeader('Cache-Control', 'private, no-store')
 
     const apiKey = getKey('gemini')
     if (!apiKey) {
@@ -69,7 +78,7 @@ router.post('/stt', requireAuth, async (req, res) => {
     }
 
     const { GoogleGenAI } = await import('@google/genai')
-    const genAI = new GoogleGenAI({ apiKey })
+    const genAI = new GoogleGenAI({ apiKey, httpOptions: { timeout: 25_000 } })
 
     const response = await genAI.models.generateContent({
       model: 'gemini-2.5-flash',
@@ -83,9 +92,8 @@ router.post('/stt', requireAuth, async (req, res) => {
 
     const text = response.candidates?.[0]?.content?.parts?.[0]?.text || ''
     res.json({ text: text.trim(), language: 'auto' })
-  } catch (error) {
-    console.error('STT error:', error.message)
-    res.status(500).json({ error: error.message })
+  } catch {
+    res.status(502).json({ error: 'Speech transcription is temporarily unavailable.' })
   }
 })
 

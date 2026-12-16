@@ -2,13 +2,13 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Shield, Terminal, Send, Copy, Check, RotateCcw, ChevronDown, Trash2, Play,
-  Globe, Cpu, Search, Code2, Skull, Crosshair, Zap, Lock, ArrowUp,
+  Globe, Cpu, Search, Code2, ShieldCheck, Crosshair, Zap, Lock, ArrowUp,
   Loader2, AlertTriangle
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
-import MatrixRain from './MatrixRain'
+import './review.css'
 import { CodevaMark } from '@components/ui/CodevaLogo'
 import { useNavigate } from 'react-router-dom'
 import mermaid from 'mermaid'
@@ -26,10 +26,10 @@ const KALI_MODELS = [
 
 // ─── Quick Action Cards ─────────────────────────────────────────────────────
 const KALI_QUICK_ACTIONS = [
-  { id: 'recon',    icon: Globe,   title: 'Recon',           desc: 'Footprinting & OSINT', prompt: 'Perform a comprehensive OSINT reconnaissance analysis on the target: ' },
-  { id: 'code',     icon: Code2,   title: 'Code Analysis',   desc: 'Deep vulnerability audit', prompt: 'Analyze the following code for security vulnerabilities, including potential RCE, injection, and logic flaws:\n\n' },
-  { id: 'exploit',  icon: Zap,     title: 'Exploit Research', desc: 'CVE & exploit chains', prompt: 'Research known exploits, CVEs, and attack vectors for: ' },
-  { id: 'osint',    icon: Search,  title: 'OSINT',           desc: 'Intelligence gathering', prompt: 'Conduct a thorough open-source intelligence investigation on: ' },
+  {id:'access',icon:Lock,title:'Account access',desc:'Review permissions',prompt:'Draft a quarterly access review checklist for our team.'},
+  {id:'privacy',icon:Globe,title:'Data privacy',desc:'Limit retention',prompt:'Help me write a data retention policy for application logs.'},
+  {id:'recovery',icon:Cpu,title:'Recovery',desc:'Plan a restore drill',prompt:'Create a backup recovery exercise with success criteria.'},
+  {id:'response',icon:Code2,title:'Incident notes',desc:'Write a timeline',prompt:'Create a template for a blameless incident report.'},
 ]
 
 // ─── Usage Limits ───────────────────────────────────────────────────────────
@@ -259,7 +259,7 @@ function KaliMessage({ msg, index, isStreaming, copiedIdx, onCopy, onRetry, mode
         {!isUser && (
           <div className="flex-shrink-0 mt-0.5">
             <div className="w-8 h-8 rounded-md flex items-center justify-center bg-red-950/50 border border-red-500/30 shadow-[0_0_12px_rgba(217,22,36,0.15)]">
-              <Skull className="w-4 h-4 text-red-500" />
+              <ShieldCheck className="w-4 h-4 text-red-500" />
             </div>
           </div>
         )}
@@ -493,13 +493,7 @@ export default function KaliKalView({
   const [burnAfterRead, setBurnAfterRead] = useState(false)
   const [panicMode, setPanicMode] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
-  const [cveTickerData, setCveTickerData] = useState([
-    "CVE-2024-3094: XZ Utils Backdoor detected in liblzma",
-    "0-DAY ALERT: Critical RCE in popular VPN appliance (CVSS 9.8)",
-    "DARK WEB: Initial access broker selling credentials for Fortune 500 tech firm",
-    "EXPLOIT: Proof of Concept released for recent Windows privilege escalation",
-    "THREAT INTEL: New ransomware strain 'LockBit 4.0' spotted in the wild"
-  ])
+
   
   // ── Keyboard Shortcuts (Panic & Palette) ──
   useEffect(() => {
@@ -736,19 +730,10 @@ export default function KaliKalView({
   }
 
   return (
-    <div className={`flex flex-col h-[calc(100vh-4rem)] relative ${crtEnabled ? 'crt-curve' : ''}`} style={{ backgroundColor: '#070005' }}>
+    <div className={`kk-review flex flex-col h-[calc(100dvh-4rem)] relative ${crtEnabled ? 'crt-curve' : ''}`} style={{ backgroundColor: '#070005' }}>
       
       {/* CRT Overlay */}
       {crtEnabled && <div className="crt-overlay" />}
-
-      {/* Matrix Background */}
-      <div className="absolute inset-0 opacity-15 pointer-events-none z-0">
-        <MatrixRain color="#D91624" />
-      </div>
-
-      {/* ── Gradient overlays ── */}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#0A0205]/95 via-transparent to-[#0A0205]/98 pointer-events-none z-[1]" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#0A0205]/30 via-transparent to-[#0A0205]/30 pointer-events-none z-[1]" />
 
       {/* ═══ Content Container ═══ */}
       <div className="relative z-10 flex flex-col h-full">
@@ -763,16 +748,16 @@ export default function KaliKalView({
               <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-red-500 animate-pulse shadow-[0_0_6px_rgba(255,0,51,0.6)]" />
             </div>
             <div>
-              <h1 className="text-2xl sm:text-4xl md:text-5xl font-bold text-red-500 tracking-[0.2em] uppercase glitch-text" data-text="KALI_KAL">
+              <h1 className="text-lg sm:text-xl font-bold text-red-500 tracking-[0.2em] uppercase" data-text="KALI_KAL">
                 KALI_KAL
               </h1>
-              <p className="text-[9px] text-red-500/35 uppercase tracking-[0.2em] -mt-0.5 hidden sm:block">Autonomous Red-Teaming Engine</p>
+              <p className="text-[9px] text-red-500/35 uppercase tracking-[0.2em] -mt-0.5 hidden sm:block">Security review</p>
             </div>
           </div>
 
           <div className="hidden sm:flex items-center gap-2 px-3 py-1 bg-red-950/30 rounded border border-red-900/50">
             <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-            <span className="text-[10px] font-bold text-red-500 tracking-widest uppercase glitch-text" data-text="UNRESTRICTED">UNRESTRICTED</span>
+            <span className="text-[10px] font-bold text-red-500 tracking-widest uppercase" data-text="WORKSPACE">WORKSPACE</span>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-3">
@@ -791,7 +776,7 @@ export default function KaliKalView({
               title="Burn After Read"
               className={`flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded border transition-colors ${burnAfterRead ? 'bg-red-900/40 border-red-500 text-red-400' : 'bg-[#0D0208] border-red-900/30 text-red-500/50 hover:text-red-400'}`}
             >
-              <Skull className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-3.5 h-3.5" />
               <span className="text-[10px] font-mono tracking-wider hidden sm:inline">BURN</span>
             </button>
             
@@ -845,7 +830,7 @@ export default function KaliKalView({
                     transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
                   />
                   <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-red-950/60 to-[#0D0208] border border-red-500/25 flex items-center justify-center shadow-[0_0_40px_rgba(217,22,36,0.15)]">
-                    <Skull className="w-10 h-10 text-red-500/80" />
+                    <ShieldCheck className="w-10 h-10 text-red-500/80" />
                   </div>
                 </motion.div>
 
@@ -855,7 +840,7 @@ export default function KaliKalView({
                   transition={{ delay: 0.3, duration: 0.6 }}
                   className="text-2xl md:text-3xl font-bold text-red-200/90 mb-2 text-center tracking-tight"
                 >
-                  What do you want to hack today?
+                  What needs a security review?
                 </motion.h2>
                 <motion.p
                   initial={{ opacity: 0 }}
@@ -863,7 +848,7 @@ export default function KaliKalView({
                   transition={{ delay: 0.5, duration: 0.6 }}
                   className="text-[12px] text-red-500/40 uppercase tracking-[0.25em] mb-10"
                 >
-                  Uncensored. Unrestricted. Unmatched.
+                  Keep credentials and personal data out of your notes.
                 </motion.p>
 
                 {/* Quick Action Cards */}
@@ -871,7 +856,7 @@ export default function KaliKalView({
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.6, duration: 0.5 }}
-                  className="grid grid-cols-2 md:grid-cols-4 gap-3 w-full max-w-2xl"
+                  className="kk-prompts grid grid-cols-2 lg:grid-cols-4 gap-3 w-full max-w-3xl"
                 >
                   {KALI_QUICK_ACTIONS.map((action, i) => (
                     <motion.button
@@ -966,7 +951,7 @@ export default function KaliKalView({
                       playClickSound()
                       handleKeyDown(e)
                     }}
-                    placeholder={commandPaletteOpen ? "Press Esc to close Command Palette..." : "Initialize payload sequence... (Ctrl+K for commands)"}
+                    placeholder={commandPaletteOpen ? "Press Esc to close Command Palette..." : "Ask about security practices…"}
                     rows={1}
                     className="flex-1 bg-transparent border-none text-red-100/90 placeholder:text-red-500/25 focus:outline-none focus:ring-0 py-3.5 px-2 text-[14px] resize-none leading-relaxed"
                     style={{ minHeight: '48px', maxHeight: '160px' }}
@@ -1042,30 +1027,6 @@ export default function KaliKalView({
         </div>
       </div>
       
-      {/* CVE Ticker */}
-      <div className="h-6 bg-[#050002] border-t border-red-900/30 overflow-hidden flex items-center ticker-container z-20">
-        <div className="bg-red-950/50 px-2 h-full flex items-center border-r border-red-900/50 z-10 shrink-0">
-          <span className="text-[9px] font-bold text-red-500 uppercase tracking-widest">LIVE INTEL</span>
-        </div>
-        <div className="flex-1 overflow-hidden relative">
-          <div className="animate-ticker text-[10px] font-mono text-red-500/60 uppercase tracking-wider">
-            {cveTickerData.map((item, i) => (
-              <React.Fragment key={i}>
-                <span className="mx-8">💀 {item}</span>
-                <span className="text-red-900/50">|</span>
-              </React.Fragment>
-            ))}
-            {/* Duplicate for infinite loop illusion */}
-            {cveTickerData.map((item, i) => (
-              <React.Fragment key={`dup-${i}`}>
-                <span className="mx-8">💀 {item}</span>
-                <span className="text-red-900/50">|</span>
-              </React.Fragment>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* ── Inline styles for kali prose ── */}
       <style>{`
         .kali-prose a { text-decoration-color: rgba(239, 68, 68, 0.3); }
@@ -1074,17 +1035,17 @@ export default function KaliKalView({
 
         /* Kali scrollbar */
         .kali-prose::-webkit-scrollbar,
-        div[class*="overflow-y-auto"]::-webkit-scrollbar {
+        .kk-review div[class*="overflow-y-auto"]::-webkit-scrollbar {
           width: 4px;
         }
-        div[class*="overflow-y-auto"]::-webkit-scrollbar-track {
+        .kk-review div[class*="overflow-y-auto"]::-webkit-scrollbar-track {
           background: transparent;
         }
-        div[class*="overflow-y-auto"]::-webkit-scrollbar-thumb {
+        .kk-review div[class*="overflow-y-auto"]::-webkit-scrollbar-thumb {
           background: rgba(217, 22, 36, 0.15);
           border-radius: 999px;
         }
-        div[class*="overflow-y-auto"]::-webkit-scrollbar-thumb:hover {
+        .kk-review div[class*="overflow-y-auto"]::-webkit-scrollbar-thumb:hover {
           background: rgba(217, 22, 36, 0.3);
         }
 

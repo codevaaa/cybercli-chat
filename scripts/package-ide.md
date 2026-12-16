@@ -42,6 +42,22 @@ Preparation keeps upstream packaging. MrCodevaa bundles the Codeva API participa
 
 ## First launch and credentials
 
+### Windows dependency overlay
+
+After the upstream Windows build, `scripts/ide/patch-runtime.mjs` applies version-checked JavaScript dependencies from `scripts/ide/package-lock.json` to the generated runtime archive and the three matching standalone package folders. It checks the expected input versions, verifies all output file contents and unpacked flags and leaves the pinned upstream checkout untouched. Run this step once on a freshly produced distribution through `node scripts/package-ide.mjs windows`. Unexpected upstream versions fail the package step for review.
+
+To audit the actual Windows app archive after the build, run the following commands from the repository root.
+
+```powershell
+node scripts/ide/runtime-inventory.mjs
+npm audit --prefix artifacts/codeva-editor/runtime-audit --package-lock-only
+npm audit --prefix scripts/ide
+```
+
+The first audit covers identified npm packages in the shipped runtime archive. It does not cover native binaries, prebundled JavaScript code, or third-party extensions. The second audit covers build tools. The original Code-OSS lock remains separate and describes the unmodified input dependencies.
+
+### Service URLs
+
 The built-in Codeva project sidebar defaults to `https://cybercli-api.onrender.com/api/v1`, the existing production API, and the existing website login. `codeva.apiBaseUrl` remains a setting. For local development, explicitly set it to `http://localhost:3000/api/v1` and `codeva.webUrl` to your existing local web origin. `CODEVA_IDE_API_BASE_URL` is an explicit build-time override for development/test builds; production releases leave it unset.
 
 Sign-in opens the existing website. The website posts a state-bound session to the editor's one-use loopback listener; tokens never enter a URL or a manual paste dialog. Account access/refresh credentials use SecretStorage and the existing API's `/auth/ide-refresh` route. The website callback/API changes must be deployed before production login is certified. The application scan rejects `.env`/certificate files and matching configured server-secret bytes in the staged app. No provider API keys belong in release jobs. This is a release-boundary check, not a universal dependency audit.

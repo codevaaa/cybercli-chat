@@ -1,10 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { isValidBudget, serializeGoal, MAX_BUDGET_CREDITS } from '../../../shared/goalLogic'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { SlashAction } from '../../../shared/slashCommands'
 import type { GitStatusInfo, ScheduledTask, WorkspaceInfo } from '../../../shared/contracts'
 import { describeRecurrence, isValidIntervalMinutes, RECURRENCE_OPTIONS } from '../../../shared/scheduleTriggers'
+import { Icon } from '../Icon'
+import { useSignedIn } from '../account/AccountChip'
 import { callAppServer, useAppServerQuery } from '../appServerClient'
 import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
 import { Composer, type ComposerSubmit } from '../composer/Composer'
+import { useDraftField } from '../composer/draftState'
 import { threadTitle, toMs, type Thread } from '../protocol'
 import { send, startThread, threadActions } from '../session'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
@@ -16,8 +20,16 @@ import { McpPage, SkillsPage } from '../settings/SpecialPages'
 export function useProjects() {
   const [projects, setProjects] = useState<WorkspaceInfo[]>([])
   const [error, setError] = useState('')
-  const reload = () => { void window.codic?.workspace.listProjects().then(setProjects).catch((e) => setError(e instanceof Error ? e.message : String(e))) }
-  useEffect(reload, [])
+  const reload = () => { void window.codic?.workspace.listProjects().then(result => { setError(''); setProjects(result) }).catch((e) => setError(e instanceof Error ? e.message : String(e))) }
+  useEffect(() => {
+    reload()
+    window.addEventListener('codic-projects-changed', reload)
+    window.addEventListener('codic-session-ready', reload)
+    return () => {
+      window.removeEventListener('codic-projects-changed', reload)
+      window.removeEventListener('codic-session-ready', reload)
+    }
+  }, [])
   return { projects, error, reload }
 }
 
@@ -50,35 +62,71 @@ function CurrentCheckout({ cwd }: { cwd: string }) {
   const branch = status?.isRepository ? status.branch ?? 'detached HEAD' : 'Not a Git repository'
   return (
     <div className="cx-checkout-row">
-      <span className="cx-muted">Current checkout</span>
-      <span className="cx-checkout-branch">{branch}</span>
+      <a href="#/projects"><Icon name="folder" size={14} />Current checkout<Icon name="chevron" size={12}/></a>
+      <button className="cx-link cx-checkout-branch" disabled={!status?.isRepository} onClick={() => window.dispatchEvent(new CustomEvent('codic-command', {detail: {id: 'switchBranch'}}))}><Icon name="branch" size={14}/>{branch}<Icon name="chevron" size={12}/></button>
       {status?.isRepository && (status.ahead > 0 || status.behind > 0) && <span className="cx-muted">+{status.ahead} / -{status.behind}</span>}
     </div>
   )
 }
 
-export function HomeScreen() {
+export function HomeScreen({tabId = '', browserPreview,onRemovePreview}:{tabId?:string; browserPreview?:string; onRemovePreview?():void}) {
   const settings = useDesktopSettings()
-  const { projects, reload } = useProjects()
-  const [cwd, setCwd] = useState<string>('')
+  const { projects } = useProjects()
+  const signedIn = useSignedIn()
+  const composer = useRef<{ suggest(text: string): void }>(null)
+  const hidden = settings['archived-project-paths'] as string[]
+  const visible = projects.filter(p => !hidden.includes(p.path))
+  const workspace = visible.find(p => p.path === settings['active-project-path']) ?? visible[0]
+  const cwd = workspace?.path ?? ''
+  const draftKey = `new:${tabId}:${cwd}`
+  const [goalOpen,setGoalOpen] = useDraftField(draftKey,'goalOpen')
+  const [goalText,setGoalText] = useDraftField(draftKey,'goal')
+  const [cap,setCap] = useDraftField(draftKey,'cap')
+  const setCwd = (value: string) => {
+    void settingsClient.set({ 'active-project-path': value, 'archived-project-paths': hidden.filter(p => p !== value) })
+    window.dispatchEvent(new Event('codic-projects-changed'))
+  }
   const [notice, setNotice] = useState('')
-  useEffect(() => { if (!cwd && projects[0]) setCwd(projects[0].path) }, [projects, cwd])
+
 
   const chooseFolder = async () => {
-    const ws = await window.codic.workspace.choose().catch(() => null)
-    if (ws) { setCwd(ws.path); reload() }
+    if (!signedIn) { window.location.hash = '#/login'; return }
+    const ws = await window.codic.workspace.choose().catch((e) => { setNotice(String(e.message)); return null })
+    if (ws) { setCwd(ws.path) }
   }
 
   const startScratch = async () => {
-    try { const ws = await startWithoutProject(); setCwd(ws.path); reload() }
+    if (!signedIn) { window.location.hash = '#/login'; return }
+    try { const ws = await startWithoutProject(); setCwd(ws.path) }
     catch (e) { setNotice(e instanceof Error ? e.message : String(e)) }
   }
 
   const onSubmit = async (p: ComposerSubmit) => {
-    if (!cwd) throw new Error('Choose a project folder first.')
-    const thread = await startThread(cwd, { model: p.model, approvalPolicy: p.approvalPolicy, sandbox: p.sandbox })
+    if (!signedIn) { window.location.hash = '#/login'; return }
+    const goal = goalOpen ? goalText.trim() : ''
+    if (goalOpen && !goal) throw new Error('Enter a goal or remove the goal before sending.')
+    if (goal && cap && (!isValidBudget(Number(cap)) || Number(cap)<1)) throw new Error('Choose a positive whole-number credit cap or leave it blank.')
+    const path = cwd || (await startWithoutProject()).path
+    if (!cwd) setCwd(path)
+    const thread = await startThread(path, { model: p.model, approvalPolicy: p.approvalPolicy, sandbox: p.sandbox })
+    try {
+      if (goal) {
+        const goals = settingsClient.getSnapshot()['thread-goals'] as Record<string,string>
+        const saved = await settingsClient.set({'thread-goals':{...goals,[thread.id]:serializeGoal(goal,cap ? Number(cap) : null)}})
+        if (!saved) throw new Error(settingsClient.lastError || 'Could not save the goal.')
+      }
+      await send(thread.id, p.input, { goal, model: p.model, effort: p.effort, approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, planMode: p.planMode }, 'steer')
+    } catch (error) {
+      // A rejected attachment must not leave a blank thread. The engine checks for turns atomically.
+      const removed = await callAppServer('thread/delete', { threadId: thread.id, onlyIfEmpty: true }).then(()=>true,()=>false)
+      if (removed && goal) {
+        const goals = {...settingsClient.getSnapshot()['thread-goals'] as Record<string,string>}
+        delete goals[thread.id]
+        await settingsClient.set({'thread-goals':goals})
+      }
+      throw error
+    }
     window.location.hash = `#/local/${encodeURIComponent(thread.id)}`
-    await send(thread.id, p.input, { model: p.model, effort: p.effort, approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, planMode: p.planMode }, 'steer')
   }
   const onSlash = (a: SlashAction) => {
     if (a.type === 'navigate') window.location.hash = `#${a.route}`
@@ -90,23 +138,31 @@ export function HomeScreen() {
     <div className="cx-home">
       <div className="cx-home-center">
         <h1 className="cx-home-title">What should we work on?</h1>
-        <p className="cx-home-subtitle cx-muted">{cwd || 'Choose a project folder to start a new chat.'}</p>
         <div className="cx-home-project">
+          <Icon name="folder" size={16} />
           <select className="cx-select" aria-label="Project" value={cwd} onChange={(e) => setCwd(e.target.value)}>
-            {!projects.length && <option value="">No project</option>}
-            {projects.map((p) => <option key={p.path} value={p.path}>{p.name}</option>)}
+            {!visible.length && <option value="">No project</option>}
+            {visible.map((p) => <option key={p.path} value={p.path}>{(settings['project-names'] as Record<string, string>)[p.path] || p.name}</option>)}
           </select>
-          <button type="button" className="cx-button" onClick={() => void chooseFolder()}>Add project</button>
-          <button type="button" className="cx-link cx-home-scratch" onClick={() => void startScratch()}>Start without a project</button>
+          <button type="button" className="cx-icon-button" aria-label="Add project" title="Add project" onClick={() => void chooseFolder()}><Icon name="plus" /></button>
+
+          {workspace?.name !== 'Scratchpad' && <button type="button" aria-label="start without a project" title="Start without a project" className="cx-link cx-home-scratch" onClick={() => void startScratch()}><Icon name="compose" size={15}/></button>}
         </div>
-        {cwd && <CurrentCheckout cwd={cwd} />}
         <ProviderStatusBanner />
-        <Composer cwd={cwd || null} running={false} onSubmit={onSubmit} onSlash={onSlash} disabled={!cwd} disabledReason="Choose a project folder to start" />
+        {goalOpen && <section className="cx-card cx-new-goal" aria-label="New chat goal">
+          <input className="cx-input" aria-label="Goal" autoFocus value={goalText} onChange={e=>setGoalText(e.target.value)} placeholder="What should this chat accomplish?" maxLength={3000}/>
+          <input className="cx-input" aria-label="Credit cap" type="number" min={1} max={MAX_BUDGET_CREDITS} value={cap} onChange={e=>setCap(e.target.value)} placeholder="Optional cap"/>
+          <button type="button" className="cx-link" aria-label="Remove goal" onClick={()=>{setGoalOpen(false);setGoalText('');setCap('')}}><Icon name="close"/></button>
+          <small>1 credit covers 1,000 tokens. Active requests may exceed the cap.</small>
+        </section>}
+        <Composer browserPreview={browserPreview} onRemovePreview={onRemovePreview} onGoal={()=>setGoalOpen(true)} key={cwd} composerRef={composer} cwd={cwd || null} draftKey={draftKey} needsSignIn={!signedIn} running={false} onSubmit={onSubmit} onSlash={onSlash} placeholder="Ask for changes, send follow-ups, or attach images" />
+        {cwd && settings['composer-context'] !== false && <CurrentCheckout cwd={cwd} />}
+        {!signedIn && <div className="cx-home-auth"><a href="#/login">Sign in to Codic</a> to connect your projects and models.</div>}
         {notice && <p className="cx-notice" role="status">{notice}</p>}
         {settings['ambient-suggestions-enabled'] === true && cwd && (
           <ul className="cx-suggestions" aria-label="Suggestions">
             {PROMPT_SUGGESTIONS.map((s) => (
-              <li key={s}><button type="button" className="cx-chip" onClick={() => void onSubmit({ input: [{ type: 'text', text: s }], model: null, effort: null, approvalPolicy: 'on-request', sandbox: 'workspace-write', planMode: false }).catch((e) => setNotice(e instanceof Error ? e.message : String(e)))}>{s}</button></li>
+              <li key={s}><button type="button" className="cx-chip" onClick={() => composer.current?.suggest(s)}>{s}</button></li>
             ))}
           </ul>
         )}
@@ -116,7 +172,7 @@ export function HomeScreen() {
 }
 
 export function ProjectsScreen() {
-  const { projects, error, reload } = useProjects()
+  const { projects, error } = useProjects()
   const settings = useDesktopSettings()
   const threads = useAppServerQuery<{ data: Thread[] }>('thread/list', { limit: 500 })
   const counts = new Map<string, number>()
@@ -130,7 +186,7 @@ export function ProjectsScreen() {
   const [confirmRemove, setConfirmRemove] = useState<ProjectRow | null>(null)
   const [showArchived, setShowArchived] = useState(false)
 
-  const add = async (fresh: boolean) => { const ws = await (fresh ? window.codic.workspace.chooseNewProject() : window.codic.workspace.choose()).catch(() => null); if (ws) reload() }
+  const add = async (fresh: boolean) => { const ws = await (fresh ? window.codic.workspace.chooseNewProject() : window.codic.workspace.choose()).catch(() => null); if (ws) window.dispatchEvent(new Event('codic-projects-changed')) }
   const setName = (path: string, raw: string) => { const next = { ...names }; const trimmed = raw.trim(); if (trimmed) next[path] = trimmed; else delete next[path]; void settingsClient.set({ 'project-names': next }) }
   const togglePin = (path: string) => void settingsClient.set({ 'pinned-project-paths': togglePath(pinned, path) })
   const toggleArchive = (path: string) => void settingsClient.set({ 'archived-project-paths': togglePath(archivedPaths, path) })
@@ -157,7 +213,7 @@ export function ProjectsScreen() {
         {isArchived
           ? <button type="button" className="cx-link" onClick={() => toggleArchive(p.path)}>Unarchive</button>
           : <>
-              <button type="button" className="cx-link" onClick={() => { void window.codic.workspace.selectSaved(p.path).then(() => { window.location.hash = '#/new' }) }}>New chat</button>
+              <button type="button" className="cx-link" onClick={() => { void window.codic.workspace.selectSaved(p.path).then(() => settingsClient.set({ 'active-project-path': p.path })).then(() => { window.location.hash = '#/new' }).catch(() => { window.location.hash = '#/login' }) }}>New chat</button>
               <button type="button" className="cx-link" disabled={!counts.get(p.path)} onClick={() => {
                 const ids = (threads.data?.data ?? []).filter((t) => t.cwd === p.path).map((t) => t.id)
                 if (window.confirm(`Archive ${ids.length} chat(s) in ${p.displayName}?`)) void Promise.all(ids.map((id) => threadActions.archive(id))).then(threads.reload)
@@ -223,8 +279,8 @@ export function ArchiveScreen() {
 
 export function SkillsScreen() {
   return (
-    <ScreenFrame title="Skills" actions={<button type="button" className="cx-button" onClick={() => void window.codic.shell.open('cybercoder-home')}>Open skills folder</button>}>
-      <p className="cx-muted">Skills are folders with a SKILL.md file in ~/.cybercoder/skills or a repository&apos;s .agents/skills. Mention one with $name in the composer.</p>
+    <ScreenFrame title="Skills" actions={<button type="button" className="cx-button" onClick={() => void window.codic.shell.open('skills')}>Open skills folder</button>}>
+      <p className="cx-muted">Choose a skill from the + menu for one message. Add your own by placing a folder with a SKILL.md file in the skills folder.</p>
       <SkillsPage />
     </ScreenFrame>
   )
@@ -288,46 +344,6 @@ export function AutomationsScreen() {
         ))}
       </div>
       {error && <p className="cx-error" role="alert">{error}</p>}
-    </ScreenFrame>
-  )
-}
-
-export function FirstRunScreen() {
-  const [step, setStep] = useState<0 | 1>(0)
-  const [cwd, setCwd] = useState('')
-  const [mode, setMode] = useState<'default' | 'read-only'>('default')
-  const [err, setErr] = useState('')
-  const finish = async () => {
-    try {
-      await callAppServer('config/batchWrite', { edits: [
-        { keyPath: 'approval_policy', value: 'on-request', mergeStrategy: 'replace' },
-        { keyPath: 'sandbox_mode', value: mode === 'read-only' ? 'read-only' : 'workspace-write', mergeStrategy: 'replace' },
-      ] })
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return }
-    window.localStorage.setItem('codic-first-run-complete', '1')
-    window.location.hash = '#/new'
-  }
-  return (
-    <ScreenFrame title="Welcome to Codic">
-      {step === 0 ? (
-        <div className="cx-card cx-form">
-          <p>Pick a project folder. Codic reads and edits files there.</p>
-          <div className="cx-actions">
-            <button type="button" className="cx-button" onClick={() => void window.codic.workspace.choose().then((w) => { if (w) setCwd(w.path) })}>Choose folder...</button>
-            <span className="cx-muted">{cwd || 'No folder chosen'}</span>
-          </div>
-          <div className="cx-actions"><button type="button" className="cx-button primary" disabled={!cwd} onClick={() => setStep(1)}>Next</button><button type="button" className="cx-link" onClick={() => setStep(1)}>Skip</button></div>
-        </div>
-      ) : (
-        <div className="cx-card cx-form">
-          <p>How careful should Codic be by default? You can change this in Settings &rsaquo; Configuration.</p>
-          <label><input type="radio" name="mode" checked={mode === 'default'} onChange={() => setMode('default')} /> Default: edit files in the project, ask before other commands</label>
-          <label><input type="radio" name="mode" checked={mode === 'read-only'} onChange={() => setMode('read-only')} /> Read only: ask before any change</label>
-          <p className="cx-muted">The sandbox is enforced by policy. There is no OS-level isolation in this build.</p>
-          <div className="cx-actions"><button type="button" className="cx-button primary" onClick={() => void finish()}>Finish</button><button type="button" className="cx-link" onClick={() => setStep(0)}>Back</button></div>
-          {err && <p className="cx-error" role="alert">{err}</p>}
-        </div>
-      )}
     </ScreenFrame>
   )
 }

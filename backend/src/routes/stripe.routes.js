@@ -1,233 +1,204 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { requireAuth } from '../middleware/auth.js'
 import { stripe } from '../config/stripe.js'
 import supabase from '../config/supabase.js'
-
-const router = Router()
-
-/**
- * Map a plan id to its Stripe Price id (from env). Add MAX/ENTERPRISE prices as
- * you create them in the Stripe dashboard. Each plan can have a monthly and an
- * (optional) yearly price; we fall back to the base/monthly price if no yearly
- * price is configured.
- */
-const PRICE_IDS = {
-  pro: {
-    monthly: process.env.STRIPE_PRO_PRICE_ID,
-    yearly: process.env.STRIPE_PRO_YEARLY_PRICE_ID || process.env.STRIPE_PRO_PRICE_ID,
-  },
-  max: {
-    monthly: process.env.STRIPE_MAX_PRICE_ID,
-    yearly: process.env.STRIPE_MAX_YEARLY_PRICE_ID || process.env.STRIPE_MAX_PRICE_ID,
-  },
-  team_standard: {
-    monthly: process.env.STRIPE_TEAM_STANDARD_PRICE_ID,
-    yearly: process.env.STRIPE_TEAM_STANDARD_YEARLY_PRICE_ID || process.env.STRIPE_TEAM_STANDARD_PRICE_ID,
-  },
-  team_premium: {
-    monthly: process.env.STRIPE_TEAM_PREMIUM_PRICE_ID,
-    yearly: process.env.STRIPE_TEAM_PREMIUM_YEARLY_PRICE_ID || process.env.STRIPE_TEAM_PREMIUM_PRICE_ID,
-  },
-}
-
-function resolvePriceId(plan, billing) {
-  const entry = PRICE_IDS[plan]
-  if (!entry) return null
-  const period = billing === 'yearly' ? 'yearly' : 'monthly'
-  return entry[period] || entry.monthly
-}
-
-/** Look up (or lazily create) the Stripe customer id for a user. */
-async function getOrCreateCustomer(userId, email) {
-  try {
-    const user = await User.findOne({ supabase_id: userId })
-    if (user?.stripe_customer_id) return user.stripe_customer_id
-    
-    const customer = await stripe.customers.create({
-      email: email || user?.email || undefined,
-      metadata: { user_id: userId },
-    })
-    
-    if (user) {
-      user.stripe_customer_id = customer.id
-      await user.save()
-    }
-    return customer.id
-  } catch (e) {
-    console.error('[stripe] getOrCreateCustomer error:', e.message)
-    const customer = await stripe.customers.create({ email, metadata: { user_id: userId } })
-    return customer.id
-  }
-}
-
-// POST /api/v1/stripe/checkout  { plan: 'pro' | 'max' | 'team', billing?: 'monthly' | 'yearly', seats?: { standard: number, premium: number } }
-router.post('/checkout', requireAuth, async (req, res) => {
-  if (!stripe) return res.status(503).json({ error: 'Stripe not configured' })
-
-  const plan = String(req.body?.plan || 'pro').toLowerCase()
-  const billing = String(req.body?.billing || 'monthly').toLowerCase()
-  
-  let line_items = []
-
-  if (plan === 'team') {
-    const seats = req.body.seats || { standard: 1, premium: 0 }
-    const stdPrice = resolvePriceId('team_standard', billing)
-    const premPrice = resolvePriceId('team_premium', billing)
-
-    if (seats.standard > 0 && stdPrice) {
-      line_items.push({ price: stdPrice, quantity: seats.standard })
-    }
-    if (seats.premium > 0 && premPrice) {
-      line_items.push({ price: premPrice, quantity: seats.premium })
-    }
-    if (line_items.length === 0) {
-      return res.status(400).json({ error: 'Invalid seat quantities or missing price IDs for Team plan' })
-    }
-  } else {
-    const priceId = resolvePriceId(plan, billing)
-    if (!priceId) return res.status(400).json({ error: `No Stripe price configured for plan '${plan}'` })
-    line_items.push({ price: priceId, quantity: 1 })
-  }
-
-  try {
-    const customerId = await getOrCreateCustomer(req.user.id, req.user.email)
-    const session = await stripe.checkout.sessions.create({
-      mode: 'subscription',
-      customer: customerId,
-      line_items,
-      success_url: `${process.env.FRONTEND_URL?.split(',')[0]}/settings/billing?success=true`,
-      cancel_url: `${process.env.FRONTEND_URL?.split(',')[0]}/settings/billing?canceled=true`,
-      client_reference_id: req.user.id,
-      metadata: { user_id: req.user.id, plan, billing, ...req.body.seats },
-      subscription_data: { metadata: { user_id: req.user.id, plan, billing } },
-      allow_promotion_codes: true,
-    })
-    res.json({ url: session.url })
-  } catch (error) {
-    res.status(500).json({ error: error.message })
-  }
-})
-
-// POST /api/v1/stripe/portal — manage/cancel an existing subscription
-router.post('/portal', requireAuth, async (req, res) => {
-  if (!stripe) return res.status(503).json({ error: 'Stripe not configured' })
-  try {
-    const customerId = await getOrCreateCustomer(req.user.id, req.user.email)
-    const session = await stripe.billingPortal.sessions.create({
-      customer: customerId,
-      return_url: `${process.env.FRONTEND_URL?.split(',')[0]}/settings/billing`,
-    })
-    res.json({ url: session.url })
-  } catch (error) {
-    res.status(500).json({ error: error.message })
-  }
-})
-
-/** Persist a user's plan to MongoDB and Supabase Auth metadata. */
-async function setUserPlan(userId, plan) {
-  if (!userId) return
-  try {
-    await User.findOneAndUpdate({ supabase_id: userId }, { plan })
-    // Also reflect in auth metadata so JWT-based reads stay consistent.
-    await supabase.auth.admin.updateUserById(userId, { user_metadata: { plan_tier: plan } })
-  } catch (err) {
-    console.error('[stripe] failed to set user plan:', err.message)
-  }
-}
-
-/**
- * Stripe webhook handler — exported and mounted with a RAW body parser in
- * server.js (signature verification needs the raw bytes). This is what actually
- * upgrades/downgrades the user's plan after payment events.
- */
 import Organization from '../models/Organization.js'
 import OrganizationMember from '../models/OrganizationMember.js'
 import User from '../models/User.js'
 
-export async function handleWebhook(req, res) {
-  if (!stripe) return res.status(503).json({ error: 'Stripe not configured' })
+const router = Router()
 
-  const sig = req.headers['stripe-signature']
+// Never substitute monthly charges when the user selected annual billing.
+const prices = {
+  pro: { monthly: process.env.STRIPE_PRO_PRICE_ID, yearly: process.env.STRIPE_PRO_YEARLY_PRICE_ID },
+  max: { monthly: process.env.STRIPE_MAX_PRICE_ID, yearly: process.env.STRIPE_MAX_YEARLY_PRICE_ID },
+  standard: { monthly: process.env.STRIPE_TEAM_STANDARD_PRICE_ID, yearly: process.env.STRIPE_TEAM_STANDARD_YEARLY_PRICE_ID },
+  premium: { monthly: process.env.STRIPE_TEAM_PREMIUM_PRICE_ID, yearly: process.env.STRIPE_TEAM_PREMIUM_YEARLY_PRICE_ID },
+}
+
+const quantity = z.number().int().min(0).max(150)
+const teamSeats = z.object({ standard: quantity, premium: quantity }).strict()
+  .refine(({standard, premium}) => standard + premium >= 1 && standard + premium <= 150)
+const checkout = z.object({
+  plan: z.enum(['pro', 'max', 'team']).default('pro'),
+  billing: z.enum(['monthly', 'yearly']).default('monthly'),
+  seats: teamSeats.optional(),
+}).strict().refine(({plan, seats}) => plan === 'team' || !seats)
+
+const billingPage = () => new URL('/settings/billing', process.env.FRONTEND_URL?.split(',')[0]).href
+
+async function getOrCreateCustomer({id, email}) {
+  // Auth sign-in and checkout can race on first use.
+  const user = await User.findOneAndUpdate({supabase_id: id}, {$setOnInsert: {email}},
+    {returnDocument: 'after', upsert: true}).select('+stripe_customer_id')
+  if (user.stripe_customer_id) return user.stripe_customer_id
+
+  const customer = await stripe.customers.create({
+    email: user.email || email,
+    metadata: {user_id: id},
+  }, {idempotencyKey: 'customer-' + user._id})
+  const saved = await User.findOneAndUpdate({_id: user._id, stripe_customer_id: null},
+    {$set: {stripe_customer_id: customer.id}}, {returnDocument: 'after'}).select('+stripe_customer_id')
+  if (saved) return saved.stripe_customer_id
+  return (await User.findById(user._id).select('+stripe_customer_id').orFail()).stripe_customer_id
+}
+
+router.use(requireAuth, (req, res, next) => {
+  if (req.user.viaApiKey) return res.status(403).json({error: 'Sign in to manage billing.'})
+  if (!stripe) return res.status(503).json({error: 'Stripe not configured'})
+  next()
+})
+
+router.post('/checkout', async (req, res) => {
+  const parsed = checkout.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json({error: 'Choose a valid plan, billing interval and 1–150 team seats.'})
+  const {plan, billing, seats = {standard: 1, premium: 0}} = parsed.data
+  const quantities = plan === 'team' ? seats : {[plan]: 1}
+  const line_items = Object.entries(quantities).filter(([, count]) => count > 0)
+    .map(([tier, quantity]) => ({price: prices[tier][billing], quantity}))
+  if (line_items.some(item => !item.price)) {
+    return res.status(503).json({error: 'Pricing is unavailable for this billing interval and selection.'})
+  }
+  const metadata = {user_id: req.user.id, plan, billing}
+  if (plan === 'team') {
+    metadata.standard = String(seats.standard)
+    metadata.premium = String(seats.premium)
+  }
+  try {
+    const page = billingPage()
+    const session = await stripe.checkout.sessions.create({
+      mode: 'subscription',
+      customer: await getOrCreateCustomer(req.user),
+      line_items,
+      success_url: page + '?success=true',
+      cancel_url: page + '?canceled=true',
+      client_reference_id: req.user.id,
+      metadata,
+      subscription_data: {metadata},
+      allow_promotion_codes: true,
+    })
+    res.json({url: session.url})
+  } catch {
+    res.status(502).json({error: 'Unable to start checkout. Please try again.'})
+  }
+})
+
+router.post('/portal', async (req, res) => {
+  try {
+    const user = await User.findOne({supabase_id: req.user.id}).select('+stripe_customer_id')
+    if (!user?.stripe_customer_id) return res.status(404).json({error: 'No billing account found.'})
+    const session = await stripe.billingPortal.sessions.create({
+      customer: user.stripe_customer_id, return_url: billingPage(),
+    })
+    res.json({url: session.url})
+  } catch {
+    res.status(502).json({error: 'Unable to open billing. Please try again.'})
+  }
+})
+
+// Quantities come from the current paid subscription, including any portal changes.
+function purchasedSeats(items) {
+  const seats = {standard: 0, premium: 0}
+  for (const item of items.data) {
+    const id = item.price?.id
+    const tier = Object.keys(seats).find(key => id && Object.values(prices[key]).includes(id))
+    if (!tier || !Number.isInteger(item.quantity) || item.quantity < 1) throw new Error('Unknown team item')
+    seats[tier] += item.quantity
+  }
+  if (items.has_more) throw new Error('Incomplete team items')
+  return teamSeats.parse(seats)
+}
+
+async function provisionTeam(user, sub) {
+  const {standard, premium} = purchasedSeats(sub.items)
+  const filter = {stripe_subscription_id: sub.id}
+  const details = {status: sub.status, seats_standard: standard, seats_premium: premium}
+  let org = await Organization.findOne(filter)
+  if (!org) {
+    try {
+      org = await Organization.create({
+        ...filter, ...details, name: (user.name || 'My') + ' Team',
+        owner_id: user._id, plan: 'team', stripe_customer_id: sub.customer, billing_email: user.email,
+      })
+    } catch (error) {
+      // The unique subscription index arbitrates concurrent webhook deliveries.
+      if (error.code !== 11000) throw error
+      org = await Organization.findOne(filter).orFail()
+    }
+  }
+  if (!org.owner_id.equals(user._id)) throw new Error('Subscription owner mismatch')
+  await Organization.updateOne({_id: org._id}, {$set: details})
+  // Retrying after a failed member insert must repair the existing organization.
+  const membership = {org_id: org._id, user_id: user._id}
+  const update = {$setOnInsert: {role: 'owner', status: 'active'}}
+  // Preserve a legitimate seat assignment on replay, switching only if its tier no longer exists.
+  if (standard && premium) update.$setOnInsert.seat_type = 'premium'
+  else update.$set = {seat_type: premium ? 'premium' : 'standard'}
+  await OrganizationMember.updateOne(membership, update, {upsert: true})
+}
+
+async function syncSubscription(sub) {
+  const {user_id: userId, plan} = sub.metadata || {}
+  if (!userId || !['pro', 'max', 'team'].includes(plan)) return
+  if (!sub.id || typeof sub.customer !== 'string') throw new Error('Invalid subscription')
+  const user = await User.findOne({supabase_id: userId}).select('+stripe_customer_id +stripe_subscription_id').orFail()
+  if (user.stripe_customer_id && user.stripe_customer_id !== sub.customer) throw new Error('Customer mismatch')
+  const active = ['active', 'trialing'].includes(sub.status)
+  if (plan === 'team') {
+    if (active) await provisionTeam(user, sub)
+    else {
+      const status = ['canceled', 'incomplete_expired'].includes(sub.status) ? 'canceled' : 'past_due'
+      await Organization.updateOne({stripe_subscription_id: sub.id, owner_id: user._id}, {$set: {status}})
+    }
+  }
+  if (!active && user.stripe_subscription_id && user.stripe_subscription_id !== sub.id) return
+  const nextPlan = active ? plan : 'free'
+  await User.updateOne({_id: user._id}, {$set: {
+    plan: nextPlan, stripe_customer_id: sub.customer, stripe_subscription_id: sub.id,
+  }})
+  // resolveUserPlan reads the users table. JWT metadata is used by older clients.
+  const {error} = await supabase.from('users').upsert({id: userId, plan: nextPlan})
+  if (error) throw error
+  const result = await supabase.auth.admin.updateUserById(userId, {user_metadata: {plan_tier: nextPlan}})
+  if (result.error) throw result.error
+}
+
+// Mounted separately in server.js with the raw request body.
+export async function handleWebhook(req, res) {
+  if (!stripe) return res.status(503).json({error: 'Stripe not configured'})
   let event
   try {
-    event = stripe.webhooks.constructEvent(req.body, sig, process.env.STRIPE_WEBHOOK_SECRET)
-  } catch (error) {
-    return res.status(400).json({ error: `Webhook Error: ${error.message}` })
+    event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET)
+  } catch {
+    return res.status(400).json({error: 'Invalid webhook signature.'})
   }
-
   try {
+    const object = event.data.object
     switch (event.type) {
-      case 'checkout.session.completed': {
-        const s = event.data.object
-        const userId = s.client_reference_id || s.metadata?.user_id
-        const plan = s.metadata?.plan || 'pro'
-        
-        await setUserPlan(userId, plan)
-
-        // If it's a team plan, auto-create the organization!
-        if (plan === 'team') {
-          const seatsStd = parseInt(s.metadata?.standard || '1', 10)
-          const seatsPrem = parseInt(s.metadata?.premium || '0', 10)
-          
-          const userDoc = await User.findById(userId)
-          if (userDoc) {
-            const orgName = `${userDoc.full_name || 'My'} Team`
-            
-            const newOrg = await Organization.create({
-              name: orgName,
-              owner_id: userId,
-              plan: 'team',
-              stripe_customer_id: s.customer,
-              stripe_subscription_id: s.subscription,
-              seats_standard: seatsStd,
-              seats_premium: seatsPrem,
-              billing_email: userDoc.email
-            })
-
-            await OrganizationMember.create({
-              org_id: newOrg._id,
-              user_id: userId,
-              role: 'owner',
-              seat_type: seatsPrem > 0 ? 'premium' : 'standard'
-            })
-          }
+      case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded': {
+        if (object.mode !== 'subscription' || !['paid', 'no_payment_required'].includes(object.payment_status)) break
+        // A delayed session event must not reactivate a canceled subscription.
+        const sub = await stripe.subscriptions.retrieve(object.subscription)
+        if (object.customer !== sub.customer || object.client_reference_id !== sub.metadata?.user_id) {
+          throw new Error('Checkout mismatch')
         }
+        await syncSubscription(sub)
         break
       }
-      case 'customer.subscription.updated': {
-        const sub = event.data.object
-        const userId = sub.metadata?.user_id
-        const active = sub.status === 'active' || sub.status === 'trialing'
-        const plan = active ? sub.metadata?.plan || 'pro' : 'free'
-        await setUserPlan(userId, plan)
-        
-        // Update org subscription if it's a team plan
-        if (plan === 'team') {
-           await Organization.findOneAndUpdate(
-             { stripe_subscription_id: sub.id },
-             { status: sub.status }
-           )
-        }
+      case 'customer.subscription.updated':
+        if (object.metadata?.user_id) await syncSubscription(await stripe.subscriptions.retrieve(object.id))
         break
-      }
-      case 'customer.subscription.deleted': {
-        const sub = event.data.object
-        await setUserPlan(sub.metadata?.user_id, 'free')
-        // Cancel org if it exists
-        await Organization.findOneAndUpdate(
-           { stripe_subscription_id: sub.id },
-           { status: 'canceled' }
-        )
-        break
-      }
-      default:
+      case 'customer.subscription.deleted':
+        await syncSubscription({...object, status: 'canceled'})
         break
     }
-  } catch (err) {
-    console.error('[stripe] webhook handler error:', err.message)
+    res.json({received: true})
+  } catch {
+    // Acknowledge only completed writes so a delivery can repair partial failures.
+    res.status(500).json({error: 'Subscription synchronization failed.'})
   }
-
-  res.json({ received: true })
 }
 
 export default router

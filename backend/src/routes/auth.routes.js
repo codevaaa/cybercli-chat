@@ -1,3 +1,4 @@
+import { listApplications } from './careers.routes.js'
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { refreshEditorSession } from '../services/auth/editorSession.js'
@@ -7,6 +8,12 @@ import { requireAuth } from '../middleware/auth.js'
 import supabase from '../config/supabase.js'
 import User from '../models/User.js'
 import UserSettings from '../models/UserSettings.js'
+import CodicDevice from '../models/CodicDevice.js'
+import CodicAuthHandoff from '../models/CodicAuthHandoff.js'
+import UsageAnalytics from '../models/UsageAnalytics.js'
+import UsageLog from '../models/UsageLog.js'
+import CodicProfile from '../models/CodicProfile.js'
+import CodicDirectUsage from '../models/CodicDirectUsage.js'
 import Thread from '../models/Thread.js'
 import Message from '../models/Message.js'
 import ApiKey from '../models/ApiKey.js'
@@ -133,6 +140,7 @@ router.delete('/sessions/:id', requireAuth, (req, res) => {
 // DELETE /api/v1/auth/delete-account
 // Securely deletes user account from Supabase Auth and purges MongoDB records
 router.delete('/delete-account', requireAuth, async (req, res, next) => {
+  if (req.user.viaApiKey) return res.status(403).json({ error: 'Sign in to manage your account.' })
   try {
     const userId = req.user.id
     if (!userId) {
@@ -142,13 +150,19 @@ router.delete('/delete-account', requireAuth, async (req, res, next) => {
     // 1. Delete from Supabase Auth via Admin Client
     const { error: authError } = await supabase.auth.admin.deleteUser(userId)
     if (authError) {
-      console.error('[DeleteAccount] Supabase delete user error:', authError)
-      return res.status(500).json({ error: `Auth deletion failed: ${authError.message}` })
+      return res.status(500).json({ error: 'Could not delete your login.' })
     }
 
     // 2. Wipe all associated data from MongoDB
     await Promise.all([
+      User.deleteOne({ supabase_id: userId }),
+      CodicAuthHandoff.deleteMany({ user_id: userId }),
+      CodicDevice.deleteMany({ user_id: userId }),
+      UsageAnalytics.deleteMany({ user_id: userId }),
+      UsageLog.deleteMany({ userId }),
       UserSettings.deleteOne({ user_id: userId }),
+      CodicProfile.deleteOne({ _id: userId }),
+      CodicDirectUsage.deleteMany({user_id:userId}),
       Thread.deleteMany({ user_id: userId }),
       Message.deleteMany({ user_id: userId }),
       ApiKey.deleteMany({ user_id: userId }),
@@ -160,7 +174,6 @@ router.delete('/delete-account', requireAuth, async (req, res, next) => {
       ImageUsage.deleteMany({ identifier: userId }),
     ])
 
-    console.log(`[DeleteAccount] Purged all full-stack records for user: ${userId}`)
     res.json({ success: true, message: 'Account and associated data deleted successfully' })
   } catch (err) {
     next(err)
@@ -179,6 +192,8 @@ function requireAdmin(req, res, next) {
   if (!isAdmin(req)) return res.status(403).json({ error: 'Admin access required' })
   next()
 }
+
+router.get('/admin/careers', requireAuth, requireAdmin, (req,res,next) => req.user?.viaApiKey ? res.sendStatus(403) : next(), listApplications)
 
 // List users (paginated, newest first). Optional ?status= and ?q= filters.
 router.get('/admin/users', requireAuth, requireAdmin, async (req, res, next) => {

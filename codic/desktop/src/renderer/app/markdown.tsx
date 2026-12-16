@@ -1,3 +1,4 @@
+import { settingsClient } from './settingsClient'
 import { Fragment, useState, type ReactNode } from 'react'
 
 // Small, safe Markdown renderer: headings, paragraphs, lists, block quotes, fenced code, inline code,
@@ -107,10 +108,20 @@ export function parseInline(text: string): Inline[] {
   return out
 }
 
-export function openLink(href: string): void {
+export function openLink(href: string, event?: Pick<MouseEvent,'ctrlKey'|'metaKey'|'shiftKey'|'altKey'>): void {
   const safe = safeHref(href)
   if (!safe) return
-  // The main process window-open handler only lets https links through to the default browser.
+  let target: URL
+  try { target = new URL(safe) } catch { return }
+  const local = ['127.0.0.1','localhost','[::1]'].includes(target.hostname)
+  const preference = local ? 'open-local-url-in-target-preference' : 'open-link-in-target-preference'
+  const shortcut = settingsClient.getSnapshot()['external-browser-link-shortcut']
+  const primary = event?.ctrlKey || event?.metaKey
+  const external = shortcut === 'alt' ? event?.altKey : shortcut === 'primary' ? primary : shortcut === 'primary-shift' && primary && event?.shiftKey
+  if (!external && settingsClient.getSnapshot()[preference] === 'in-app-browser' && /^https?:$/.test(target.protocol)) {
+    window.dispatchEvent(new CustomEvent('codic-open-url',{detail:target.href}))
+    return
+  }
   window.open(safe, '_blank', 'noopener,noreferrer')
 }
 
@@ -125,7 +136,7 @@ function renderInline(nodes: Inline[], keyPrefix = ''): ReactNode[] {
       case 'link': {
         const href = safeHref(n.href)
         return href
-          ? <a key={k} href={href} onClick={(e) => { e.preventDefault(); openLink(href) }}>{renderInline(n.children, `${k}-`)}</a>
+          ? <a key={k} href={href} onClick={(e) => { e.preventDefault(); openLink(href,e) }}>{renderInline(n.children, `${k}-`)}</a>
           : <span key={k}>{renderInline(n.children, `${k}-`)}</span>
       }
     }

@@ -25,7 +25,14 @@ async function showAccount() {
 }
 async function init() {
   await initTheme()
-  const { settings = {}, writingGoals = {} } = await chrome.storage.local.get(['settings', 'writingGoals'])
+  const { settings = {}, writingGoals = {}, writingConsent } = await chrome.storage.local.get(['settings', 'writingGoals', 'writingConsent'])
+  $('cloud-checks').checked = writingConsent === true
+  $('cloud-checks').onchange = async () => {
+    try {
+      await chrome.storage.local.set({ writingConsent: $('cloud-checks').checked })
+      notify('Cloud checking preference saved.')
+    } catch { $('cloud-checks').checked = !$('cloud-checks').checked; notify('Could not save preferences. Please try again.') }
+  }
   $('dictionary').value = (settings.dictionary || []).join('\n')
   $('disabled-sites').value = (settings.disabledSites || []).join('\n')
   $('save-dictionary').onclick = () => { const words = CodevaWriting.dictionaryWords($('dictionary').value); $('dictionary').value = words.join('\n'); saveSetting('settings', 'dictionary', words) }
@@ -33,7 +40,7 @@ async function init() {
   $('theme').value = settings.theme || 'system'
   $('theme').onchange = () => saveSetting('settings', 'theme', $('theme').value)
   document.querySelectorAll('[data-setting]').forEach(input => {
-    input.checked = settings[input.dataset.setting] !== false
+    input.checked = input.dataset.setting === 'smartCompose' ? settings.smartCompose === true : settings[input.dataset.setting] !== false
     input.onchange = () => saveSetting('settings', input.dataset.setting, input.checked)
   })
   document.querySelectorAll('[data-goal]').forEach(select => {
@@ -46,7 +53,11 @@ async function init() {
     const { authToken: token } = await chrome.storage.local.get('authToken'); if (!token) return
     await chrome.storage.local.remove(accountKey(token)); notify('This account’s local history was cleared.');
   }
-  chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.authToken) showAccount() })
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return
+    if (changes.authToken) showAccount()
+    if (changes.writingConsent) $('cloud-checks').checked = changes.writingConsent.newValue === true
+  })
   await showAccount()
 }
 init().catch(() => notify('Settings could not load. Reopen this page to try again.'))

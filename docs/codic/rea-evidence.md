@@ -1,9 +1,76 @@
 # Codic REA Evidence Ledger
 
-Status date: 2026-11-12
-Purpose: turn public Codex feature references and any later authorized REA observations into Codic requirements and acceptance checks.
+Updated 2026-12-12. This ledger connects desktop references to Codic requirements and acceptance checks.
 
-## Evidence boundary
+## DeepAI Code desktop on Windows, 2026-12-12
+
+The local executable reported product version `0.3.59.0`. The user supplied 20 screenshots. Their screen layout, labels and controls are visual references. Account identifiers, chats, balances and sample models are excluded from Codic fixtures. Codic uses its own artwork, gateway, account information and project state.
+
+REA was installed from `morluto/rea` at `90ee944448d4456106c53ddf9d524cd4f1806b2a`. Static observations remain on the development machine outside the release.
+
+| Source | REA evidence ID | Interpretation |
+|---|---|---|
+| Electron shell | `ev_911744e95604b4d9b81be1db06f8247a429a39f7e9d352daaa67d00c85cbedee` | Nine integrity contradictions limit confidence. |
+| Client application | `ev_91a2b48f2984bdd53ddd104521a59c30224b3011e5539807561a1e2c8850bfd3` | Seventeen contradictions. The investigation covered composer commands, prompt editing, branch selection, browser launch and diff review. |
+
+The screenshots establish visible states only. Codic has independent acceptance tests. Neither the static evidence nor the screenshots validate private services or exact behavioral parity.
+
+| User screenshots | Codic surface | Checks and limits |
+|---|---|---|
+| 1, 2 | Tab strip, browser launcher and six tools | Load a loopback page in a native child view, navigate, go back, switch tabs, open settings and verify a 390 px viewport. Capture the visible page into a reviewable draft. Browsing is user controlled. |
+| 3, 8, 9, 19 | New chat, project details, context and timeline | Inspect the composer and project card at desktop size. Exercise a scratch project, read-only chat, goal cap and approved edit. A project with Git history is needed to exercise branch and commit actions. |
+| 4, 5, 20 | Account menu and usage | Exercise the account menu and limits. The chart uses Codeva account data and UTC days. There is no inferred usage for unrelated local apps. |
+| 6 | Attach menu | Verify separate text files with the same name, folder selection, excluded files, a project PNG, browser JPEG and voice input through the gateway fixture. |
+| 7, 10–13 | Settings, integrations, providers, snapshots | Check settings routes, the browser viewport, composer fallback after hiding a model and a saved transcript PNG. Cross-app recording and device emulation are outside the verified flows. |
+| 14–18 | Appearance, project and general preferences | Review theme swatches, typography, project selection and persisted read-only mode. Cloud history synchronization remains unverified. |
+
+### Desktop 0.2.5 follow-up
+
+Settings → Integrations allows up to 12 named browser profiles. Profile labels persist locally. Sessions live in memory until quit or sign-out. Removing a name stops future selection and leaves existing tabs open. A new tab can override the default before its first navigation.
+
+The packaged Electron walkthrough uses one loopback site. A localStorage marker survives reopening the same named profile. Default and two private tabs each start without the marker. The walkthrough also checks a 390 px viewport, Chromium zoom factors of 1.25 and 1.0, and removal of the selected profile. 330 desktop unit tests and 45 packaged checks passed.
+
+### Desktop 0.2.4 follow-up
+
+Provider settings and the composer share favorite grouping. Search narrows bulk visibility actions. The arrow buttons swap adjacent matches within a group and preserve unrelated models. In a custom provider, select a visible model under New chats and choose Make default. Hiding that default shows a warning. Choose another model explicitly to resume with a visible default. Project or thread choices still take precedence.
+
+Provider setup now identifies invalid fields, focuses them and suggests an available ID for duplicates. The client can retry once without stream_options when an HTTP 400 or 422 validation response explicitly rejects that option. It keeps the original endpoint, model and chat content. The provider instance remembers this for subsequent tool rounds. Missing usage stays unreported. Authentication errors, timeouts, rate limits and incomplete streams do not trigger this retry.
+
+Additional references include four companion and profile screenshots and eleven workspace and provider screenshots. The app uses independently implemented controls and artwork.
+
+- The three-step provider dialog saves account-specific, encrypted endpoint settings. Compatible Chat Completions services can list models or use manually supplied IDs and context sizes. The Windows walkthrough discovers a model, checks the connection, adds a second model manually, hides it and selects the original in chat. A loopback service requests a file read and confirms its contents. It also verifies that a selected local guide reached that request. No paid provider is called.
+- The sidebar test opens one chat menu, creates a section, moves a chat into it, previews a timeline entry and displays detected editors. Opening each installed editor remains a manual check.
+- Run `npm.cmd run skills:import` from the desktop folder to refresh local copies. The importer keeps attribution, ignores links and private or unsupported files, and preserves local edits. Guides are selected per message. They do not install external tools or run scripts automatically.
+- The website uses a one-time ticket bound to the desktop sign-in request. The API integration suite checks the web redirect helper, the desktop parser, ticket consumption and account registration against disposable MongoDB. Live OAuth and operating-system protocol registration require an installed build.
+- The desktop checks the release catalog after launch and every six hours when enabled. Use `npm.cmd run dist:win:signed` with a release signing certificate to build for publication. The signed installer, matching manifest and catalog must be available before an automatic update can be installed. This local build is unsigned and uses manual installation.
+- The browser tour at `/codic` has six examples. The account page at `/codic/account` displays Codeva usage, registered devices and profile visibility. Desktop users can opt in per provider to sync reported counts. The Custom APIs view keeps these separate from metered Codeva usage. The account test verifies that switching a profile back to private removes public access.
+
+### Repeating the Windows checks
+
+Use the initialized `cybercoder` submodule pinned at `d4dceb9559de66efa5a0edc5fb8d3ee474dcf767`. Desktop npm lifecycle scripts check the runtime patch and apply it once. A conflicting checkout stops preparation. The test stack requires backend dependencies, Node with module mocks and a cached MongoDB binary. Set `MONGOMS_SYSTEM_BINARY` to the local executable if it is outside the cache.
+
+Run in PowerShell from the upgrade worktree root.
+
+```powershell
+Push-Location backend
+node --experimental-test-module-mocks --test src/routes/coder.routes.test.js
+Pop-Location
+Push-Location codic/desktop
+npm.cmd test
+npm.cmd run dist:win
+Get-FileHash -Algorithm SHA256 -LiteralPath 'release/Codic Setup 0.2.5.exe'
+Get-Content -LiteralPath 'release/Codic Setup 0.2.5.exe.sha256'
+$env:CODIC_STACK_TEST = '1'
+& .\node_modules\.bin\playwright.cmd test
+node scripts/preview-walkthrough.mjs
+Pop-Location
+```
+
+Playwright launches the unpacked build in a temporary profile and saves UI captures under `codic/desktop/test-results/walkthrough`. Its local Express fixture exercises Codic routes and a disposable MongoDB database. Authentication, speech transcription and model responses are simulated. Most route tests check rendering. The signed-in workflow checks actual browser state, submitted content, approvals, writes, model settings, snapshots and logout. Installer execution, real provider accounts and production deployment require separate verification.
+
+The gallery at `codic/desktop/release/preview/index.html` links 62 selected desktop captures. It can be regenerated after each complete run. The signed-in test also checks two capture drafts independently, confirms the comment position received by the model fixture, and verifies the project card leaves the goal control accessible.
+
+## Earlier Codex evidence boundary, 2026-11-12
 
 One local Codex executable was selected through REA, but no useful code or runtime analysis has been completed. Its target metadata identifies an x86-64 PE executable with SHA-256 `83f5c2dd2ac2902e0d96ba5d8ccdd27d513f57df4a9ab73e06a5a518028e9a2f`; its product version could not be resolved. The native analysis provider is unavailable on this host: Ghidra is not configured, Hopper does not support this Windows host, and IDA is not configured. REA returned no Evidence ID for target selection or the unavailable overview. No Codex UI flow, source path, or private service behavior has been observed. **Do not describe any Codex UI or internal behavior as directly observed.** Feature statements below remain based on public OpenAI documentation unless a later record adds actual evidence.
 

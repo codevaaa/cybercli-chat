@@ -44,13 +44,15 @@ const SystemStatusPage = lazy(() => import('@pages/public/SystemStatusPage'))
 const DownloadsPage = lazy(() => import('@pages/public/DownloadsPage'))
 const DownloadWindowsPage = lazy(() => import('@pages/public/DownloadWindowsPage'))
 const DownloadCodicPage = lazy(() => import('@pages/public/DownloadCodicPage'))
+const WorkspaceHome = lazy(() => import('@pages/app/WorkspaceHome'))
+const CodicAccountPage = lazy(() => import('@pages/app/CodicAccountPage'))
+const CodicPublicProfile = lazy(() => import('@pages/app/CodicProfile').then(page => ({ default: page.CodicPublicProfile })))
 const DownloadMacPage = lazy(() => import('@pages/public/DownloadMacPage'))
 const DownloadLinuxPage = lazy(() => import('@pages/public/DownloadLinuxPage'))
 const CouncilModePage = lazy(() => import('@pages/public/CouncilModePage'))
 const UpgradePage = lazy(() => import('@pages/public/UpgradePage'))
 const ApiKeysPage = lazy(() => import('@pages/public/ApiKeysPage'))
 const HelpPage = lazy(() => import('@pages/public/HelpPage'))
-const ProvidersPage = lazy(() => import('@pages/public/ProvidersPage'))
 const ChromeExtensionPage = lazy(() => import('@pages/public/ChromeExtensionPage'))
 const ExtensionDocsPage = lazy(() => import('@pages/public/ExtensionDocsPage'))
 const CliLoginPage = lazy(() => import('@pages/public/CliLoginPage'))
@@ -69,7 +71,6 @@ const AuthCallbackPage = lazy(() => import('@pages/auth/AuthCallbackPage'))
 const ExtensionConnectPage = lazy(() => import('@pages/auth/ExtensionConnectPage'))
 
 const ChatPage = lazy(() => import('@pages/app/ChatPage'))
-const AnonymousChatPage = lazy(() => import('@pages/app/AnonymousChatPage'))
 const SettingsPage = lazy(() => import('@pages/app/SettingsPage'))
 const OrgDashboardPage = lazy(() => import('@pages/app/OrgDashboardPage'))
 const ProfilePage = lazy(() => import('@pages/app/ProfilePage'))
@@ -87,9 +88,10 @@ const PlaygroundPage = lazy(() => import('@pages/app/PlaygroundPage'))
 
 const PUBLIC_PATHS = [
   '/', '/features', '/models', '/pricing', '/contact', '/about',
-  '/careers', '/affiliate', '/blog', '/docs', '/privacy-policy', '/codic', '/downloads/codic',
+  '/vscode-extension', '/careers', '/affiliate', '/blog', '/docs', '/privacy-policy', '/codic', '/downloads/codic',
   '/terms-of-service', '/cookie-policy', '/acceptable-use', '/gdpr',
   '/changelog', '/api-reference', '/developers', '/status', '/downloads',
+  '/downloads/windows', '/downloads/linux', '/downloads/mac', '/chrome-extension', '/providers', '/help',
   '/product', '/login', '/subscribe', '/council-mode',
   '/legal/consumer-terms', '/legal/commercial-terms', '/legal/privacy', '/legal/aup',
   '/responsible-disclosure-policy', '/trust', '/research', '/company', '/usage-limit-best-practices',
@@ -115,7 +117,7 @@ function App() {
     const isPublic =
       PUBLIC_PATHS.includes(location.pathname) ||
       AUTH_PATHS.some((p) => location.pathname.startsWith(p)) ||
-      location.pathname.startsWith('/blog/') ||
+      (location.pathname.startsWith('/blog/') || location.pathname.startsWith('/careers/')) ||
       location.pathname.startsWith('/docs/') ||
       location.pathname.startsWith('/features/') ||
       location.pathname.startsWith('/models/')
@@ -174,7 +176,7 @@ function App() {
   const isPublicRoute = () => {
     return PUBLIC_PATHS.includes(location.pathname)
       || AUTH_PATHS.some(p => location.pathname.startsWith(p))
-      || location.pathname.startsWith('/blog/')
+      || (location.pathname.startsWith('/blog/') || location.pathname.startsWith('/careers/'))
       || location.pathname.startsWith('/docs/')
       || location.pathname.startsWith('/features/')
       || location.pathname.startsWith('/models/')
@@ -184,7 +186,7 @@ function App() {
   return (
     <div className="min-h-screen bg-background-primary text-foreground-primary">
       {isPublicRoute() && !location.pathname.startsWith('/auth') && <Navbar />}
-      <main>
+      <main id="site-content" tabIndex={-1}>
         <ErrorBoundary>
         <Suspense fallback={<div className="min-h-[45vh] flex items-center justify-center gap-3 p-6 text-foreground-muted" role="status" aria-live="polite"><span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" aria-hidden="true" /><span>Loading page…</span></div>}>
         <Routes>
@@ -199,6 +201,7 @@ function App() {
           <Route path="/pricing" element={<PublicLayout><PricingPage /></PublicLayout>} />
           <Route path="/contact" element={<PublicLayout><ContactPage /></PublicLayout>} />
           <Route path="/about" element={<PublicLayout><AboutPage /></PublicLayout>} />
+          <Route path="/careers/:role/:step?" element={<PublicLayout><CareersPage /></PublicLayout>} />
           <Route path="/careers" element={<PublicLayout><CareersPage /></PublicLayout>} />
           <Route path="/affiliate" element={<PublicLayout><AffiliatePage /></PublicLayout>} />
           <Route path="/blog" element={<PublicLayout><BlogPage /></PublicLayout>} />
@@ -228,6 +231,8 @@ function App() {
           <Route path="/status" element={<PublicLayout><SystemStatusPage /></PublicLayout>} />
           <Route path="/downloads" element={<PublicLayout><DownloadsPage /></PublicLayout>} />
           <Route path="/codic" element={<PublicLayout><DownloadCodicPage /></PublicLayout>} />
+          <Route path="/codic/account" element={<ProtectedRoute returnTo="/codic/account"><CodicAccountPage /></ProtectedRoute>} />
+          <Route path="/codic/u/:username" element={<CodicPublicProfile />} />
           <Route path="/downloads/codic" element={<Navigate to="/codic" replace />} />
           <Route path="/downloads/windows" element={<PublicLayout><DownloadWindowsPage /></PublicLayout>} />
           <Route path="/downloads/mac" element={<PublicLayout><DownloadMacPage /></PublicLayout>} />
@@ -236,8 +241,9 @@ function App() {
           <Route path="/upgrade" element={<UpgradePage />} />
           <Route path="/api-keys" element={<ApiKeysPage />} />
           <Route path="/help" element={<PublicLayout><HelpPage /></PublicLayout>} />
-          <Route path="/providers" element={<PublicLayout><ProvidersPage /></PublicLayout>} />
+          <Route path="/providers" element={<Navigate to="/status#providers" replace />} />
           <Route path="/chrome-extension" element={<PublicLayout><ChromeExtensionPage /></PublicLayout>} />
+          <Route path="/vscode-extension" element={<Navigate to="/docs/vscode-extension" replace />} />
           <Route path="/docs/vscode-extension" element={<PublicLayout><ExtensionDocsPage /></PublicLayout>} />
           <Route path="/login" element={<CliLoginPage />} />
           <Route path="/subscribe" element={<CliSubscribePage />} />
@@ -259,13 +265,13 @@ function App() {
 
           {/* ── Protected App Routes (no Lenis — native scroll for chat) ── */}
           <Route path="/chat/:threadId?" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
-          <Route path="/anonymous-chat" element={<ProtectedRoute><AnonymousChatPage /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
           <Route path="/app/org" element={<ProtectedRoute><OrgDashboardPage /></ProtectedRoute>} />
           {/* Catch-all for every settings sub-tab (account, connectors, usage,
               capabilities, billing, api-keys, personas, security, invite…) so no
               tab ever renders a blank screen. SettingsPage maps the path → tab. */}
           <Route path="/settings/*" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
+          <Route path="/workspace" element={<ProtectedRoute><WorkspaceHome /></ProtectedRoute>} />
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
           <Route path="/library" element={<ProtectedRoute><LibraryPage /></ProtectedRoute>} />
           <Route path="/agents" element={<ProtectedRoute><AgentsPage /></ProtectedRoute>} />
@@ -283,7 +289,7 @@ function App() {
         </Suspense>
         </ErrorBoundary>
       </main>
-      {isPublicRoute() && !window.location.pathname.startsWith('/auth') && <Footer />}
+      {isPublicRoute() && !location.pathname.startsWith('/auth') && <Footer />}
       <CookieConsent />
       <DesktopUpdateNotification />
     </div>

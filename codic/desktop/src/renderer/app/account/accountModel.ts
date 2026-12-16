@@ -40,10 +40,11 @@ export function accountMenuEntries(signedIn: boolean): AccountMenuEntry[] {
   ]
 }
 /** The install/download row shown at the top of the account menu while an app update is pending. Null when there is nothing to do. */
-export interface UpdateAffordance { label: string; action: 'install' | 'download' | 'busy' }
+export interface UpdateAffordance { label: string; action: 'install' | 'download' | 'busy' | 'manual' }
 export function updateAffordance(update: CodicUpdateCheck | null): UpdateAffordance | null {
   if (!update) return null
   switch (update.phase) {
+    case 'manual': return { label: 'Get Codic ' + update.latestVersion + ' from the website', action: 'manual' }
     case 'downloaded': return { label: 'Restart to update Codic', action: 'install' }
     case 'downloading': return { label: `Downloading update\u2026 ${Math.round(update.percent ?? 0)}%`, action: 'busy' }
     case 'available': return { label: `Update to ${update.latestVersion ?? 'the latest version'}`, action: 'download' }

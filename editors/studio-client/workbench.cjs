@@ -1,5 +1,7 @@
 'use strict';
 const { createHash } = require('node:crypto');
+const { secretFile } = require('./chat.cjs');
+const { secretText } = require('./features.cjs');
 const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
 async function ghost(client, body, cancellation) {
   if (cancellation?.isCancellationRequested) { return ''; }
@@ -31,6 +33,9 @@ function registerWorkbench(vscode, context, { client, controller, refresh, openP
 		const instruction = typeof providedInstruction === 'string' ? providedInstruction : await vscode.window.showInputBox({ prompt: 'Tell MrCodevaa how to change this selection', ignoreFocusOut: true });
 		if (!instruction) { return; }
 		const file = vscode.workspace.asRelativePath(editor.document.uri, false).replace(/\\/g, '/');
+		if (!vscode.workspace.isTrusted || !vscode.workspace.getWorkspaceFolder(editor.document.uri) || secretFile(file) || secretText(instruction)) {
+			throw new Error('Use a trusted workspace file and remove credentials from the instruction.');
+		}
 		const record = await client().request(`/studio/projects/${controller.projectId}/inline`, 'POST', { path: file, before_sha256: hash(editor.document.getText()), selection: { start: editor.document.offsetAt(editor.selection.start), end: editor.document.offsetAt(editor.selection.end) }, instruction });
 		await showReview(record.dossier.editor_reviews.at(-1)); await refresh();
 	});
@@ -81,8 +86,11 @@ function registerWorkbench(vscode, context, { client, controller, refresh, openP
 	context.subscriptions.push(vscode.languages.registerInlineCompletionItemProvider({ scheme: 'file' }, {
 		async provideInlineCompletionItems(document, position, _, token) {
 			if (!vscode.workspace.getConfiguration('codeva').get('localTabEnabled') || !controller.projectId) { return []; }
+			if (!vscode.workspace.isTrusted || !vscode.workspace.getWorkspaceFolder(document.uri) || secretFile(vscode.workspace.asRelativePath(document.uri, false))) return [];
 			const offset = document.offsetAt(position), text = document.getText();
-			const completion = await ghost(client(), { prefix: text.slice(Math.max(0, offset - 8000), offset), suffix: text.slice(offset, offset + 2000) }, token);
+			const prefix = text.slice(Math.max(0, offset - 8000), offset), suffix = text.slice(offset, offset + 2000);
+			if (secretText(prefix + suffix)) return [];
+			const completion = await ghost(client(), { prefix, suffix }, token);
 			return completion ? [new vscode.InlineCompletionItem(completion, new vscode.Range(position, position))] : [];
 		}
 	}));

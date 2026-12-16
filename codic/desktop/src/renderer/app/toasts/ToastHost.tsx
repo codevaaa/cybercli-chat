@@ -10,16 +10,18 @@ export function UpdateToast() {
     void app.getUpdateState().then(setState).catch(() => undefined)
     return app.onUpdateState(setState)
   }, [])
-  if (!state || !['available', 'downloading', 'downloaded'].includes(state.phase) || dismissed === `${state.phase}:${state.latestVersion}`) return null
+  if (!state || !['available', 'manual', 'downloading', 'downloaded'].includes(state.phase) || dismissed === `${state.phase}:${state.latestVersion}`) return null
   const app = window.codic.app
+  const failed = (error: Error) => toasts.push({ kind: 'error', title: 'Update could not continue', body: error.message, actionHash: '#/settings/about', actionLabel: 'Settings' })
   return (
     <div className="cx-toast cx-update-toast" role="status">
       <div className="cx-toast-text">
         <strong>{state.phase === 'downloaded' ? 'Update ready' : state.phase === 'downloading' ? `Downloading update${state.percent !== null ? ` (${Math.round(state.percent)}%)` : ''}` : 'Update available'}</strong>
         <span className="cx-muted">{state.latestVersion ? `Codic ${state.latestVersion}` : state.message}</span>
       </div>
-      {state.phase === 'available' && <button type="button" className="cx-button primary" onClick={() => void app.downloadUpdate().catch(() => undefined)}>Download</button>}
-      {state.phase === 'downloaded' && <button type="button" className="cx-button primary" onClick={() => void app.installUpdate()}>Restart to update</button>}
+      {state.phase === 'manual' && <button type="button" className="cx-button primary" onClick={() => void app.openWebsite('/downloads/codic').catch(failed)}>Open downloads</button>}
+      {state.phase === 'available' && <button type="button" className="cx-button primary" onClick={() => void app.downloadUpdate().catch(failed)}>Download</button>}
+      {state.phase === 'downloaded' && <button type="button" className="cx-button primary" onClick={() => void app.installUpdate().catch(failed)}>Restart to update</button>}
       <button type="button" className="cx-link" aria-label="Dismiss update notice" onClick={() => setDismissed(`${state.phase}:${state.latestVersion}`)}>&times;</button>
     </div>
   )

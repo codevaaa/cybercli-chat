@@ -1,3 +1,4 @@
+import { languageName } from '../lib/languages.js'
 /**
  * settingsStore — Global Zustand store for user settings (theme, language, font).
  * Replaces scattered localStorage reads with a single reactive source of truth.
@@ -25,31 +26,31 @@ const useSettingsStore = create(
       /**
        * Set theme and apply it immediately to the DOM + localStorage
        */
-      setTheme: (theme) => {
+      setTheme: (theme, sync = true) => {
         const resolved = applyAppearanceTheme(theme)
         // Also write to legacy key for index.html FOUC script
         localStorage.setItem('setting_theme', theme)
         set({ theme })
         // Fire backend save (fire-and-forget)
-        api.patch('/settings', { appearance: theme }).catch(() => {})
+        if (sync) api.patch('/settings', { appearance: theme }).catch(() => {})
       },
 
       /**
        * Set language and persist. Triggers re-render in all consumers.
        */
-      setLanguage: (code, name) => {
+      setLanguage: (code, name, sync = true) => {
         // Write legacy keys for speech recognition / TTS compatibility
         localStorage.setItem('user_language', code)
         localStorage.setItem('user_language_name', name || code)
         set({ language: code, languageName: name || code })
         // Sync to backend
-        api.patch('/settings', { language: code.toLowerCase() }).catch(() => {})
+        if (sync) return api.patch('/settings', { language: code.toLowerCase() }).then(()=>true,()=>false)
       },
 
       /**
        * Set chat font and apply to DOM
        */
-      setChatFont: (font) => {
+      setChatFont: (font, sync = true) => {
         const root = document.documentElement
         root.classList.remove('font-sans', 'font-serif', 'font-mono')
         const fontVal = font.toLowerCase()
@@ -63,13 +64,13 @@ const useSettingsStore = create(
         set({ chatFont: font })
         // Map to backend format
         const backendFont = fontVal.includes('serif') ? 'serif' : fontVal.includes('mono') ? 'mono' : 'inter'
-        api.patch('/settings', { chat_font: backendFont }).catch(() => {})
+        if (sync) api.patch('/settings', { chat_font: backendFont }).catch(() => {})
       },
 
       /**
        * Set voice preference
        */
-      setVoice: (voice) => {
+      setVoice: (voice, sync = true) => {
         localStorage.setItem('tts_voice', voice.toLowerCase())
         set({ voice })
         const voiceMap = {
@@ -77,17 +78,17 @@ const useSettingsStore = create(
           'Sahadeva Pro (Gemini Pro)': 'gemini_pro',
           'Vayu (Mistral Large)': 'mistral_large',
         }
-        api.patch('/settings', { voice: voiceMap[voice] || voice.toLowerCase() }).catch(() => {})
+        if (sync) api.patch('/settings', { voice: voiceMap[voice] || voice.toLowerCase() }).catch(() => {})
       },
 
       /**
        * Set voice speed
        */
-      setVoiceSpeed: (speed) => {
+      setVoiceSpeed: (speed, sync = true) => {
         const speedMap = { slow: '0.85', normal: '1.0', fast: '1.25' }
         localStorage.setItem('tts_speed', speedMap[speed.toLowerCase()] || '1.0')
         set({ voiceSpeed: speed })
-        api.patch('/settings', { voice_speed: speed.toLowerCase() }).catch(() => {})
+        if (sync) api.patch('/settings', { voice_speed: speed.toLowerCase() }).catch(() => {})
       },
 
       /**
@@ -107,6 +108,8 @@ const useSettingsStore = create(
           if (data.language) {
             const code = data.language.toUpperCase()
             updates.language = code
+            updates.languageName = languageName(code)
+            localStorage.setItem('user_language_name',updates.languageName)
             localStorage.setItem('user_language', code)
           }
           if (data.chat_font) {

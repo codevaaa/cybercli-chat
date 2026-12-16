@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react'
+import { toasts } from './toasts/toastStore'
 import { callAppServer } from './appServerClient'
 import type { ApprovalDecision, PendingServerRequest, Thread, UserInput } from './protocol'
 import { threadStore } from './threadStore'
@@ -8,11 +10,43 @@ export interface TurnOptions {
   effort?: string | null
   approvalPolicy?: string | null
   sandbox?: string | null
+  goal?: string
   planMode?: boolean
 }
 
 /** Follow-ups queued while a turn runs (followUpQueueMode = queue). Sent when the turn completes. */
-const queued = new Map<string, Array<{ input: UserInput[]; opts: TurnOptions }>>()
+interface FollowUp { input: UserInput[]; opts: TurnOptions; id: number; paused?: boolean; sending?: boolean; replaceTurn?: string }
+const queued = new Map<string, FollowUp[]>()
+let nextId = 0
+const empty: FollowUp[] = []
+const listeners = new Set<() => void>()
+function updateQueue(id: string, items: FollowUp[]) {
+  if (items.length) queued.set(id, items)
+  else queued.delete(id)
+  for (const notify of listeners) notify()
+}
+function subscribe(notify: () => void) {
+  listeners.add(notify)
+  return () => { listeners.delete(notify) }
+}
+export const useFollowUps = (id: string) => useSyncExternalStore(subscribe, () => queued.get(id) ?? empty)
+export function discardFollowUp(threadId: string, id: number) {
+  updateQueue(threadId, (queued.get(threadId) ?? []).filter(item => item.id !== id || item.sending))
+}
+export async function resumeFollowUps(threadId: string) {
+  const next = queued.get(threadId)?.[0]
+  if (!next || next.sending) return
+  const rest = () => (queued.get(threadId) ?? []).filter(item => item.id !== next.id)
+  updateQueue(threadId, [{ ...next, sending: true }, ...rest()])
+  try {
+    await callAppServer('turn/start', turnParams(threadId, next.input, next.opts))
+    updateQueue(threadId, rest())
+  } catch (error) {
+    if (!queued.get(threadId)?.some(item => item.id === next.id)) return
+    updateQueue(threadId, [{ ...next, sending: false, paused: true }, ...rest()])
+    toasts.push({ kind: 'error', title: 'Follow-up paused', body: error instanceof Error ? error.message : 'Try again from this chat.', actionHash: '#/local/' + encodeURIComponent(threadId), actionLabel: 'Open chat' })
+  }
+}
 
 export function queuedCount(threadId: string): number { return queued.get(threadId)?.length ?? 0 }
 
@@ -44,6 +78,7 @@ function turnParams(threadId: string, input: UserInput[], opts: TurnOptions) {
     ...(opts.effort ? { effort: opts.effort } : {}),
     ...(opts.approvalPolicy ? { approvalPolicy: opts.approvalPolicy } : {}),
     ...(opts.sandbox ? { sandboxPolicy: sandboxPolicyFor(opts.sandbox) } : {}),
+    ...(opts.goal ? { goal: opts.goal } : {}),
     ...(opts.planMode ? { collaborationMode: 'plan' } : {}),
   }
 }
@@ -65,12 +100,19 @@ export async function send(threadId: string, input: UserInput[], opts: TurnOptio
       await callAppServer('turn/steer', { threadId, expectedTurnId: plan.turnId, input })
       return 'steered'
     case 'queue':
-      queued.set(threadId, [...(queued.get(threadId) ?? []), { input, opts }])
+      updateQueue(threadId, [...(queued.get(threadId) ?? []), { id: ++nextId, input, opts }])
       return 'queued'
-    case 'interrupt-then-start':
-      await callAppServer('turn/interrupt', { threadId, turnId: plan.turnId })
-      await callAppServer('turn/start', turnParams(threadId, input, opts))
-      return 'started'
+    case 'interrupt-then-start': {
+      const replacement = { id: ++nextId, input, opts, replaceTurn: plan.turnId }
+      updateQueue(threadId, [replacement, ...(queued.get(threadId) ?? [])])
+      try {
+        await callAppServer('turn/interrupt', { threadId, turnId: plan.turnId })
+      } catch (error) {
+        discardFollowUp(threadId, replacement.id)
+        throw error
+      }
+      return 'queued'
+    }
   }
 }
 
@@ -92,15 +134,20 @@ export function wireQueueDrain(): void {
   if (drainWired || !window.codic?.appServer) return
   drainWired = true
   window.codic.appServer.onMessage((m) => {
-    if (m.kind !== 'notification' || m.method !== 'turn/completed') return
-    const threadId = (m.params as any)?.threadId
-    if (typeof threadId !== 'string') return
+    if (m.kind !== 'notification') return
+    const { threadId, turn } = m.params as { threadId?: string; turn?: { id: string; status: string } } ?? {}
+    if (!threadId) return
     const list = queued.get(threadId)
     if (!list?.length) return
-    const next = list.shift()!
-    if (!list.length) queued.delete(threadId)
-    void callAppServer('turn/start', turnParams(threadId, next.input, next.opts)).catch(() => undefined)
+    if (m.method === 'thread/deleted' || m.method === 'thread/archived') { updateQueue(threadId, []); return }
+    if (m.method !== 'turn/completed' || list[0].paused) return
+    if (turn?.status !== 'completed' && !(turn?.status === 'interrupted' && turn.id === list[0].replaceTurn)) {
+      updateQueue(threadId, list.map(item => ({ ...item, paused: true })))
+      return
+    }
+    void resumeFollowUps(threadId)
   })
+  window.codic.auth?.onSignedOut(() => { for (const id of queued.keys()) updateQueue(id, []) })
 }
 
 export const threadActions = {

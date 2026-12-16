@@ -1,0 +1,130 @@
+.codic-launch {
+  --paper: #f5f2ea;
+  --mute: #b5b4ac;
+  --line: #ffffff1e;
+  --ember: #ff956e;
+  background: #141413;
+  color: var(--paper);
+  padding: 100px 0 90px;
+  overflow: hidden;
+}
+.codic-launch :is(a, button, input):focus-visible { outline: 2px solid var(--ember); outline-offset: 4px }
+.codic-wrap { width: min(1180px, 88%); margin: auto }
+.codic-hero { display: grid; grid-template-columns: 47% 53%; align-items: center; padding: clamp(54px, 6vw, 108px) 0 }
+.codic-hero-body { position: relative; z-index: 2 }
+.codic-lockup { display: flex; align-items: center; gap: 11px; letter-spacing: -.045em; font-weight: 600; font-size: 23px }
+.codic-lockup span { font: 12px/1.4 'JetBrains Mono', monospace; color: #c2beb5; letter-spacing: -.015em; border-left: 1px solid #ffffff30; margin-left: 4px; padding-left: 16px }
+.codic-hero h1 { font-size: clamp(46px, 6.22vw, 86px); line-height: 1.045; letter-spacing: -.066em; font-weight: 500; margin: 28px 0 21px }
+.codic-hero em { display: block; color: #ffac8a; font-family: Georgia, serif; letter-spacing: -.063em; font-size: 1.12em }
+.codic-hero-body p { font-size: clamp(16px, 1.33vw, 19px); line-height: 1.6; color: var(--mute); max-width: 450px; text-wrap: pretty; letter-spacing: -.015em }
+.codic-actions { display: flex; gap: 12px; margin: 32px 0 20px }
+.codic-actions a { display: inline-flex; gap: 10px; align-items: center; padding: 0 20px; min-height: 49px; border-radius: 12px; font-size: 14px; font-weight: 550; background: #20201e; border: 1px solid var(--line) }
+.codic-actions a:first-child { color: #25140d; background: var(--ember) }
+.codic-actions a:hover { filter: brightness(1.12) }
+.codic-account, .codic-workflow a { color: #c3bfb6; font-size: 13px; display: inline-flex; gap: 5px; align-items: center }
+.codic-account:hover, .codic-workflow a:hover { color: var(--paper) }
+.codic-stage { position: relative; width: 110%; margin-left: -3%; aspect-ratio: 1.25; isolation: isolate }
+.codic-stage::before, .codic-stage::after { position: absolute; content: ''; z-index: -1; inset: -18%; pointer-events: none; background: radial-gradient(ellipse at 53% 45%, #ff88422f 0, #bf583024 29%, transparent 65%) }
+.codic-stage::after { inset: -9%; background: radial-gradient(#ffcfaf45 .8px, transparent 1.25px) center / 19px 19px; mask-image: radial-gradient(ellipse, black 18%, transparent 72%); }
+.codic-stage canvas, .codic-stage img { position: absolute; width: 100%; height: 100%; inset: 0 }
+.codic-screen-button { position: absolute; inset: 4% 8% 10%; cursor: pointer; border-radius: 20px; touch-action: pan-y }
+.codic-motion { position: absolute; bottom: 0; right: 6%; border-radius: 50%; border: 1px solid var(--line); background: #ffffff06; color: var(--mute); padding: 11px }
+.codic-motion:hover { background: #ffffff15 }
+.codic-hint { position: absolute; bottom: 9px; right: calc(6% + 52px); color: #b1aaa0; font: 12px/20px 'JetBrains Mono', monospace }
+.codic-tour { scroll-margin-top: 98px; padding-top: 43px; border-top: 1px solid var(--line) }
+.codic-tour-heading { display: flex; align-items: center; gap: 30px; justify-content: space-between; margin-bottom: 28px }
+.codic-launch h2 { font: 500 clamp(30px, 3vw, 40px)/1.15 'Inter', system-ui, sans-serif; letter-spacing: -.055em }
+.codic-picker { display: flex; flex-wrap: wrap; gap: 3px }
+.codic-picker button { display: inline-flex; align-items: center; gap: 8px; padding: 13px 14px; color: var(--mute); border-radius: 9px; font-size: 14px }
+.codic-picker button[aria-pressed=true] { color: #ffc0a4; background: #ff956e18 }
+.codic-picker button:hover { color: white }
+.codic-tour-frame { display: grid; grid-template-columns: .82fr 1.18fr; gap: 6%; align-items: center; padding: 48px 5%; border-radius: 24px; background: radial-gradient(ellipse at 90% 120%, #633326 0, transparent 59%), #1d1d1b; border: 1px solid var(--line) }
+.codic-tour-frame h3 { font-size: clamp(27px, 2.65vw, 38px); letter-spacing: -.045em; line-height: 1.19; font-weight: 500; max-width: 16ch; text-wrap: balance }
+.codic-tour-frame > div:first-child p, .codic-workflow p { color: var(--mute); margin-top: 15px; font-size: 15px; line-height: 1.67; text-wrap: pretty }
+.codic-demo { border: 1px solid #ffffff26; border-radius: 14px; background: #151515; box-shadow: 0 16px 35px #10080466; overflow: hidden; min-width: 0 }
+.codic-demo-bar { display: flex; align-items: center; gap: 8px; background: #252525; padding: 11px 16px; font-size: 14px; font-weight: 600 }
+.codic-demo-bar span { margin-left: auto; color: var(--mute); font-size: 12px; font-weight: 400 }
+.codic-demo-content { font: 14px/1.5 'Segoe UI', sans-serif; padding: 24px; min-height: 330px; display: flex; flex-direction: column; justify-content: center; gap: 18px; overflow-wrap: anywhere }
+.codic-demo-content:has(.codic-pets) { padding: 0 }
+.codic-user { align-self: end; padding: 9px 14px; border-radius: 16px; background: #303030 }
+.codic-diff { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font: 13px/1.5 'JetBrains Mono', monospace }
+.codic-diff div { padding: 10px 14px; background: #222 }
+.codic-diff div span { float: right; color: var(--mute) }
+.codic-diff code { display: block; background: #432925; color: #ffc1ad; padding: 6px 14px }
+.codic-diff code + code { background: #163631; color: #a4f0ca }
+.codic-controls, .codic-limit { display: flex; gap: 9px; align-items: center; flex-wrap: wrap }
+.codic-controls button, .codic-browser > div button { display: inline-flex; align-items: center; gap: 6px; background: #303030; border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px }
+.codic-controls button:first-of-type { margin-left: auto }
+.codic-controls .codic-yes { background: #9353fc }
+.codic-limit input { flex: 1; min-width: 75px; accent-color: #aa75ff }
+.codic-limit output { min-width: 23px; text-align: right }
+.codic-roles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px }
+.codic-roles span { color: var(--mute); padding: 6px 10px; border-radius: 7px; border: 1px solid var(--line) }
+.codic-roles span[data-active=true] { background: #ad7aff1f; color: #dec6ff; border-color: #9353fca6 }
+.codic-footnote { color: var(--mute); text-align: center }
+.codic-browser { display: grid; grid-template-columns: 1fr 1.2fr; gap: 18px; align-items: center }
+.codic-browser p { color: var(--mute); margin: 12px 0 }
+.codic-sample { position: relative; background: #d9e2b9; display: flex; flex-direction: column; min-height: 240px; align-items: center; border-radius: 13px; color: #2c3729; cursor: crosshair }
+.codic-sample span { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #2b2b2b; color: var(--paper); border-radius: 11px 11px 0 0 }
+.codic-sample strong { font: italic 36px Georgia, serif; letter-spacing: -.06em; margin: 43px 8px 12px }
+.codic-sample i { font-style: normal; display: inline-flex; align-items: center; gap: 6px; border-bottom: 1px solid currentColor }
+.codic-sample b { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: #7432e7; color: white; width: 25px; line-height: 25px }
+.codic-workflow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6%; padding: 70px 0 }
+.codic-workflow article > svg { color: var(--ember) }
+.codic-workflow h3 { margin-top: 20px; font-size: 20px; letter-spacing: -.03em; font-weight: 500 }
+.codic-workflow p { font-size: 14px; margin: 8px 0 }
+.codic-workflow a { color: var(--ember) }
+@media (max-width: 1023px) {
+  .codic-launch { padding-top: 60px }
+  .codic-tour-heading { align-items: flex-start; flex-direction: column; gap: 18px }
+  .codic-tour-frame { grid-template-columns: .75fr 1.25fr; gap: 4%; padding: 32px 3% }
+  .codic-demo-content { padding: 16px; font-size: 13px }
+}
+@media (max-width: 800px) {
+  .codic-wrap { width: min(90%, 600px) }
+  .codic-hero { grid-template-columns: 1fr; padding: 44px 0 30px; gap: 24px }
+  .codic-hero h1 { font-size: clamp(39px, 11.3vw, 66px); margin: 20px 0 16px }
+  .codic-lockup { font-size: 20px }
+  .codic-lockup img { width: 35px; height: 35px }
+  .codic-actions { margin: 22px 0 12px; gap: 8px }
+  .codic-actions a { padding: 0 14px; font-size: 13px; gap: 7px; min-height: 46px }
+  .codic-stage { margin: -3% 0 0; width: 100% }
+  .codic-motion { right: 0; bottom: -12px }
+  .codic-hint { right: 52px; bottom: -3px; font-size: 10px }
+  .codic-tour { padding-top: 30px }
+  .codic-tour-heading { margin-bottom: 18px }
+  .codic-tour-frame { grid-template-columns: 1fr; gap: 22px; padding: 24px 4% }
+  .codic-tour-frame h3 { max-width: none }
+  .codic-workflow { grid-template-columns: 1fr; gap: 26px; padding: 42px 0 }
+  .codic-workflow h3 { margin-top: 12px }
+  .codic-picker { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100% }
+  .codic-picker button { padding: 12px 6px; justify-content: center; font-size: 13px; gap: 5px }
+}
+@media (max-width: 500px) {
+  .codic-demo-content { padding: 14px; min-height: 0 }
+  .codic-diff { font-size: 11px }
+  .codic-diff code { padding: 7px }
+  .codic-controls { gap: 6px }
+  .codic-controls button { padding: 6px 9px }
+  .codic-browser { grid-template-columns: 1fr }
+  .codic-sample { min-height: 190px }
+  .codic-demo-bar { padding: 10px }
+  .codic-demo-bar span { font-size: 11px }
+}
+@media (max-width: 360px) {
+  .codic-actions a { padding: 0 9px }
+  .codic-limit input { width: 80px }
+}
+
+.codic-first{display:grid;grid-template-columns:1fr 1.3fr;gap:6vw;align-items:center;margin:80px auto}
+.codic-first h2{font:clamp(40px,4vw,68px)/1.1 Georgia,serif;letter-spacing:-.045em;margin:14px 0}
+.codic-first p{color:#bfbab5;font-size:17px;line-height:1.6;margin:18px 0}
+.codic-first a,.codic-first small{display:block;color:#eeac8a;font-size:14px;margin:12px 0}
+.codic-first a:hover{text-decoration:underline}
+.codic-draft{background:linear-gradient(110deg,#252221,#191817);border:1px solid #ffffff20;border-radius:22px;padding:clamp(18px,3vw,40px)}
+.codic-draft div{display:flex;gap:6px;flex-wrap:wrap}
+.codic-draft button{padding:10px 13px;border-radius:12px;background:#ffffff0c;font-size:14px}
+.codic-draft button[aria-pressed=true],.codic-draft>button{color:#21140f;background:#f5ad88}
+.codic-draft p{padding-block:22px;border-block:1px solid #ffffff20;color:#fff4ec}
+.codic-draft small{color:#b9b3ab}.codic-draft input{accent-color:#f5ad88}
+@media(max-width:790px){.codic-first{grid-template-columns:1fr}}

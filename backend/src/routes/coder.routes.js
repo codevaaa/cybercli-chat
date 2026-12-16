@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import UsageAnalytics from '../models/UsageAnalytics.js'
 import UserSettings from '../models/UserSettings.js'
+import codicProfileRoutes from './codicProfile.routes.js'
 import { codicReleaseCatalog } from '../services/downloads/codicRelease.js'
 import { requireAuth } from '../middleware/auth.js'
 import { llmGateway } from '../services/llm/gateway.js'
@@ -14,6 +15,8 @@ import { performWebSearch } from '../utils/webSearch.js'
 import { buildModelCatalog } from '../services/coder/catalog.js'
 import { createTurnLimiter, checkQuota, estimateTokens, getCoderCatalog, resolveCoderModel } from '../services/coder/turnCore.js'
 import { inputToChatMessages, toolsToChatTools, streamResponse } from '../services/coder/responses.js'
+import { parseSpec, specMessages, specRequestSchema } from '../services/coder/spec.js'
+import { requestLifetime } from '../services/llm/requestLifetime.js'
 
 // Model gateway for Codic desktop and the cybercoder CLI. The backend only
 // samples models; every tool runs on the client.
@@ -164,7 +167,10 @@ const privacyOf = settings => ({
   improveModels: Boolean(settings?.improve_ai),
   saveHistory: settings?.save_history !== false,
 })
-const usageQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(90).optional().default(30) })
+const usageQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(90).optional().default(30),
+  scope: z.enum(['account', 'codic']).default('account'),
+})
 const textSchema = z.object({
   kind: z.enum(['title', 'commit_message']),
   content: z.string().trim().min(1).max(24_000),
@@ -193,6 +199,7 @@ router.get('/downloads', async (req, res) => {
     return fail(res, 502, 'PROVIDER_UNAVAILABLE', 'The download list is temporarily unavailable.')
   }
 })
+router.use(codicProfileRoutes)
 router.use(requireAuth)
 
 router.get('/models', (req, res) => {
@@ -203,7 +210,7 @@ router.get('/models', (req, res) => {
 router.get('/account', async (req, res, next) => {
   try {
     const plan = getPlan(req.user?.plan)
-    const analytics = await UsageAnalytics.getOrCreate(req.user.id)
+    const analytics = await UsageAnalytics.getOrCreate(req.user.id, plan.id)
     const limit = Number(analytics?.quota?.monthly_token_limit)
     const used = Number(analytics?.quota?.tokens_used_this_month || 0)
     const finiteLimit = Number.isFinite(limit)
@@ -235,28 +242,57 @@ router.get('/usage', async (req, res, next) => {
   const parsed = usageQuerySchema.safeParse(req.query)
   if (!parsed.success) return fail(res, 400, 'INVALID_REQUEST', parsed.error.issues[0]?.message || 'Invalid request.')
   try {
-    const analytics = await UsageAnalytics.getOrCreate(req.user.id)
-    const since = Date.now() - parsed.data.days * 86_400_000
-    const daily = (analytics?.daily_usage || [])
-      .filter(day => new Date(day.date).getTime() >= since)
+    const analytics = await UsageAnalytics.getOrCreate(req.user.id, req.user.plan)
+    const now = new Date()
+    const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    const since = today - (parsed.data.days - 1) * 86_400_000
+    const { scope } = parsed.data
+    const entries = (analytics?.daily_usage || [])
+      .filter(day => new Date(day.date).getTime() >= since && new Date(day.date) < today + 86_400_000)
+      .map(day => {
+        if (scope === 'account') return day
+        const rows = (day.models_used || []).filter(row => row.source === 'codic')
+        return {
+          date: day.date, models_used: rows,
+          requests_count: rows.reduce((total, row) => total + row.count, 0),
+          tokens_input: rows.reduce((total, row) => total + row.input, 0),
+          tokens_output: rows.reduce((total, row) => total + row.output, 0),
+        }
+      })
+      .filter(day => scope === 'account' || day.requests_count > 0)
+    const daily = entries
       .map(day => ({
         date: new Date(day.date).toISOString().slice(0, 10),
         requests: day.requests_count || 0,
         inputTokens: day.tokens_input || 0,
         outputTokens: day.tokens_output || 0,
       }))
-    const byModel = (analytics?.model_usage || []).map(item => ({
-      model: String(item.model || '').slice(0, 160),
-      provider: String(item.provider || '').slice(0, 80),
-      requests: item.total_requests || 0,
-      tokens: item.total_tokens || 0,
-    }))
+    const models = new Map()
+    const providerDays = new Map()
+    for (const day of entries) {
+      const date = new Date(day.date).toISOString().slice(0, 10)
+      for (const item of day.models_used || []) {
+        const model = String(item.model || '').slice(0, 160)
+        const provider = String(item.provider || '').slice(0, 80)
+        const key = JSON.stringify([model, provider])
+        const row = models.get(key) || { model, provider, requests: 0, tokens: 0 }
+        row.requests += item.count || 0
+        row.tokens += item.tokens || 0
+        models.set(key, row)
+        const group = JSON.stringify([date, provider])
+        const series = providerDays.get(group) || { date, provider, requests: 0, tokens: 0 }
+        series.requests += item.count || 0
+        series.tokens += item.tokens || 0
+        providerDays.set(group, series)
+      }
+    }
+    const byModel = [...models.values()].sort((a, b) => b.tokens - a.tokens)
     const totals = daily.reduce((sum, day) => ({
       requests: sum.requests + day.requests,
       inputTokens: sum.inputTokens + day.inputTokens,
       outputTokens: sum.outputTokens + day.outputTokens,
     }), { requests: 0, inputTokens: 0, outputTokens: 0 })
-    return res.json({ days: parsed.data.days, totals, daily, byModel, period: periodOf(analytics) })
+    return res.json({ days: parsed.data.days, scope, through: now.toISOString().slice(0, 10), totals, daily, byModel, providerDays: [...providerDays.values()], period: periodOf(analytics) })
   } catch (error) {
     return next(error)
   }
@@ -274,44 +310,83 @@ router.put('/privacy', async (req, res, next) => {
   const fields = { shareUsage: 'share_usage', improveModels: 'improve_ai', saveHistory: 'save_history' }
   const update = Object.fromEntries(Object.entries(parsed.data).map(([key, value]) => [fields[key], value]))
   try {
-    const settings = await UserSettings.findOneAndUpdate({ user_id: req.user.id }, { $set: update }, { new: true, upsert: true })
+    const settings = await UserSettings.findOneAndUpdate({ user_id: req.user.id }, { $set: update }, { returnDocument: 'after', upsert: true })
     return res.json({ privacy: privacyOf(settings) })
   } catch (error) {
     return next(error)
   }
 })
-router.post('/text', turnLimiter, async (req, res, next) => {
-  const parsed = textSchema.safeParse(req.body)
-  if (!parsed.success) return fail(res, 400, 'INVALID_REQUEST', parsed.error.issues[0]?.message || 'Invalid request.')
-  const body = parsed.data
-  const messages = [
-    { role: 'system', content: TEXT_INSTRUCTIONS[body.kind], _skip_inject: true },
-    { role: 'user', content: body.content },
-  ]
+// All non-streaming clients share the same plan check, output budget,
+// cancellation, metering, and provider error contract.
+async function generate(req, res, next, { messages, model = 'auto', maxTokens, temperature = 0.2, format }) {
+  const inputEstimate = estimateTokens(messages)
   let context
   try {
-    context = await authorizeModelCall(req, res, body.model, estimateTokens(messages))
+    context = await authorizeModelCall(req, res, model, inputEstimate)
   } catch (error) {
     return next(error)
   }
-  if (!context) return undefined
+  if (!context || res.destroyed) return
+  const lifetime = requestLifetime(res)
+  const startedAt = Date.now()
   try {
     const result = await llmGateway.completeNonStream({
       messages,
-      model: resolveCoderModel(body.model),
-      temperature: 0.3,
+      model: resolveCoderModel(model),
+      temperature,
       plan: context.plan.id,
-      max_tokens: body.kind === 'title' ? 40 : 400,
-      signal: AbortSignal.timeout(60_000),
+      max_tokens: Math.min(maxTokens, context.quota.remaining - inputEstimate),
+      signal: lifetime.signal,
     })
-    if (!result || result.error || typeof result.content !== 'string' || !result.content.trim()) {
-      return fail(res, 502, 'PROVIDER_UNAVAILABLE', 'The model service is temporarily unavailable. Please try again.')
+    lifetime.signal.throwIfAborted()
+    if (result?.error || typeof result?.content !== 'string' || !result.content.trim()) throw new Error('Empty result')
+    const exact = !result.token_estimate && Number.isSafeInteger(result.tokens_in) && result.tokens_in > 0
+      && Number.isSafeInteger(result.tokens_out) && result.tokens_out >= 0
+    const usage = {
+      input_tokens: exact ? result.tokens_in : inputEstimate,
+      output_tokens: exact ? result.tokens_out : Math.max(1, Math.ceil(result.content.length / 4)),
+      estimated: !exact,
     }
-    const text = result.content.trim().replace(/^["']+|["']+$/g, '')
-    return res.json({ kind: body.kind, text: body.kind === 'title' ? text.split('\n')[0].slice(0, 80) : text.slice(0, 2000) })
+    const response = format(result.content.trim(), usage)
+    try {
+      await context.analytics.trackUsage(String(result.model || model).slice(0, 160), String(result.provider || 'gateway').slice(0, 80), usage.input_tokens, usage.output_tokens, 0, Date.now() - startedAt, { source: 'codic' })
+    } catch {
+      // Never echo database errors into model responses.
+    }
+    if (!res.destroyed) return res.json(response)
   } catch {
+    if (res.destroyed) return
     return fail(res, 502, 'PROVIDER_UNAVAILABLE', 'The model service is temporarily unavailable. Please try again.')
+  } finally {
+    lifetime.dispose()
   }
+}
+
+router.post('/text', turnLimiter, async (req, res, next) => {
+  const parsed = textSchema.safeParse(req.body)
+  if (!parsed.success) return fail(res, 400, 'INVALID_REQUEST', parsed.error.issues[0]?.message || 'Invalid request.')
+  const { model, content, kind } = parsed.data
+  return generate(req, res, next, {
+    model, temperature: 0.3, maxTokens: kind === 'title' ? 40 : 400,
+    messages: [
+      { role: 'system', content: TEXT_INSTRUCTIONS[kind], _skip_inject: true },
+      { role: 'user', content },
+    ],
+    format: result => {
+      const text = result.replace(/^["']+|["']+$/g, '')
+      return { kind, text: kind === 'title' ? text.split('\n')[0].slice(0, 80) : text.slice(0, 2000) }
+    },
+  })
+})
+
+router.post('/spec', turnLimiter, async (req, res, next) => {
+  const parsed = specRequestSchema.safeParse(req.body)
+  if (!parsed.success) return fail(res, 400, 'INVALID_REQUEST', 'Provide a feature or bugfix prompt and optional project steering of up to 12000 characters each.')
+  return generate(req, res, next, {
+    messages: specMessages(parsed.data),
+    maxTokens: 4096,
+    format: parseSpec,
+  })
 })
 router.get('/providers', (req, res) => {
   const providers = browserProviders().map(item => {
@@ -355,7 +430,7 @@ async function authorizeModelCall(req, res, modelId, inputEstimate) {
     fail(res, 403, 'MODEL_LOCKED', 'This model is not available on your current plan.', { plan: plan.id, model: catalogModel.id })
     return null
   }
-  const analytics = await UsageAnalytics.getOrCreate(req.user.id)
+  const analytics = await UsageAnalytics.getOrCreate(req.user.id, plan.id)
   const quota = checkQuota(analytics, inputEstimate)
   if (!quota.ok) {
     fail(res, 429, 'QUOTA_EXCEEDED', 'Monthly token quota reached.', {
@@ -372,14 +447,14 @@ router.post('/responses', turnLimiter, async (req, res, next) => {
   const body = parsed.data
 
   const messages = inputToChatMessages({ instructions: body.instructions, input: body.input })
-  const inputEstimate = estimateTokens(messages)
+  const inputEstimate = estimateTokens(messages, body.tools)
   let context
   try {
     context = await authorizeModelCall(req, res, body.model, inputEstimate)
   } catch (error) {
     return next(error)
   }
-  if (!context) return undefined
+  if (!context || res.destroyed) return undefined
 
   const requestedModel = resolveCoderModel(body.model)
   const remaining = context.quota.remaining
@@ -388,7 +463,7 @@ router.post('/responses', turnLimiter, async (req, res, next) => {
 
   res.status(200)
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
-  res.setHeader('Cache-Control', 'no-cache, no-transform')
+  res.setHeader('Cache-Control', 'no-store, no-transform')
   res.setHeader('Connection', 'keep-alive')
   res.setHeader('X-Accel-Buffering', 'no')
   res.flushHeaders?.()
@@ -442,7 +517,7 @@ router.post('/responses', turnLimiter, async (req, res, next) => {
 
     if (completedUsage && !abort.signal.aborted) {
       try {
-        await context.analytics.trackUsage(route.model, route.provider, completedUsage.input_tokens, completedUsage.output_tokens, 0, Date.now() - startedAt)
+        await context.analytics.trackUsage(route.model, route.provider, completedUsage.input_tokens, completedUsage.output_tokens, 0, Date.now() - startedAt, { source: 'codic' })
       } catch {
         // Usage persistence failures must not surface database details.
       }
@@ -452,6 +527,7 @@ router.post('/responses', turnLimiter, async (req, res, next) => {
       emit(res, { type: 'response.failed', response: { id: responseId, status: 'failed' }, error: { code: 'TURN_FAILED', message: 'The turn could not be completed. Please try again.' } })
     }
   } finally {
+    abort.abort()
     clearInterval(heartbeat)
     res.removeListener('close', onClose)
     if (!res.destroyed && !res.writableEnded) res.end()
@@ -468,50 +544,10 @@ router.post('/compact', turnLimiter, async (req, res, next) => {
     { role: 'system', content: [COMPACT_INSTRUCTION, body.instructions].filter(Boolean).join('\n\n'), _skip_inject: true },
     { role: 'user', content: `Conversation to summarize:\n\n${transcript}\n\nWrite the handoff summary now.` },
   ]
-  const inputEstimate = estimateTokens(messages)
-  let context
-  try {
-    context = await authorizeModelCall(req, res, body.model, inputEstimate)
-  } catch (error) {
-    return next(error)
-  }
-  if (!context) return undefined
-
-  const abort = new AbortController()
-  const onClose = () => abort.abort()
-  res.once('close', onClose)
-  try {
-    const startedAt = Date.now()
-    const result = await llmGateway.completeNonStream({
-      messages,
-      model: resolveCoderModel(body.model),
-      temperature: 0.2,
-      plan: context.plan.id,
-      max_tokens: 4096,
-      signal: abort.signal,
-    })
-    if (abort.signal.aborted) return undefined
-    if (!result || result.error || typeof result.content !== 'string' || !result.content.trim()) {
-      return fail(res, 502, 'PROVIDER_UNAVAILABLE', 'The model service is temporarily unavailable. Please try again.')
-    }
-    const exact = Number.isFinite(Number(result.tokens_in)) && Number(result.tokens_in) > 0 && !result.token_estimate
-    const usage = {
-      input_tokens: exact ? Number(result.tokens_in) : inputEstimate,
-      output_tokens: exact ? Number(result.tokens_out) || 0 : Math.max(1, Math.ceil(result.content.length / 4)),
-      estimated: !exact,
-    }
-    try {
-      await context.analytics.trackUsage(String(result.model || body.model).slice(0, 160), String(result.provider || 'gateway').slice(0, 80), usage.input_tokens, usage.output_tokens, 0, Date.now() - startedAt)
-    } catch {
-      // Usage persistence failures must not surface database details.
-    }
-    return res.json({ summary: result.content.trim(), usage })
-  } catch {
-    if (abort.signal.aborted) return undefined
-    return fail(res, 502, 'PROVIDER_UNAVAILABLE', 'The model service is temporarily unavailable. Please try again.')
-  } finally {
-    res.removeListener('close', onClose)
-  }
+  return generate(req, res, next, {
+    messages, model: body.model, maxTokens: 4096,
+    format: (summary, usage) => ({ summary, usage }),
+  })
 })
 
 export default router

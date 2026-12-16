@@ -1,3 +1,4 @@
+import { transfer } from './desktopAuthStorage.js'
 import { createClient } from '@supabase/supabase-js'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
@@ -8,7 +9,8 @@ let supabase
 if (supabaseUrl && supabaseAnonKey) {
   supabase = createClient(supabaseUrl, supabaseAnonKey, {
     auth: {
-      autoRefreshToken: true,
+      autoRefreshToken: !transfer,
+      ...(transfer && {storageKey: transfer.storageKey, storage: transfer.storage}),
       persistSession: true,
       detectSessionInUrl: true,
       flowType: 'pkce',

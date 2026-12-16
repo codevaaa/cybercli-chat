@@ -1,0 +1,18 @@
+.cv-platform{max-width:1140px;margin:auto;padding:clamp(100px,10vw,164px) 24px 72px;color:#faf6ef}
+.cv-platform a,.cv-platform button{display:inline-flex;align-items:center;gap:8px;color:#f2a07d;font-size:15px}
+.cv-platform a:hover,.cv-platform button:hover{text-decoration:underline}
+.cv-os-layout{display:grid;grid-template-columns:1.1fr 1fr;gap:6%;padding:64px 0}
+.cv-os-art{display:grid;place-items:center;width:90px;aspect-ratio:1;border-radius:30px;background:linear-gradient(145deg,#ffbd94,#c75a33);box-shadow:inset 0 1px 2px #fff7,0 12px 90px #d9775730;color:#281710;transform:rotate(-7deg)}
+.cv-platform h1{font:normal clamp(46px,6vw,84px)/1 'Instrument Serif',Georgia,serif;letter-spacing:-.04em;margin:32px 0 18px}
+.cv-platform h1 em{display:block;color:#ee9a78}
+.cv-platform p,.cv-platform footer{color:#c5bfb7;line-height:1.65}
+.cv-platform nav{display:flex;gap:18px;margin-top:32px}
+.cv-platform nav a{color:#aaa;border-bottom:2px solid transparent;padding-block:8px}
+.cv-platform nav a[aria-current]{color:white;border-color:#d97757}
+.cv-platform article{border-top:1px solid #ffffff25;padding:24px 0}
+.cv-platform h2{font-size:22px;letter-spacing:-.03em;font-weight:500}
+.cv-platform article p{margin:10px 0 22px;max-width:44ch}
+.cv-platform [role=status]{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:14px}
+.cv-platform .cv-file{background:#f7ede5;color:#211b18;padding:12px 20px;border-radius:12px}
+.cv-platform footer{border-top:1px solid #ffffff25;padding-top:24px;display:flex;gap:10px;flex-wrap:wrap}
+@media(max-width:740px){.cv-os-layout{grid-template-columns:1fr;gap:36px;padding:36px 0}.cv-os-art{width:74px}}

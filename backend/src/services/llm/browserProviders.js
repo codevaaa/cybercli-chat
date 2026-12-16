@@ -1,7 +1,7 @@
 // Fixed, server-side OpenAI-compatible provider routes. Keys and model IDs are
 // selected through environment variables; no provider URL is accepted from a
 // client or tenant setting.
-const validModel = value => typeof value === 'string' && /^[\w./:@+-]{1,200}$/.test(value)
+const validModel = value => typeof value === 'string' && !value.split('/').some(part => !part || part === '.' || part === '..') && /^[\w./:@+-]{1,200}$/.test(value)
 const MODEL_TIERS = new Set(['free', 'fast', 'balanced', 'reasoning', 'premium'])
 
 function configuredTier(provider, model) {
@@ -21,8 +21,11 @@ function automaticRequested(provider, model, tier) {
 }
 
 const PROVIDERS = Object.freeze([
-  { id: 'seek100/default', provider: 'seek100', name: '100milionseek', envPrefix: 'SEEK100', modelEnv: 'SEEK100_MODEL', tierEnv: 'SEEK100_TIER', automaticEnv: 'SEEK100_AUTOMATIC', defaultTier: 'free', defaultAutomatic: true, baseURL: 'https://100milionseek.top/v1', defaultModel: 'deepseek-v4.1-flash-free' },
+  { id: 'seek100/default', provider: 'seek100', name: '100milionseek', envPrefix: 'SEEK100', modelEnv: 'SEEK100_MODEL', tierEnv: 'SEEK100_TIER', automaticEnv: 'SEEK100_AUTOMATIC', toolsEnv: 'SEEK100_SUPPORTS_TOOLS', defaultTier: 'free', defaultAutomatic: true, baseURL: 'https://100milionseek.top/v1', defaultModel: 'deepseek-v4.1-flash-free' },
   { id: 'freemodel/default', provider: 'freemodel', name: 'FreeModel', envPrefix: 'FREEMODEL', modelEnv: 'FREEMODEL_MODEL', tierEnv: 'FREEMODEL_TIER', automaticEnv: 'FREEMODEL_AUTOMATIC', defaultTier: 'premium', toolsEnv: 'FREEMODEL_SUPPORTS_TOOLS', baseURL: 'https://freemodel.in/v1' },
+  { id: 'crowllm/default', provider: 'crowllm', name: 'CrowLLM', envPrefix: 'CROWLLM', modelEnv: 'CROWLLM_MODEL', tierEnv: 'CROWLLM_TIER', automaticEnv: 'CROWLLM_AUTOMATIC', defaultTier: 'premium', toolsEnv: 'CROWLLM_SUPPORTS_TOOLS', baseURL: 'https://crowllm.com/v1' },
+  { id: 'cantrustai/default', provider: 'cantrustai', name: 'CanTrustAI', envPrefix: 'CANTRUSTAI', modelEnv: 'CANTRUSTAI_MODEL', tierEnv: 'CANTRUSTAI_TIER', automaticEnv: 'CANTRUSTAI_AUTOMATIC', defaultTier: 'premium', toolsEnv: 'CANTRUSTAI_SUPPORTS_TOOLS', baseURL: 'https://api.cantrustai.xyz/v1' },
+  { id: 'bazaarlink/default', provider: 'bazaarlink', name: 'BazaarLink', envPrefix: 'BAZAARLINK', modelEnv: 'BAZAARLINK_MODEL', tierEnv: 'BAZAARLINK_TIER', automaticEnv: 'BAZAARLINK_AUTOMATIC', defaultTier: 'premium', toolsEnv: 'BAZAARLINK_SUPPORTS_TOOLS', baseURL: 'https://api.bazaarlink.ai/v1' },
   { id: 'unorouter/default', provider: 'unorouter', name: 'UnoRouter', envPrefix: 'UNOROUTER', modelEnv: 'UNOROUTER_MODEL', tierEnv: 'UNOROUTER_TIER', automaticEnv: 'UNOROUTER_AUTOMATIC', defaultTier: 'premium', toolsEnv: 'UNOROUTER_SUPPORTS_TOOLS', baseURL: 'https://api.unorouter.com/v1' },
   { id: 'apinex/default', provider: 'apinex', name: 'APINex', envPrefix: 'APINEX', modelEnv: 'APINEX_MODEL', tierEnv: 'APINEX_TIER', automaticEnv: 'APINEX_AUTOMATIC', defaultTier: 'premium', baseURL: 'https://api.apinex.bond/v1' },
   { id: 'radox/default', provider: 'radox', name: 'Radox AI', envPrefix: 'RADOX', modelEnv: 'RADOX_MODEL', tierEnv: 'RADOX_TIER', automaticEnv: 'RADOX_AUTOMATIC', defaultTier: 'premium', baseURL: 'https://radoxai.com/v1', defaultModel: 'deepseek-v4-flash-0731' },
@@ -36,26 +39,45 @@ const PROVIDERS = Object.freeze([
   { id: 'groq/default', provider: 'groq', name: 'Groq', envPrefix: 'GROQ', modelEnv: 'GROQ_MODEL', tierEnv: 'GROQ_TIER', automaticEnv: 'GROQ_AUTOMATIC', defaultTier: 'premium', baseURL: 'https://api.groq.com/openai/v1' },
 ])
 
-const hasProviderKey = prefix => Object.keys(process.env).some(key =>
-  new RegExp(`^${prefix}_API_KEY\\d*$`).test(key) && Boolean(process.env[key]?.trim()))
+// Read only credential presence. Values remain exclusively in the key pool.
+function configuredPrefixes() {
+  const prefixes = new Set()
+  for (const key of Object.keys(process.env)) {
+    const match = /^([A-Z0-9_]+)_API_KEY(?:[1-9]|[1-4][0-9]|50)?$/.exec(key)
+    if (match && process.env[key]?.trim()) prefixes.add(match[1])
+  }
+  return prefixes
+}
 
+// Additional IDs are namespaced to prevent shadowing gateway routes. Extra models
+// are manual, premium by default, even on a provider with an automatic free default.
 export function browserProviders() {
-  return PROVIDERS.map(provider => {
+  const keys = configuredPrefixes()
+  const routes = PROVIDERS.flatMap(provider => {
     const model = process.env[provider.modelEnv]?.trim() || provider.defaultModel || ''
-    const valid = validModel(model)
     const tier = configuredTier(provider, model)
-    const configured = hasProviderKey(provider.envPrefix) && valid
-    return {
-      ...provider,
-      model,
-      tier,
-      supportsTools: provider.supportsTools === true || process.env[provider.toolsEnv]?.trim().toLowerCase() === 'true',
-      configured,
-      // Automatic routing is an explicit operator opt-in and is allowed only
-      // after the exact configured model has been marked free.
-      automatic: configured && tier === 'free' && automaticRequested(provider, model, tier),
+    const keyed = keys.has(provider.envPrefix)
+    const configured = keyed && validModel(model)
+    const supportsTools = provider.supportsTools === true || Boolean(provider.toolsEnv && process.env[provider.toolsEnv]?.trim().toLowerCase() === 'true')
+    const primary = { ...provider, model, tier, supportsTools, configured,
+      automatic: configured && tier === 'free' && automaticRequested(provider, model, tier) }
+    if (!keyed) return [primary]
+    const extra = new Map()
+    for (const entry of (process.env[provider.envPrefix + '_MODELS'] || '').split(',')) {
+      const [id, level = 'premium', capability, ...unknown] = entry.split('|').map(p => p.trim())
+      if (provider.provider.length + 12 + id.length > 160 || !validModel(id) || id === model || !MODEL_TIERS.has(level) || extra.has(id) ||
+          (capability && capability !== 'tools') || unknown.length) continue
+      extra.set(id, { ...provider, id: provider.provider + '/configured/' + id,
+        model: id, tier: level, configured: true, automatic: false, supportsTools: capability === 'tools' })
+      if (extra.size === 30) break
     }
+    return [primary, ...extra.values()]
   })
+  // A duplicate ID must not silently inherit a weaker entitlement.
+  for (const entry of routes) {
+    if (entry.automatic && providerModelTier(entry.model, routes) !== 'balanced') entry.automatic = false
+  }
+  return routes
 }
 
 export const providerDefinitions = () => PROVIDERS.map(({ id, provider, name, baseURL }) => ({ id, provider, name, baseURL }))
@@ -67,20 +89,24 @@ export const browserProvider = id => browserProviders().find(item => item.id ===
 export const automaticBrowserModels = () => browserProviders()
   .filter(item => item.configured && item.automatic)
   .map(item => item.id)
-export const publicBrowserModels = () => browserProviders()
-  .filter(item => item.configured)
-  .map(({ id, name, model, tier, automatic, supportsTools }) => ({
-    id,
-    name: `${name} · ${model}`,
-    provider: name,
-    tier,
-    automatic,
-    supportsTools,
-    description: `Configured server-side model: ${model}`,
-  }))
+export function publicBrowserModels() {
+  const routes = browserProviders().filter(item => item.configured)
+  return routes.map(({ id, name, model, tier, automatic, supportsTools }) => {
+    const effective = providerModelTier(model, routes)
+    const entitled = tier === 'free' && effective === 'balanced' ? 'free' : effective
+    return {
+      id, name: name + ' · ' + model, provider: name, model,
+      free: ['free', 'fast', 'balanced'].includes(entitled),
+      tier: entitled,
+      automatic: automatic && entitled === 'free',
+      supportsTools,
+      description: 'Configured server-side model: ' + model,
+    }
+  })
+}
 
-export const providerModelTier = model => {
-  const matches = browserProviders().filter(item => item.configured && item.model === model)
+export const providerModelTier = (model, routes = browserProviders()) => {
+  const matches = routes.filter(item => item.configured && item.model === model)
   if (!matches.length) return 'premium'
   // If two providers expose an identical model ID with different entitlements,
   // apply the more restrictive tier because the gateway only passes the ID.

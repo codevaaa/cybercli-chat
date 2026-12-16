@@ -1,3 +1,5 @@
+import { isHtmlResponse } from './apiResponse.js'
+import { authPagePath } from './authFlow.js'
 import axios from 'axios'
 import { authApiBase } from './authSession.js'
 import { supabase } from './supabase.js'
@@ -36,14 +38,15 @@ api.interceptors.request.use(async (config) => {
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && !isHtmlResponse(error.response.headers?.['content-type'])) {
+      const next = window.location.pathname + window.location.search
       try {
         await useAuthStore.getState().signOut()
       } catch (err) {
         console.error('[API] Failed to signOut:', err)
       }
       if (!window.location.pathname.startsWith('/auth')) {
-        window.location.href = '/auth/login'
+        window.location.href = authPagePath('login', new URLSearchParams({ next }))
       }
     }
     return Promise.reject(error)

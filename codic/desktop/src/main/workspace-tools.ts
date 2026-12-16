@@ -27,13 +27,24 @@ export interface TerminalCommandResult {
 
 export async function readWorkspaceDiff(workspacePath: string): Promise<WorkspaceDiff> {
   const root = resolveWorkspace(workspacePath)
+  const current = diffs.get(root)
+  if (current) return current
+  const loading = loadDiff(root)
+  diffs.set(root, loading)
+  try { return await loading }
+  finally { if (diffs.get(root) === loading) diffs.delete(root) }
+}
+
+const diffs = new Map<string, Promise<WorkspaceDiff>>()
+
+async function loadDiff(root: string): Promise<WorkspaceDiff> {
   const rootResult = await spawnLimited('git', ['rev-parse', '--show-toplevel'], root, 8_000, 16_000)
   if (rootResult.exitCode !== 0) {
     return { isGitRepository: false, patch: '', untrackedFiles: [], error: 'This folder is not a Git repository.' }
   }
   let gitRoot: string
   try {
-    gitRoot = realpathSync(rootResult.output.trim())
+    gitRoot = realpathSync.native(rootResult.output.trim())
   } catch {
     return { isGitRepository: false, patch: '', untrackedFiles: [], error: 'The Git repository path could not be verified.' }
   }
@@ -59,9 +70,11 @@ export async function readWorkspaceDiff(workspacePath: string): Promise<Workspac
   }
 
   const untrackedFiles = []
-  let previewBytes = 0
+  let previewBytes = 0, inspected = 0
   for (const entry of parseStatus(status.output)) {
     if (entry.status !== '??') continue
+    // Binary files and files over budget must also count toward the work limit.
+    if (++inspected > 100 || previewBytes >= MAX_GIT_OUTPUT_BYTES) break
     const preview = readSafeTextFile(root, entry.path)
     if (preview && previewBytes + Buffer.byteLength(preview.content, 'utf8') <= MAX_GIT_OUTPUT_BYTES) {
       untrackedFiles.push(preview)
@@ -85,10 +98,10 @@ export async function runWorkspaceCommand(workspacePath: string, command: string
   if (trimmed.length > 10_000) throw new Error('Commands must be 10,000 characters or less.')
 
   const windows = process.platform === 'win32'
-  const shell = windows ? (process.env.ComSpec || 'cmd.exe') : '/bin/bash'
+  const shell = windows ? path.join(system32(), 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/bash'
   const encodedPowerShellCommand = Buffer.from(`$ProgressPreference = 'SilentlyContinue'; ${trimmed}`, 'utf16le').toString('base64')
   const args = windows
-    ? ['/d', '/s', '/c', `powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ${encodedPowerShellCommand}`]
+    ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encodedPowerShellCommand]
     : ['--noprofile', '--norc', '-c', trimmed]
   const result = await spawnLimited(shell, args, root, 60_000, MAX_TERMINAL_OUTPUT_BYTES)
   return { exitCode: result.exitCode, output: result.output, truncated: result.truncated, timedOut: result.timedOut }
@@ -98,7 +111,7 @@ function resolveWorkspace(workspacePath: string): string {
   if (typeof workspacePath !== 'string' || !workspacePath.trim() || workspacePath.includes('\0')) {
     throw new Error('Choose a valid project folder first.')
   }
-  const root = realpathSync(path.resolve(workspacePath))
+  const root = realpathSync.native(path.resolve(workspacePath))
   if (!statSync(root).isDirectory()) throw new Error('The selected project path must be a folder.')
   return root
 }
@@ -119,7 +132,7 @@ function readSafeTextFile(root: string, relativePath: string): UntrackedPreview 
   try {
     const stats = lstatSync(absolute)
     if (!stats.isFile() || stats.size > MAX_PREVIEW_FILE_BYTES) return null
-    const realPath = realpathSync(absolute)
+    const realPath = realpathSync.native(absolute)
     if (!isWithin(root, realPath)) return null
     const content = readFileSync(absolute)
     if (content.includes(0)) return null
@@ -136,12 +149,23 @@ function isWithin(root: string, candidate: string): boolean {
 
 interface SpawnResult extends TerminalCommandResult {}
 
+const active = new Set<() => void>()
+const system32 = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
+
+export function stopWorkspaceProcesses() {
+  diffs.clear()
+  for (const stop of active) stop()
+}
+
 function spawnLimited(executable: string, args: string[], cwd: string, timeoutMs: number, maxOutputBytes: number): Promise<SpawnResult> {
   return new Promise((resolve, reject) => {
+    if (active.size >= 6) throw new Error('Six workspace processes are running. Wait for one to finish and retry.')
+    const windows = process.platform === 'win32'
     const child = spawn(executable, args, {
       cwd,
       env: allowedEnvironment(process.env),
       windowsHide: true,
+      detached: !windows,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const chunks: Buffer[] = []
@@ -149,10 +173,42 @@ function spawnLimited(executable: string, args: string[], cwd: string, timeoutMs
     let truncated = false
     let timedOut = false
     let settled = false
+    let stopping = false
+    let fallback: NodeJS.Timeout | undefined
+    const stop = () => {
+      if (stopping || settled) return
+      stopping = true
+      clearTimeout(timer)
+      // A child may hold inherited pipes open after the shell exits.
+      const forceClose = () => {
+        if (settled) return
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+        child.stdout.destroy()
+        child.stderr.destroy()
+      }
+      fallback = setTimeout(forceClose, 2500)
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return forceClose()
+      if (!windows) {
+        try { process.kill(-child.pid, 'SIGKILL') } catch { forceClose() }
+        return
+      }
+      // Only terminate the tree rooted at our still-running child.
+      const cleanup = spawn(path.join(system32(), 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'],
+        { windowsHide: true, stdio: 'ignore', timeout: 2000 })
+      cleanup.once('error', forceClose)
+      cleanup.once('close', code => { if (code !== 0) forceClose() })
+    }
+    active.add(stop)
+    const finish = () => {
+      settled = true
+      active.delete(stop)
+      clearTimeout(timer)
+      clearTimeout(fallback)
+    }
     const append = (chunk: Buffer) => {
       if (size >= maxOutputBytes) {
         truncated = true
-        child.kill()
+        stop()
         return
       }
       const remaining = maxOutputBytes - size
@@ -161,27 +217,25 @@ function spawnLimited(executable: string, args: string[], cwd: string, timeoutMs
       size += part.byteLength
       if (part.byteLength !== chunk.byteLength) {
         truncated = true
-        child.kill()
+        stop()
       }
     }
     child.stdout.on('data', append)
     child.stderr.on('data', append)
     const timer = setTimeout(() => {
       timedOut = true
-      child.kill()
+      stop()
     }, timeoutMs)
     child.once('error', (error) => {
       if (settled) return
-      settled = true
-      clearTimeout(timer)
+      finish()
       reject(error)
     })
     child.once('close', (code) => {
       if (settled) return
-      settled = true
-      clearTimeout(timer)
+      finish()
       resolve({
-        exitCode: code ?? -1,
+        exitCode: stopping ? -1 : code ?? -1,
         output: Buffer.concat(chunks).toString('utf8'),
         truncated,
         timedOut,

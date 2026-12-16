@@ -3,12 +3,14 @@ name: Codic Desktop
 on:
   pull_request:
     paths:
+      - 'scripts/ide/glob-compat/**'
       - 'codic/desktop/**'
       - 'cybercoder/**'
       - '.github/workflows/codic-desktop.yml'
   push:
     branches: [ main ]
     paths:
+      - 'scripts/ide/glob-compat/**'
       - 'codic/desktop/**'
       - 'cybercoder/**'
       - '.github/workflows/codic-desktop.yml'
@@ -20,6 +22,7 @@ permissions:
 jobs:
   build:
     name: ${{ matrix.name }}
+    timeout-minutes: 35
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -33,28 +36,41 @@ jobs:
         working-directory: codic/desktop
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Initialize the pinned runtime
+        run: git -c core.autocrlf=false submodule update --init -- cybercoder
+        working-directory: .
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: codic/desktop/package-lock.json
       - run: npm ci
+      - name: Check desktop login configuration
+        if: github.event_name != 'pull_request'
+        env:
+          URL_CONFIG: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          PUBLIC_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+        shell: bash
+        run: |
+          if [[ -z "$URL_CONFIG" || -z "$PUBLIC_KEY" ]]; then
+            echo '::error::Desktop login is unconfigured.'
+            exit 1
+          fi
       - run: npm run typecheck
-      - run: npm test
+      - run: npm test -- --maxWorkers=2
       # Unsigned builds only. No signing or notarization secrets are used in this workflow.
       - run: npm run ${{ matrix.dist }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
       - name: End-to-end walkthrough (Windows, packaged app)
         if: matrix.name == 'windows'
         run: npx playwright test
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: codic-${{ matrix.name }}
-          if-no-files-found: ignore
+          if-no-files-found: error
           path: |
             codic/desktop/release/*.exe
             codic/desktop/release/*.dmg
@@ -62,4 +78,5 @@ jobs:
             codic/desktop/release/*.AppImage
             codic/desktop/release/*.deb
             codic/desktop/release/latest*.yml
-            artifacts/codic-e2e/*.png
+            codic/desktop/release/*.sha256
+            codic/desktop/release/*.blockmap

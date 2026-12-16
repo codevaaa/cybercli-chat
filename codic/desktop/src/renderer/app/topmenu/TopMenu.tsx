@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CodicEditorInfo, GitStatusInfo } from '../../../shared/contracts'
 import { parseActions, type ProjectAction } from '../dialogs/dialogLogic'
-import { useDesktopSettings } from '../settingsClient'
-import { buildTopMenu } from './topMenuModel'
+import { settingsClient, useDesktopSettings } from '../settingsClient'
+import { buildTopMenu, preferredEditor } from './topMenuModel'
 export interface TopMenuProps {
   cwd: string | null
   onNewThread(): void
@@ -39,7 +39,11 @@ export function TopMenu({ cwd, onNewThread, onAddAction, onEditAction, onIconDia
       .then((r) => notify(r.timedOut ? `${s.name} timed out.` : `${s.name} finished with exit code ${r.exitCode}.`, r.exitCode === 0 ? 'info' : 'error'))
       .catch((e) => notify(String(e.message), 'error'))
   }
-  const openEditor = (editorId: string, label: string) => { close(); if (cwd) void done(window.codic.project.openInEditor({ workspacePath: cwd, editorId }), `Opened in ${label}.`) }
+  const openEditor = (editorId: string, label: string) => {
+    close()
+    if (cwd) void done(window.codic.project.openInEditor({ workspacePath: cwd, editorId })
+      .then(()=>settingsClient.set({'preferred-editor':editorId})), `Opened in ${label}.`)
+  }
   const command = (id: string) => {
     close()
     if (id === 'newThread') onNewThread()
@@ -55,7 +59,12 @@ export function TopMenu({ cwd, onNewThread, onAddAction, onEditAction, onIconDia
   useEffect(() => {
     const on = (e: Event) => {
       const id = (e as CustomEvent<{ id: string }>).detail?.id
-      if (id === 'openInEditor' && cwd) { void window.codic.project.probeEditors().then((l) => { const first = l[0]; if (first) void done(window.codic.project.openInEditor({ workspacePath: cwd, editorId: first.id }), `Opened in ${first.label}.`) }) }
+      if (id === 'openInEditor' && cwd) {
+        void window.codic.project.probeEditors().then((list)=>{
+          const editor = preferredEditor(list,settings['preferred-editor'])
+          if(editor) openEditor(editor.id,editor.label)
+        }).catch(e=>notify(String(e.message),'error'))
+      }
       else if (id === 'initializeGit' && cwd) void done(window.codic.project.initGit(cwd), 'Git repository initialized.')
       else if (id === 'addProjectAction' && cwd) onAddAction()
     }

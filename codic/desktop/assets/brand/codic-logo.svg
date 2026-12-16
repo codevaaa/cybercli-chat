@@ -1,14 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Codic">
-  <title>Codic</title>
-  <desc>Original Codic brand mark: an open terracotta ring with a violet node in its mouth, set on a graphite tile.</desc>
-  <defs>
-    <linearGradient id="codic-tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1c1e16"/>
-      <stop offset="1" stop-color="#0e0f0a"/>
-    </linearGradient>
-  </defs>
-  <rect x="16" y="16" width="224" height="224" rx="56" fill="url(#codic-tile)" stroke="#2c3126" stroke-width="3"/>
-  <rect x="24" y="24" width="208" height="208" rx="48" fill="none" stroke="#20241c" stroke-width="2"/>
-  <path d="M174.84 75.98 A70 70 0 1 0 174.84 180.02" fill="none" stroke="#d97757" stroke-width="28" stroke-linecap="round"/>
-  <rect x="154" y="106" width="44" height="44" rx="14" fill="#6c5ce7"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect x="3" y="3" width="122" height="122" rx="32" fill="#19191D" stroke="#343338" stroke-width="2"/>
+  <path d="M101 39 73 22a17 17 0 0 0-18 0L28 38a14 14 0 0 0-7 12v28a14 14 0 0 0 7 12l27 16a17 17 0 0 0 18 0l28-17-17-10-20 12-25-15V52l25-15 20 12z" fill="#F28C68"/>
+  <path d="m39 52 25-15 20 12 17-10-28-17a17 17 0 0 0-18 0L28 38z" fill="#FFB594"/>
+  <path d="m28 90 27 16a17 17 0 0 0 18 0l28-17-17-10-20 12-25-15z" fill="#D97757"/>
+  <path d="m57 51 16 13-16 13m25-13h17" stroke="#FFF4E8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

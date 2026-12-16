@@ -27,6 +27,7 @@ beforeEach(() => {
   ;(window as any).codic = {
     appServer: { request: vi.fn(async (method: string) => (method === 'thread/list' ? { data: threads } : null)) },
     workspace: { listProjects: vi.fn(async () => projects), selectSaved },
+    account: { devices: vi.fn(async () => [{ device_id: 'local', display_name: 'My laptop', current: true, app_version: '0.2.0', platform: 'windows', last_seen_at: '2026-12-12' }]) },
     window: { openBrowser, browserAction },
   }
 })
@@ -61,7 +62,7 @@ describe('NewTabScreen', () => {
     expect(chips).toEqual(['Newer chat', 'Older chat', 'Proj A', 'Proj B'])
   })
 
-  it('routes the Tools tiles and opens the seamed Device stub', async () => {
+  it('routes the Tools tiles and loads the registered Device list', async () => {
     const nav = vi.fn(); const panel = vi.fn()
     await render(<NewTabScreen onNavigate={nav} onOpenPanel={panel} />)
     await act(async () => tile('Files').click())
@@ -69,7 +70,7 @@ describe('NewTabScreen', () => {
     await act(async () => tile('New chat').click())
     expect(nav).toHaveBeenCalledWith('#/new')
     await act(async () => tile('Device').click())
-    expect(host.querySelector('[aria-label="Device"]')!.textContent).toContain('No devices connected')
+    expect(host.querySelector('[aria-label="Device"]')!.textContent).toContain('My laptop')
     expect(host.querySelector('.cx-tool-grid')).toBeNull()
     await act(async () => button('Back to new tab').click())
     expect(host.querySelector('.cx-tool-grid')).toBeTruthy()
@@ -99,9 +100,9 @@ describe('NewTabScreen', () => {
     await render(<NewTabScreen onNavigate={nav} onOpenPanel={onOpenPanel} />)
     await act(async () => (host.querySelector('[aria-label="More"]') as HTMLElement).click())
     const items = [...host.querySelectorAll('.cx-newtab-menu [role="menuitem"]')]
-    expect(items.map((e) => e.textContent)).toEqual(['Open in default browser', 'Close browser', 'New chat', 'Settings'])
-    await act(async () => (items.find((e) => e.textContent === 'Settings') as HTMLElement).click())
-    expect(nav).toHaveBeenCalledWith('#/settings/general-settings')
+    expect(items.map((e) => e.textContent)).toEqual(['Open in default browser', 'Close browser', 'New chat', 'Browser settings'])
+    await act(async () => (items.find((e) => e.textContent === 'Browser settings') as HTMLElement).click())
+    expect(nav).toHaveBeenCalledWith('#/settings/integrations')
   })
 
   it('falls back to the projects screen when selecting a saved project rejects', async () => {

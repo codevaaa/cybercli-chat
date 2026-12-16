@@ -14,6 +14,7 @@ export type UserInput =
 export interface FileUpdateChange { path: string; kind: { type: 'add' | 'delete' | 'update'; movePath?: string | null }; diff: string }
 
 export type ThreadItem =
+  | { type: 'helper'; id: string; agentId: string; label: string; skill: string; status: 'running' | 'done' | 'error' | 'cancelled'; report: string; model: string; durationMs?: number; toolCalls?: number }
   | { type: 'userMessage'; id: string; content: UserInput[] }
   | { type: 'agentMessage'; id: string; text: string; phase?: string | null }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
@@ -34,9 +35,11 @@ export type ThreadStatus =
   | { type: 'active'; activeFlags: Array<'waitingOnApproval' | 'waitingOnUserInput'> }
 
 export interface Thread {
+  tokenUsage?: TokenUsage
   id: string
   preview: string
   modelProvider: string
+  model?: string | null
   createdAt: number
   updatedAt: number
   status: ThreadStatus

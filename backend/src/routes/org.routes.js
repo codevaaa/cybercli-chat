@@ -6,6 +6,12 @@ const router = Router()
 
 // All org routes require authentication
 router.use(requireAuth)
+router.use((req,res,next) => {
+  if (req.user.viaApiKey) return res.status(403).json({error:'Sign in to manage organizations.'})
+  next()
+})
+router.param('orgId', orgController.loadOrganization)
+router.param('memberId', orgController.validateId)
 
 // Get all orgs the user is a member of
 router.get('/', orgController.getMyOrgs)
@@ -16,19 +22,23 @@ router.get('/:orgId', orgController.getOrgDetails)
 // Update org settings (admin only)
 router.put('/:orgId', orgController.updateOrgSettings)
 
+router.post('/:orgId/invitations/:memberId', orgController.respondToInvite)
+router.patch('/:orgId/members/:memberId', orgController.changeRole)
+
 // Member management (admin only)
 router.post('/:orgId/members/invite', orgController.inviteMember)
 router.delete('/:orgId/members/:memberId', orgController.removeMember)
 
 // DEV BYPASS: Allow users to instantly upgrade to team for testing when Stripe is not configured
 router.post('/dev-bypass', async (req, res) => {
+  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+  if (process.env.NODE_ENV !== 'development' || !local || req.headers.forwarded || req.headers['x-forwarded-for']) {
+    return res.sendStatus(404)
+  }
   try {
-    const { User, Organization, OrganizationMember } = await import('../models/index.js').catch(async () => {
-       const u = (await import('../models/User.js')).default;
-       const o = (await import('../models/Organization.js')).default;
-       const om = (await import('../models/OrganizationMember.js')).default;
-       return { User: u, Organization: o, OrganizationMember: om };
-    });
+    const { default: User } = await import('../models/User.js')
+    const { default: Organization } = await import('../models/Organization.js')
+    const { default: OrganizationMember } = await import('../models/OrganizationMember.js')
 
     const userId = req.user.id;
     const planType = req.body.plan === 'enterprise' ? 'enterprise' : 'team';
@@ -80,9 +90,8 @@ router.post('/dev-bypass', async (req, res) => {
     } catch (e) {}
 
     res.json({ success: true, message: 'Upgraded to Team successfully via bypass!' });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: error.message });
+  } catch {
+    res.status(500).json({ error: 'Could not set up a development organization.' })
   }
 })
 

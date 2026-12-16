@@ -1,21 +1,28 @@
 {
   "name": "codic-desktop",
-  "version": "0.1.12",
+  "version": "0.2.9",
   "private": true,
+  "homepage": "https://www.cybermindcli.info/codic",
   "author": "Codeva",
   "description": "Codic coding workbench for macOS, Windows, and Linux",
   "type": "module",
   "main": "./dist/main/index.js",
   "scripts": {
+    "predev": "node scripts/prepare-runtime.mjs",
+    "pretypecheck": "node scripts/prepare-runtime.mjs",
+    "prebuild": "node scripts/prepare-runtime.mjs",
+    "pretest": "node scripts/prepare-runtime.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build && tsc --noEmit -p tsconfig.json",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "icons": "python scripts/generate-icons.py",
+    "icons": "node scripts/generate-icons.mjs",
+    "skills:import": "node scripts/import-skills.mjs",
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win --x64 && node scripts/write-windows-checksum.mjs",
-    "dist:mac": "npm run build && electron-builder --mac --universal",
+    "dist:win:signed": "npm run build && electron-builder --win --x64 --config scripts/windows-signed.cjs && node scripts/write-windows-checksum.mjs",
+    "dist:mac": "npm run build && electron-builder --mac --x64 --arm64",
     "dist:linux": "npm run build && electron-builder --linux --x64"
   },
   "dependencies": {
@@ -39,13 +46,17 @@
     "electron": "^45.3.1",
     "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0",
+    "glob": "file:../../scripts/ide/glob-compat",
     "jsdom": "^31.0.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^5.1.0"
   },
   "overrides": {
-    "minimatch": "^11.0.8"
+    "cross-spawn@^7": "7.1.2",
+    "glob@^7": "$glob",
+    "minimatch": "11.0.12",
+    "tar": "8.1.7"
   },
   "build": {
     "appId": "com.codeva.codic",
@@ -72,7 +83,7 @@
     ],
     "mac": {
       "identity": null,
-      "sign": false,
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
       "notarize": false,
       "icon": "assets/brand/codic-icon.icns",
       "protocols": [
@@ -87,13 +98,15 @@
         {
           "target": "dmg",
           "arch": [
-            "universal"
+            "x64",
+            "arm64"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "universal"
+            "x64",
+            "arm64"
           ]
         }
       ]
@@ -156,6 +169,7 @@
           ]
         }
       ],
+      "maintainer": "Codeva <codevaaa@users.noreply.github.com>",
       "category": "Development",
       "synopsis": "AI coding workbench"
     }

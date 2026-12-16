@@ -1,8 +1,7 @@
-name: Build Desktop App — Codeva v0.5.0
+name: Legacy Codeva Desktop (tags or manual only)
 
 on:
   push:
-    branches: [ main ]
     tags: [ 'v*' ]
   workflow_dispatch:
     inputs:

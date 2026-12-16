@@ -2,7 +2,8 @@ import { GoogleGenAI } from '@google/genai'
 import { toGeminiParts } from './multimodal.js'
 import { getKey } from './keyPool.js'
 
-export async function* streamCompletion({ messages, model = 'gemini-2.5-flash', temperature = 0.7, apiKey: suppliedApiKey }) {
+export async function* streamCompletion({ messages, model = 'gemini-2.5-flash', temperature = 0.7, apiKey: suppliedApiKey, maxOutputTokens = 4096, signal }) {
+  signal?.throwIfAborted()
   const apiKey = suppliedApiKey || getKey('gemini')
   if (!apiKey) throw new Error('Gemini API key not configured')
   const genAI = new GoogleGenAI({ apiKey })
@@ -26,7 +27,7 @@ export async function* streamCompletion({ messages, model = 'gemini-2.5-flash', 
 
   const config = {
     temperature,
-    maxOutputTokens: 4096,
+    maxOutputTokens,
     ...(systemInstruction ? { systemInstruction } : {}),
   }
 
@@ -37,6 +38,7 @@ export async function* streamCompletion({ messages, model = 'gemini-2.5-flash', 
   })
 
   for await (const chunk of response) {
+    signal?.throwIfAborted()
     const text = chunk.text
     if (text) yield { type: 'token', content: text }
   }

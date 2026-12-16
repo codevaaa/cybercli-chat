@@ -1,3 +1,4 @@
+import CompanyHeader from './CompanyHeader'
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Mail, MessageSquare, MapPin, Send, Check, ArrowUpRight, Globe, Twitter, Github } from 'lucide-react'
@@ -34,29 +35,9 @@ const CONTACT_CHANNELS = [
   },
 ]
 
-export default function ContactPage() {
-  const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' })
-  const [submitted, setSubmitted] = useState(false)
-  const [sending, setSending] = useState(false)
+  const InputField = ({ label, id, type = 'text', value, onChange, placeholder, required, as: As = 'input', rows }) => {
   const [focused, setFocused] = useState(null)
-
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    setSending(true)
-    try {
-      await api.post('/contact', form)
-      setSending(false)
-      setSubmitted(true)
-      setTimeout(() => setSubmitted(false), 4000)
-      setForm({ name: '', email: '', subject: '', message: '' })
-    } catch (err) {
-      console.error('Contact submission error:', err)
-      setSending(false)
-      alert(err.response?.data?.error || err.message || 'Something went wrong. Please try again.')
-    }
-  }
-
-  const InputField = ({ label, id, type = 'text', value, onChange, placeholder, required, as: As = 'input', rows }) => (
+  return (
     <div className="relative">
       <label htmlFor={id} className="block text-sm font-medium text-foreground-primary mb-2">{label}</label>
       <div className="relative">
@@ -85,28 +66,35 @@ export default function ContactPage() {
       </div>
     </div>
   )
+}
+
+export default function ContactPage() {
+  const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' })
+  const [submitted, setSubmitted] = useState(false)
+  const [sending, setSending] = useState(false)
+
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    setSending(true)
+    try {
+      await api.post('/contact', form)
+      setSending(false)
+      setSubmitted(true)
+      setTimeout(() => setSubmitted(false), 4000)
+      setForm({ name: '', email: '', subject: '', message: '' })
+    } catch (err) {
+      setSending(false)
+      alert(err.response?.data?.error || err.message || 'Something went wrong. Please try again.')
+    }
+  }
+
 
   return (
-    <div className="pt-28 pb-20">
+    <div className="cv-company">
       {/* Header */}
-      <div className="section-padding mb-16">
-        <div className="container-custom text-center">
-          <ScrollReveal>
-            <span className="text-sm font-medium text-accent tracking-widest uppercase mb-4 block">Contact</span>
-          </ScrollReveal>
-          <ScrollReveal delay={0.08}>
-            <h1 className="text-5xl sm:text-6xl font-serif font-light text-foreground-primary mb-5">
-              Get in{' '}
-              <span className="text-gradient-accent italic">touch</span>
-            </h1>
-          </ScrollReveal>
-          <ScrollReveal delay={0.15}>
-            <p className="text-lg text-foreground-muted max-w-xl mx-auto">
-              Questions, feedback, partnership inquiries, or security reports — we're here.
-            </p>
-          </ScrollReveal>
-        </div>
-      </div>
+      <SEOHead title="Contact at Codeva" path="/contact"/>
+      <CompanyHeader page="contact"/>
 
       <div className="section-padding">
         <div className="container-custom">
@@ -114,7 +102,7 @@ export default function ContactPage() {
             {/* Form */}
             <ScrollReveal direction="right" className="lg:col-span-3">
               <div className="card-glass p-8">
-                <h2 className="text-2xl font-semibold text-foreground-primary mb-7">Send us a message</h2>
+                <h2 id="topic-0" className="text-2xl font-semibold text-foreground-primary mb-7">Send us a message</h2>
                 <form onSubmit={handleSubmit} className="space-y-5">
                   <div className="grid sm:grid-cols-2 gap-5">
                     <InputField

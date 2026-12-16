@@ -1,6 +1,8 @@
 import type { CodicEditorInfo, GitStatusInfo } from '../../../shared/contracts'
 import type { ProjectAction } from '../dialogs/dialogLogic'
 
+export const preferredEditor = (editors:CodicEditorInfo[],id:unknown) => editors.find(editor=>editor.id===id) ?? editors[0]
+
 export interface TopMenuInput {
   cwd: string | null
   editors: CodicEditorInfo[]
