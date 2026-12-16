@@ -7,6 +7,8 @@ import path from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { CodicRuntimeBridge } from './runtime-bridge.js'
 import { CodicLocalStore } from './local-store.js'
+import { setupDesktopIntegration, type DesktopIntegration } from './desktopIntegration.js'
+import { MIN_WINDOW } from '../shared/layout.js'
 import { findCodicAuthCallback, parseCodicAuthCallback } from '../shared/authHandoff.js'
 import { listThreadSummaries, loadThreadHistory } from './history.js'
 import { toCodicApiPlatform } from './device-platform.js'
@@ -68,6 +70,7 @@ const terminalSessions = new Map<string, { terminal: pty.IPty; owner: WebContent
 type PendingContextAttachment = { id: string; name: string; content: string; size: number }
 const pendingContextAttachments = new WeakMap<WebContents, Map<string, PendingContextAttachment>>()
 let mainWindow: BrowserWindow | null = null
+let desktopIntegration: DesktopIntegration | null = null
 const taskWindowOwners = new Map<string, BrowserWindow>()
 let pendingAuthCallback: string | null = null
 let runtimeBridge: CodicRuntimeBridge | null = null
@@ -523,8 +526,8 @@ if (!protocolLock) {
     const window = new BrowserWindow({
       width: 1480,
       height: 940,
-      minWidth: 360,
-      minHeight: 540,
+      minWidth: MIN_WINDOW.width,
+      minHeight: MIN_WINDOW.height,
       show: false,
       frame: false,
       backgroundColor: '#10110f',
@@ -566,6 +569,13 @@ if (!protocolLock) {
     const sendWindowState = () => {
       if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('codic:window-state', { maximized: window.isMaximized() })
     }
+    window.on('close', (event) => {
+      // Keep running in the tray when the user chose that and the app is not quitting.
+      if (mainWindow === window && !appIsQuitting && desktopIntegration?.shouldHideInsteadOfClose()) {
+        event.preventDefault()
+        window.hide()
+      }
+    })
     window.on('maximize', sendWindowState)
     window.on('unmaximize', sendWindowState)
     window.webContents.once('did-finish-load', () => {
@@ -1656,6 +1666,20 @@ if (!protocolLock) {
 
     const initialUrl = findCodicAuthCallback(process.argv)
     if (initialUrl) handleDeepLink(initialUrl)
+    desktopIntegration = setupDesktopIntegration({
+      assertTrustedSender: (event) => assertTrustedSender(event),
+      getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+      showMainWindow: () => {
+        const target = mainWindow && !mainWindow.isDestroyed() ? mainWindow : BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
+        if (!target) { void createWindow(); return }
+        if (target.isMinimized()) target.restore()
+        target.show()
+        target.focus()
+      },
+      readAccessToken: () => readAccessToken(),
+      apiBase,
+      checkForUpdates: () => { void checkForCodicUpdates() },
+    })
     await createWindow()
     if (companionEnabled) await createCompanionWindow()
     publishCompanionState()
@@ -1679,6 +1703,8 @@ if (!protocolLock) {
     if (schedulePollTimer) clearInterval(schedulePollTimer)
     schedulePollTimer = null
     runtimeBridge?.cancelAll()
+    desktopIntegration?.dispose()
+    desktopIntegration = null
     for (const session of terminalSessions.values()) session.terminal.kill()
     terminalSessions.clear()
     if (browserWindow && !browserWindow.isDestroyed()) browserWindow.close()

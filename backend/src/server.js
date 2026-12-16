@@ -55,6 +55,7 @@ import huntRoutes from './routes/hunt.routes.js'
 import compareRoutes from './routes/compare.routes.js'
 import brahmaRoutes from './routes/brahma.routes.js'
 import codicRoutes from './routes/codic.routes.js'
+import coderRoutes from './routes/coder.routes.js'
 import http from 'http'
 import ApiKey from './models/ApiKey.js'
 import Feedback from './models/Feedback.js'
@@ -239,6 +240,7 @@ app.use('/api/v1/hunt', huntRoutes)
 app.use('/api/v1/compare', compareRoutes)
 app.use('/api/v1/brahma', brahmaRoutes)
 app.use('/api/v1/codic', codicRoutes)
+app.use('/api/v1/coder', coderRoutes)
 app.use('/v1', v1Routes)
 
 

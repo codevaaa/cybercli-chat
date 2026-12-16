@@ -1,0 +1,10 @@
+{
+  "folders": [
+    { "name": "Codic", "path": ".worktrees/codic-upgrade/codic/desktop" },
+    { "name": "Codeva API", "path": ".worktrees/codic-upgrade/backend" },
+    { "name": "Codeva website", "path": ".worktrees/codic-upgrade/frontend" },
+    { "name": "Codic extension", "path": ".worktrees/codic-upgrade/chrome-extension" },
+    { "name": "Studio", "path": ".worktrees/codic-upgrade/editors" },
+    { "name": "Codic notes", "path": ".worktrees/codic-upgrade/docs/codic" }
+  ]
+}

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { CodicBridge, CodicCheckpointSummary, CodicDiagnostics, CodicModelCatalog, CodicRuntimeEvent, CodicTerminalEvent, CodicUpdateCheck, CompanionActivity, ReviewComment, ScheduledTask, TerminalCommandResult, ThreadHistory, ThreadSummary, WorkspaceDiff, WorkspaceInfo, ContextAttachmentSelection } from '../shared/contracts.js'
+import type { AppServerConnectionState, AppServerMessage, CodicBridge, CodicCheckpointSummary, CodicDiagnostics, CodicModelCatalog, CodicRuntimeEvent, CodicTerminalEvent, CodicUpdateCheck, CompanionActivity, ReviewComment, ScheduledTask, TerminalCommandResult, ThreadHistory, ThreadSummary, WorkspaceDiff, WorkspaceInfo, ContextAttachmentSelection } from '../shared/contracts.js'
 
 const authCallbacks = new Set<(url: string) => void>()
 const signedOutCallbacks = new Set<() => void>()
@@ -153,6 +153,44 @@ const bridge: CodicBridge = {
     openThread: async (workspacePath, threadId) => { await ipcRenderer.invoke('codic:open-thread-window', { workspacePath, threadId }) },
     openBrowser: async (url) => { await ipcRenderer.invoke('codic:browser-open', url) },
     browserAction: async (action) => { await ipcRenderer.invoke('codic:browser-action', action) },
+  },
+  settings: {
+    getAll: () => ipcRenderer.invoke('codic:settings-get-all') as Promise<Record<string, unknown>>,
+    set: (patch) => ipcRenderer.invoke('codic:settings-set', patch) as Promise<Record<string, unknown>>,
+    reset: (keys) => ipcRenderer.invoke('codic:settings-reset', keys) as Promise<Record<string, unknown>>,
+    onChange: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, value: { changed: Record<string, unknown>; all: Record<string, unknown> }) => callback(value)
+      ipcRenderer.on('codic:settings-changed', handler)
+      return () => ipcRenderer.removeListener('codic:settings-changed', handler)
+    },
+  },
+  appServer: {
+    request: <T = unknown>(method: string, params?: unknown) => ipcRenderer.invoke('codic:appserver-request', method, params) as Promise<T>,
+    respond: (id, method, result) => ipcRenderer.invoke('codic:appserver-respond', id, method, result) as Promise<boolean>,
+    status: () => ipcRenderer.invoke('codic:appserver-status') as Promise<{ state: AppServerConnectionState; home: string }>,
+    restart: async () => { await ipcRenderer.invoke('codic:appserver-restart') },
+    onMessage: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, message: AppServerMessage) => callback(message)
+      ipcRenderer.on('codic:appserver-message', handler)
+      return () => ipcRenderer.removeListener('codic:appserver-message', handler)
+    },
+    onConnectionChange: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, value: { state: AppServerConnectionState }) => callback(value.state)
+      ipcRenderer.on('codic:appserver-connection', handler)
+      return () => ipcRenderer.removeListener('codic:appserver-connection', handler)
+    },
+  },
+  commands: {
+    onCommand: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, id: string) => { if (typeof id === 'string') callback(id) }
+      ipcRenderer.on('codic:command', handler)
+      return () => ipcRenderer.removeListener('codic:command', handler)
+    },
+    run: async (commandId) => { await ipcRenderer.invoke('codic:command-send', commandId) },
+  },
+  shell: {
+    open: (target) => ipcRenderer.invoke('codic:shell-open', target) as Promise<string | null>,
+    setKeepAwake: async (running) => { await ipcRenderer.invoke('codic:keep-awake', running) },
   },
 }
 

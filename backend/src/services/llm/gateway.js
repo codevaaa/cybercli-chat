@@ -558,6 +558,25 @@ function getClient(provider) {
   return { client: new OpenAI({ apiKey: orKey, baseURL: BASE_URLS.openrouter }), key: orKey }
 }
 
+/**
+ * Provider diagnostics (scripts/provider-matrix.js): every distinct
+ * provider/model pair the gateway can route to, and a client for one provider.
+ * Keys stay inside the returned client and are never exposed.
+ */
+export function listModelRoutes() {
+  const seen = new Map()
+  for (const [id, route] of Object.entries(MODEL_MAP)) {
+    const pair = `${route.provider}\u0000${route.model}`
+    if (!seen.has(pair)) seen.set(pair, { id, provider: route.provider, model: route.model })
+  }
+  return [...seen.values()]
+}
+
+export function getProviderClient(provider) {
+  const { client, key } = getClient(provider)
+  return client ? { client, reportSuccess: () => reportSuccess(provider, key), reportFailure: status => reportFailure(provider, key, status) } : null
+}
+
 /** Get the raw key for a provider (used by Gemini direct SDK). */
 function getRawKey(provider) {
   return getKey(provider)
@@ -699,8 +718,61 @@ const EFFORT_MAX_TOKENS = {
 // Provider SDK bodies can contain credentials; log HTTP status only.
 const safeProviderStatus = error => Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599 ? error.status : 500
 
+/**
+ * Opens a streaming chat completion. When `includeUsage` is set it asks the
+ * provider for a final usage chunk; providers that reject `stream_options`
+ * with HTTP 400 get exactly one retry without it.
+ */
+export async function createChatStream(client, params, { signal, includeUsage = true } = {}) {
+  const options = { signal }
+  const create = body => client.chat.completions.create(body, options)
+  if (!includeUsage) return create({ ...params, stream: true })
+  try {
+    return await create({ ...params, stream: true, stream_options: { include_usage: true } })
+  } catch (error) {
+    if (signal?.aborted) throw error
+    if (error?.status === 400 && /stream_options/i.test(String(error?.message || ''))) {
+      return create({ ...params, stream: true })
+    }
+    throw error
+  }
+}
+
+/** Usage/reasoning events for one stream chunk; empty unless the caller opted in. */
+export function streamMetaEvents(chunk, wantMeta, provider, model) {
+  if (!wantMeta) return []
+  const events = []
+  const delta = chunk?.choices?.[0]?.delta
+  const reasoning = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content
+    : typeof delta?.reasoning === 'string' ? delta.reasoning : ''
+  if (reasoning) events.push({ type: 'reasoning', content: reasoning })
+  const usage = chunk?.usage
+  if (usage && Number.isFinite(Number(usage.prompt_tokens)) && Number.isFinite(Number(usage.completion_tokens))) {
+    events.push({
+      type: 'usage',
+      usage: {
+        inputTokens: Number(usage.prompt_tokens),
+        outputTokens: Number(usage.completion_tokens),
+        reasoningTokens: usage.completion_tokens_details?.reasoning_tokens,
+        cachedTokens: usage.prompt_tokens_details?.cached_tokens,
+      },
+      provider,
+      model,
+    })
+  }
+  return events
+}
+
+/** `reasoning_effort` is only sent to OpenAI reasoning models (direct or through OpenRouter). */
+export function reasoningEffortParams(provider, model, effort) {
+  if (!['low', 'medium', 'high'].includes(effort)) return {}
+  if (!['openrouter', 'openai'].includes(provider)) return {}
+  if (!/^(openai\/)?(o\d|gpt-5)/.test(String(model || ''))) return {}
+  return { reasoning_effort: effort }
+}
+
 export const llmGateway = {
-  async *complete({ messages, model: modelId = 'auto', temperature = 0.7, plan = 'free', effort = 'low', thinking = false, isKaliKal = false, tools, tool_choice, max_tokens, auditRoutes = false, routePolicy, response_format, signal }) {
+  async *complete({ messages, model: modelId = 'auto', temperature = 0.7, plan = 'free', effort = 'low', thinking = false, isKaliKal = false, tools, tool_choice, max_tokens, auditRoutes = false, routePolicy, response_format, signal, wantMeta = false, reasoningEffort }) {
     if (signal?.aborted) return
     const dossierFormat = routePolicy && ['json_object', 'json_schema'].includes(response_format?.type) ? { response_format } : {}
     let activeModelId = modelId
@@ -742,12 +814,13 @@ export const llmGateway = {
       }
       try {
         if (auditRoutes) yield { type: 'route', phase: 'attempt', provider: 'brahma', model: local.model, reason: 'local_only' }
-        const stream = await client.chat.completions.create({
-          model: local.model, messages: localMessages, temperature, stream: true,
+        const stream = await createChatStream(client, {
+          model: local.model, messages: localMessages, temperature,
           max_tokens: tokenLimit, ...buildToolParams(tools, tool_choice, 'brahma'),
-        }, { signal })
+        }, { signal, includeUsage: wantMeta })
         let outputStarted = false
         for await (const chunk of stream) {
+          yield* streamMetaEvents(chunk, wantMeta, 'brahma', local.model)
           const choice = chunk.choices?.[0]
           const delta = choice?.delta
           if (delta?.content) { outputStarted = true; yield { type: 'token', content: delta.content } }
@@ -854,18 +927,19 @@ export const llmGateway = {
       if (!client) throw Object.assign(new Error('Provider key unavailable'), { status: 503, keyUnavailable: true })
       if (hasTools && !providerSupportsTools(activeProvider)) throw Object.assign(new Error('Selected provider does not support tool calls'), { status: 400 })
       if (auditRoutes) yield { type: 'route', phase: 'attempt', provider: activeProvider, model: activeModelName, reason: 'primary' }
-      const stream = await client.chat.completions.create({
+      const stream = await createChatStream(client, {
         model: activeModelName,
         messages: enriched,
         temperature,
-        stream: true,
         max_tokens: tokenLimit,
         ...dossierFormat,
         ...toolParams,
-      }, { signal })
+        ...reasoningEffortParams(activeProvider, activeModelName, reasoningEffort),
+      }, { signal, includeUsage: wantMeta })
       yield { type: 'info', content: 'Connected to the selected Codeva model.', provider: activeProvider, model: activeModelName }
 
       for await (const chunk of stream) {
+        yield* streamMetaEvents(chunk, wantMeta, activeProvider, activeModelName)
         const choice = chunk.choices?.[0]
         const delta = choice?.delta
         if (delta?.content) {
@@ -917,17 +991,18 @@ export const llmGateway = {
             if (auditRoutes) yield { type: 'route', phase: 'attempt', provider: 'openrouter', model: fallbackModelName, reason: 'proxy_fallback' }
             yield { type: 'info', content: `Direct route failed. Switching to OpenRouter...` }
             const orToolParams = buildToolParams(tools, tool_choice, 'openrouter')
-            const stream = await fallbackClient.chat.completions.create({
+            const stream = await createChatStream(fallbackClient, {
               model: fallbackModelName,
               messages: enriched,
               temperature,
-              stream: true,
               max_tokens: tokenLimit,
               ...dossierFormat,
               ...orToolParams,
-            }, { signal })
+              ...reasoningEffortParams('openrouter', fallbackModelName, reasoningEffort),
+            }, { signal, includeUsage: wantMeta })
             yield { type: 'info', content: 'Connected to the backup Codeva model.', provider: 'openrouter', model: fallbackModelName }
             for await (const chunk of stream) {
+              yield* streamMetaEvents(chunk, wantMeta, 'openrouter', fallbackModelName)
               const choice = chunk.choices?.[0]
               const delta = choice?.delta
               if (delta?.content) yield { type: 'token', content: delta.content }
@@ -1020,18 +1095,19 @@ export const llmGateway = {
           yield { type: 'info', content: `Switching providers for best response...` }
           const fbToolParams = buildToolParams(tools, tool_choice, fbProvider)
 
-          const stream = await fallbackClient.chat.completions.create({
+          const stream = await createChatStream(fallbackClient, {
             model: fbModel,
             messages: enriched,
             temperature,
-            stream: true,
             max_tokens: tokenLimit,
             ...dossierFormat,
             ...fbToolParams,
-          }, { signal })
+            ...reasoningEffortParams(fbProvider, fbModel, reasoningEffort),
+          }, { signal, includeUsage: wantMeta })
           yield { type: 'info', content: 'Connected to the backup Codeva model.', provider: fbProvider, model: fbModel }
 
           for await (const chunk of stream) {
+            yield* streamMetaEvents(chunk, wantMeta, fbProvider, fbModel)
             const choice = chunk.choices?.[0]
             const delta = choice?.delta
             if (delta?.content) {

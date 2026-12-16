@@ -275,4 +275,38 @@ export interface CodicBridge {
     openBrowser(url?: string): Promise<void>
     browserAction(action: 'back' | 'forward' | 'reload' | 'external' | 'close'): Promise<void>
   }
+  settings: {
+    getAll(): Promise<Record<string, unknown>>
+    /** Validates every key in main; rejects the whole patch when one value is invalid. */
+    set(patch: Record<string, unknown>): Promise<Record<string, unknown>>
+    reset(keys?: string[]): Promise<Record<string, unknown>>
+    onChange(callback: (event: { changed: Record<string, unknown>; all: Record<string, unknown> }) => void): () => void
+  }
+  appServer: {
+    request<T = unknown>(method: string, params?: unknown): Promise<T>
+    respond(id: number | string, method: string, result: unknown): Promise<boolean>
+    status(): Promise<{ state: AppServerConnectionState; home: string }>
+    restart(): Promise<void>
+    onMessage(callback: (message: AppServerMessage) => void): () => void
+    onConnectionChange(callback: (state: AppServerConnectionState) => void): () => void
+  }
+  commands: {
+    /** Fires when the application menu, tray or a global accelerator runs a registry command. */
+    onCommand(callback: (commandId: string) => void): () => void
+    run(commandId: string): Promise<void>
+  }
+  shell: {
+    open(target: 'config-toml' | 'agents-md' | 'cybercoder-home' | 'logs' | 'user-data'): Promise<string | null>
+    setKeepAwake(running: boolean): Promise<void>
+  }
+}
+
+export type AppServerConnectionState = 'unavailable' | 'connecting' | 'connected' | 'disconnected' | 'failed'
+
+export interface AppServerMessage {
+  kind: 'notification' | 'request'
+  method: string
+  /** Present for server-to-client requests (approvals); answer with appServer.respond. */
+  id?: number | string
+  params: unknown
 }

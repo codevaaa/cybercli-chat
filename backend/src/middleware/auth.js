@@ -10,6 +10,11 @@ import User from '../models/User.js'
 const planCache = new Map()
 const PLAN_TTL_MS = 60_000
 
+// API keys created by ApiKey.generate use sk-codeva-. Keep accepting the
+// earlier sk_cyber_ prefix so keys created before the format change still work.
+const API_KEY_PREFIXES = ['sk-codeva-', 'sk_cyber_']
+const isApiKeyToken = (token) => typeof token === 'string' && API_KEY_PREFIXES.some(prefix => token.startsWith(prefix))
+
 // Short-lived cache of user_id -> ban status, so the global ban gate doesn't
 // hit MongoDB on every request. A freshly banned user is locked out within 30s.
 const banCache = new Map()
@@ -63,7 +68,7 @@ export const requireAuth = async (req, res, next) => {
     token = authHeader.split(' ')[1]
   }
 
-  if (token.startsWith('sk_cyber_')) {
+  if (isApiKeyToken(token)) {
     try {
       const apiKeyDoc = await ApiKey.findOne({ key_hash: ApiKey.hashKey(token), is_active: true })
       if (!apiKeyDoc) {
@@ -137,7 +142,7 @@ export const optionalAuth = async (req, res, next) => {
     token = authHeader.split(' ')[1]
   }
 
-  if (token.startsWith('sk_cyber_')) {
+  if (isApiKeyToken(token)) {
     try {
       const apiKeyDoc = await ApiKey.findOne({ key_hash: ApiKey.hashKey(token), is_active: true })
       if (apiKeyDoc) {
@@ -196,7 +201,7 @@ export const authenticateCLI = async (req, res, next) => {
   }
 
   // Validate API key
-  if (!apiKey.startsWith('sk_cyber_')) {
+  if (!isApiKeyToken(apiKey)) {
     return res.status(401).json({ error: 'Invalid API key format' })
   }
 
