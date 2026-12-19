@@ -3,6 +3,15 @@ import assert from 'node:assert/strict'
 import express from 'express'
 import request from 'supertest'
 import { startProviderCanaries } from '../services/llm/providerCanary.js'
+import { providerDefinitions } from '../services/llm/browserProviders.js'
+
+// Isolate the catalog from the operator's shell. Node runs each test file in a
+// separate process. Do not initialize provider clients or load credential files.
+for (const { provider } of providerDefinitions()) {
+  for (const name of Object.keys(process.env)) {
+    if (name.startsWith(provider.toUpperCase() + '_')) delete process.env[name]
+  }
+}
 
 const providerKeys = new Map([
   ['openrouter', 'test-openrouter-key'],
@@ -71,6 +80,7 @@ test('public status distinguishes provider configuration from completion availab
     assert.equal(fetches,5)
     assert.equal(response.body.overall, 'unknown')
     assert.equal(response.body.availability, 'unverified')
+    assert.equal('readiness' in response.body, false)
     assert.deepEqual(response.body.routing, {automaticCount: 0, automatic: 'unconfigured'})
     assert.deepEqual(response.body.verification, {
       codicCompletion: 'not_checked',
@@ -130,10 +140,48 @@ test('provider key-pool inventory requires an admin website session', async () =
   assert.equal(response.headers['cache-control'], 'no-store')
 })
 
+test('admin readiness explains automatic routing and never returns model inputs or rotates a key', async t => {
+  const config = {
+    FREEMODEL_API_KEY1: 'test-credential', FREEMODEL_MODELS: 'private-extra|free|tools',
+    CROWLLM_API_KEY50: 'test-credential', CROWLLM_MODEL: 'bad model value',
+    CANTRUSTAI_API_KEY: 'test-credential', CANTRUSTAI_MODEL: 'private-model', CANTRUSTAI_TIER: 'free',
+    CANTRUSTAI_AUTOMATIC: 'true', CANTRUSTAI_SUPPORTS_TOOLS: 'true',
+    GROQ_API_KEY: 'test-credential', GROQ_MODEL: 'manual', GROQ_TIER: 'free',
+    RADOX_API_KEY: 'test-credential', RADOX_MODEL: 'private-premium', RADOX_AUTOMATIC: 'true',
+    GEMINI_API_KEY: 'test-credential', GEMINI_MODEL: 'duplicate', GEMINI_TIER: 'premium',
+    OPENROUTER_API_KEY: 'test-credential', OPENROUTER_MODEL: 'duplicate', OPENROUTER_TIER: 'free', OPENROUTER_AUTOMATIC: 'true',
+  }
+  Object.assign(process.env, config)
+  t.after(() => { for (const key of Object.keys(config)) delete process.env[key] })
+  const keyReads = t.mock.method(providerKeys, 'get')
+  const fetches = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected request') })
+  const response = await request(app).get('/status/keys').set('Authorization', 'Bearer admin-session').expect(200)
+  assert.equal(keyReads.mock.callCount(), 0)
+  assert.equal(fetches.mock.callCount(), 0)
+  assert.doesNotMatch(response.text, /test-credential|private-|bad model value|_API_KEY|https:/)
+  const rows = response.body.readiness
+  assert.equal(rows.length, providerDefinitions().length)
+  const row = provider => rows.find(entry => entry.provider === provider)
+  assert.equal(row('seek100').reason, 'missing_credential')
+  assert.equal(row('freemodel').reason, 'missing_model')
+  assert.equal(row('freemodel').additionalManualModels, 1)
+  assert.equal(row('freemodel').additionalToolModels, 1)
+  assert.equal(row('crowllm').reason, 'invalid_model')
+  assert.equal(row('groq').reason, 'manual_only')
+  assert.equal(row('groq').toolsAllowed, true)
+  assert.equal(row('radox').reason, 'non_free_tier')
+  assert.equal(row('openrouter').reason, 'conflicting_tier')
+  assert.deepEqual(rows.filter(r => r.automatic), [{
+    provider: 'cantrustai', hasCredential: true, modelState: 'valid', tier: 'free',
+    automatic: true, reason: 'automatic', toolsAllowed: true, additionalManualModels: 0, additionalToolModels: 0,
+  }])
+})
+
 test('public status reports withheld routing without exposing or triggering generation checks', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() })
   t.mock.method(globalThis, 'fetch', async () => new Response('{}'))
-  process.env.LLM_CANARY_ROUTES = 'seek100/default'
+  Object.assign(process.env, { LLM_CANARY_ROUTES: 'seek100/default', SEEK100_API_KEY: 'fixture-only',
+    SEEK100_MODEL: 'synthetic-only', SEEK100_TIER: 'free', SEEK100_AUTOMATIC: 'true' })
   const route = { id: 'seek100/default', model: 'synthetic-only', provider: 'seek100', configured: true, tier: 'free', automatic: true }
   let calls = 0
   const stop = startProviderCanaries([route], () => {
@@ -151,5 +199,6 @@ test('public status reports withheld routing without exposing or triggering gene
   const admin = await request(app).get('/status/keys').set('Authorization', 'Bearer admin-session').expect(200)
   assert.equal(admin.body.canaries[0].model, 'synthetic-only')
   assert.equal(admin.body.canaries[0].withheld, true)
+  assert.equal(admin.body.readiness.find(r => r.provider === 'seek100').reason, 'withheld')
   assert.equal(calls, 3)
 })

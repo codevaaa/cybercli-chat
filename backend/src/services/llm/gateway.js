@@ -1,6 +1,6 @@
 import OpenAI from 'openai'
 import { aliasName, configuredAlias } from './codevaRoutes.js'
-import { browserProviders, browserProviderMap, browserProvider, automaticBrowserModels, providerModelTier } from './browserProviders.js'
+import { browserProviders, browserProviderMap, browserProvider, automaticBrowserModels, providerModelTier, TOOL_CAPABLE_PROVIDERS } from './browserProviders.js'
 import { APINEX_BASE_URL, APINEX_MODELS, apinexId } from './apinex.js'
 import { normalizeMultimodalContent, contentText, hasImageContent, toGeminiParts } from './multimodal.js'
 import { getPlan, tierOf } from '../../config/plans.js'
@@ -544,27 +544,7 @@ function getRawKey(provider) {
   return getKey(provider)
 }
 
-/**
- * Providers that accept OpenAI-compatible tools / tool_choice / tool_calls.
- * Direct Gemini SDK and some niche providers use different schemas — when tools
- * are requested we prefer a tool-capable route (often OpenRouter).
- */
-export const TOOL_CAPABLE_PROVIDERS = new Set([
-  'seek100', 'radox',
-  'brahma',
-  'apinex',
-  'openrouter',
-  'gemini',
-  'groq',
-  'mistral',
-  'cerebras',
-  'nvidia',
-  'huggingface',
-  'opencode',
-  'llm7',
-  'apifreellm',
-  'cloudflare',
-])
+export { TOOL_CAPABLE_PROVIDERS }
 
 function providerSupportsTools(provider, model) {
   const route = model && browserProviders().find(item => item.configured && item.provider === provider && item.model === model)

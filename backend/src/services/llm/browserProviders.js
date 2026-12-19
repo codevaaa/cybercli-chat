@@ -6,6 +6,14 @@ import { automaticWithheld } from './providerCanary.js'
 const validModel = value => typeof value === 'string' && !value.split('/').some(part => !part || part === '.' || part === '..') && /^[\w./:@+-]{1,200}$/.test(value)
 const MODEL_TIERS = new Set(['free', 'fast', 'balanced', 'reasoning', 'premium'])
 
+// Default gateway capabilities. Additional models always require their own
+// explicit tool flag. This is a routing policy, not proof of a tool call.
+export const TOOL_CAPABLE_PROVIDERS = new Set([
+  'seek100', 'radox', 'brahma', 'apinex', 'openrouter', 'gemini', 'groq',
+  'mistral', 'cerebras', 'nvidia', 'huggingface', 'opencode', 'llm7',
+  'apifreellm', 'cloudflare',
+])
+
 function configuredTier(provider, model) {
   const requested = process.env[provider.tierEnv]?.trim().toLowerCase()
   if (requested) return MODEL_TIERS.has(requested) ? requested : 'premium'
@@ -83,6 +91,33 @@ export function browserProviders() {
 }
 
 export const providerDefinitions = () => PROVIDERS.map(({ id, provider, name, baseURL }) => ({ id, provider, name, baseURL }))
+
+// Admin-only projection. Do not spread configuration, model IDs or extra route
+// names here. An operator may have pasted a credential into any of those fields.
+export function providerReadiness() {
+  const routes = browserProviders()
+  const keys = configuredPrefixes()
+  return routes.filter(route => route.id === route.provider + '/default').map(route => {
+    const { provider, envPrefix, model, tier, automatic, configured } = route
+    const modelState = !model ? 'missing' : validModel(model) ? 'valid' : 'invalid'
+    const hasCredential = keys.has(envPrefix)
+    const extras = routes.filter(item => item.provider === provider && item !== route)
+    let reason
+    if (!hasCredential) reason = 'missing_credential'
+    else if (!configured) reason = modelState === 'missing' ? 'missing_model' : 'invalid_model'
+    else if (automatic) reason = 'automatic'
+    else if (automaticWithheld(route)) reason = 'withheld'
+    else if (tier !== 'free') reason = 'non_free_tier'
+    else if (!automaticRequested(route, model, tier)) reason = 'manual_only'
+    else reason = 'conflicting_tier'
+    return {
+      provider, hasCredential, modelState, tier, automatic, reason,
+      toolsAllowed: configured && (TOOL_CAPABLE_PROVIDERS.has(provider) || route.supportsTools),
+      additionalManualModels: extras.length,
+      additionalToolModels: extras.filter(item => item.supportsTools).length,
+    }
+  })
+}
 
 export const browserProviderMap = () => Object.fromEntries(browserProviders()
   .filter(item => item.configured)

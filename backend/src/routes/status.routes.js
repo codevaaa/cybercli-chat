@@ -2,7 +2,7 @@ import { Router } from 'express'
 import mongoose from 'mongoose'
 import { getPoolStats, getKey } from '../services/llm/keyPool.js'
 import { requireAuth } from '../middleware/auth.js'
-import { automaticBrowserModels, providerDefinitions } from '../services/llm/browserProviders.js'
+import { automaticBrowserModels, providerDefinitions, providerReadiness } from '../services/llm/browserProviders.js'
 import { automaticStatus, canaryReports } from '../services/llm/providerCanary.js'
 
 const router = Router()
@@ -239,7 +239,7 @@ const requireStatusAdmin = (req, res, next) => {
 // activity data out of the public status API.
 router.get('/keys', requireAuth, requireStatusAdmin, (req, res) => {
   res.set('Cache-Control', 'no-store')
-  res.json({ pool: getPoolStats(), canaries: canaryReports(), timestamp: new Date().toISOString() })
+  res.json({ pool: getPoolStats(), canaries: canaryReports(), readiness: providerReadiness(), timestamp: new Date().toISOString() })
 })
 
 export default router

@@ -31,6 +31,11 @@ services:
         value: false
       - key: LLM_PAID_FALLBACKS
         value: false
+      # Optional, server-side only. See .env.example for the canary cost limits.
+      - key: LLM_CANARY_ROUTES
+        sync: false
+      - key: ADMIN_USER_IDS
+        sync: false
       # Optional. Set credentials on the backend only. Manual models and alias
       # mappings follow the syntax documented in .env.example.
       - key: CROWLLM_API_KEY1
