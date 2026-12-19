@@ -385,6 +385,7 @@ export interface CodicBridge {
     run(commandId: string): Promise<void>
   }
   project: {
+    cancelScan(): Promise<void>
     listFiles(workspacePath: string): Promise<string[]>
     search(workspacePath: string, query: string): Promise<CodicSearchHit[]>
     probeEditors(): Promise<CodicEditorInfo[]>

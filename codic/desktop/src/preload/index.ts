@@ -230,6 +230,7 @@ const bridge: CodicBridge = {
     run: async (commandId) => { await ipcRenderer.invoke('codic:command-send', commandId) },
   },
   project: {
+    cancelScan: () => ipcRenderer.invoke('codic:project-cancel-scan'),
     listFiles: (workspacePath) => ipcRenderer.invoke('codic:project-list-files', workspacePath) as Promise<string[]>,
     search: (workspacePath, query) => ipcRenderer.invoke('codic:project-search', workspacePath, query) as Promise<CodicSearchHit[]>,
     probeEditors: () => ipcRenderer.invoke('codic:project-probe-editors') as Promise<CodicEditorInfo[]>,

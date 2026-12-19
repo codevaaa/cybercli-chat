@@ -44,12 +44,15 @@ export function FilePicker({ cwd, onPick, onClose, imagesOnly, selection }: { im
   const [index, setIndex] = useState(0)
   const [error, setError] = useState('')
   useEffect(() => {
+    setFiles([])
+    setIndex(0)
+    setError('')
     if (!cwd) return
     let current = true
     window.codic.project.listFiles(cwd).then(list => {
       if (current) setFiles(selection ? list.filter(isAllowedTextPath) : list)
     }).catch((e) => { if (current) setError(e instanceof Error ? e.message : String(e)) })
-    return () => { current = false }
+    return () => { current = false; void window.codic.project.cancelScan().catch(() => {}) }
   }, [cwd, !!selection])
   const shown = useMemo(() => rankFiles(imagesOnly ? files.filter(f => /\.(png|jpe?g|webp)$/i.test(f)) : files, query), [files, query, imagesOnly])
   return (
@@ -84,20 +87,28 @@ export function ProjectSearchDialog({ cwd, onPick, onClose }: { cwd: string | nu
   const [error, setError] = useState('')
   const seq = useRef(0)
   useEffect(() => {
-    if (!cwd || !query.trim()) { setHits([]); setState('idle'); return }
     const mine = ++seq.current
+    setHits([])
+    setError('')
+    if (!cwd || !query.trim()) { setState('idle'); return }
+    let started = false
     setState('busy')
     const t = window.setTimeout(() => {
+      started = true
       window.codic.project.search(cwd, query).then((r) => { if (mine === seq.current) { setHits(r); setState('done'); setError('') } })
         .catch((e) => { if (mine === seq.current) { setError(e instanceof Error ? e.message : String(e)); setState('done') } })
     }, 200)
-    return () => window.clearTimeout(t)
+    return () => {
+      ++seq.current
+      window.clearTimeout(t)
+      if (started) void window.codic.project.cancelScan().catch(() => {})
+    }
   }, [cwd, query])
   return (
     <Dialog title="Search in project" onClose={onClose} wide>
       {!cwd ? <p className="cx-empty">Open a project first.</p> : (
         <>
-          <input className="cx-input" data-autofocus type="search" aria-label="Search text" placeholder="Search file contents" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="cx-input" data-autofocus type="search" maxLength={200} aria-label="Search text" placeholder="Search file contents" value={query} onChange={(e) => setQuery(e.target.value)} />
           <ul className="cx-result-list" aria-label="Results">
             {hits.map((h) => <li key={`${h.file}:${h.line}`} onClick={() => onPick(h.file)}><span className="cx-result-file">{h.file}:{h.line}</span><span className="cx-muted cx-result-text">{h.text}</span></li>)}
             {state === 'done' && !hits.length && !error && <li className="cx-empty">No matches.</li>}

@@ -25,7 +25,7 @@ import { listThreadSummaries, loadThreadHistory } from './history.js'
 import { toCodicApiPlatform } from './device-platform.js'
 import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule, updateFailureMessage, updateRecovery, acceptsDownload } from './updateFeed.js'
 import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses, countSpawnFailure, workspaceActivity, cancelQueuedCommands } from './workspace-tools.js'
-import { listProjectFiles, resolveInsideProject, searchProject } from './projectFiles.js'
+import { cancelProjectScans, listProjectFiles, resolveInsideProject, scanForWindow, searchProject } from './projectFiles.js'
 import { EDITORS, FILE_MANAGER_ID, isShellSafePath, probeEditors, editorLauncher } from './editors.js'
 import { formatContextFiles, MAX_CONTEXT_FILES, MAX_CONTEXT_TOTAL_BYTES, readSelectedContextFiles, readSelectedContextFolder } from './contextFiles.js'
 import { SecretScanner } from '../../../../cybercoder/packages/codic-runtime/src/shared-bridge.js'
@@ -703,6 +703,7 @@ if (!protocolLock) {
           saveCompanionPreferences()
         }
       }
+      cancelProjectScans(ownerId)
       stopWorkspaceProcesses(ownerId)
       cancelTasksForOwner(taskWindowOwners, window, (taskId) => runtimeBridge?.cancelTask(taskId))
       for (const [sessionId, session] of terminalSessions) {
@@ -1460,6 +1461,7 @@ if (!protocolLock) {
       signInWindow = null
       pendingAuthCallback = null
       closeBrowserTabs()
+      cancelProjectScans()
       stopWorkspaceProcesses()
       localPreviewAccessGranted = false
       stopComputerUse()
@@ -1667,14 +1669,20 @@ if (!protocolLock) {
       const project = requireSavedProject(workspacePath)
       return readWorkspaceDiff(project.path)
     })
+    ipcMain.handle('codic:project-cancel-scan', (event) => {
+      assertTrustedSender(event)
+      cancelProjectScans(event.sender.id)
+    })
     ipcMain.handle('codic:project-list-files', (event, workspacePath: unknown) => {
       assertSignedInSender(event)
-      return listProjectFiles(requireSavedProject(workspacePath).path)
+      const root = requireSavedProject(workspacePath).path
+      return scanForWindow(event.sender.id, signal => listProjectFiles(root, undefined, signal))
     })
     ipcMain.handle('codic:project-search', (event, workspacePath: unknown, query: unknown) => {
       assertSignedInSender(event)
       if (typeof query !== 'string' || query.length > 200) throw new Error('Enter a shorter search.')
-      return searchProject(requireSavedProject(workspacePath).path, query)
+      const root = requireSavedProject(workspacePath).path
+      return scanForWindow(event.sender.id, signal => searchProject(root, query, undefined, signal))
     })
     ipcMain.handle('codic:project-probe-editors', (event) => {
       assertSignedInSender(event)
@@ -2244,6 +2252,7 @@ if (!protocolLock) {
 
   app.on('before-quit', () => {
     appIsQuitting = true
+    cancelProjectScans()
     stopWorkspaceProcesses()
     if (petShortcut) globalShortcut.unregister(petShortcut)
     stopUpdateSchedule?.()
