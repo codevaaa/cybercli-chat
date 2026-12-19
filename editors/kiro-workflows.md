@@ -2,6 +2,8 @@
 
 ## What was checked
 
+See the [reproducible manifest inventory](kiro-inventory.md) for the exact inputs, workflow comparison and limits of this inspection.
+
 The installed Kiro 1.6.42 Windows application was inventoried with REA's desktop application inspection. The application directory showed Electron packaging. Inspection covered 6,853 entries in that view. A separate inspection of the installed extension manifests found 97 directories with a package manifest, including the Kiro agent, authentication, remote development and dev container extensions.
 
 The local agent manifest reported version 1.1.1344, one chat participant, 156 command contributions and 20 views. Among the command families were MCP (20), session tree (18), specs (16), sandboxes (9), workflows (7), editor actions (7), memory (5) and hooks (5). Counts refer to command IDs grouped by their second segment. They are not counts of independent agents or tests of server features. No separate SKILL.md file was found in the installed agent extension tree. Embedded or server-backed instructions cannot be ruled out.
