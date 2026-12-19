@@ -1,4 +1,5 @@
 import { Icon } from '../Icon'
+import { usePopup } from '../usePopup'
 import { useEffect, useState } from 'react'
 import type { TabsState } from './tabsModel'
 export interface TabActions { activate(id: string): void; close(id: string): void; closeOthers(id: string): void; closeRight(id: string): void; open(): void; reopen(): void; split(): void; unsplit(): void }
@@ -28,16 +29,14 @@ export function WindowControls() {
 }
 
 export function WorkspaceTabs({ state, actions, onBack, onForward, before, after, inset }: { before?: React.ReactNode; after?: React.ReactNode; inset?: number; state: TabsState; actions: TabActions; onBack(): void; onForward(): void }) {
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ id: string; trigger: HTMLElement; x?: number; y?: number } | null>(null)
+  const popup = usePopup(!!menu, () => setMenu(null), menu ?? 'below-end')
   useEffect(() => {
-    if (!menu) return
-    const off = () => setMenu(null)
-    window.addEventListener('mousedown', off); window.addEventListener('blur', off)
-    return () => { window.removeEventListener('mousedown', off); window.removeEventListener('blur', off) }
-  }, [menu])
+    if (menu && !state.tabs.some(tab => tab.id === menu.id)) setMenu(null)
+  }, [menu, state.tabs])
   const inSplit = (id: string) => state.split?.includes(id) ?? false
   return (
-    <div className="cx-tabbar" role="tablist" aria-label="Workspace tabs">
+    <div className="cx-tabbar" role="tablist" aria-label="Workspace tabs" {...popup}>
       <div className="cx-history" style={{width: inset}}>
       {before}
       <button type="button" className="cx-link" aria-label="Back" onClick={onBack}><Icon name="back" /></button>
@@ -47,8 +46,17 @@ export function WorkspaceTabs({ state, actions, onBack, onForward, before, after
         {state.tabs.map((t) => (
           <div key={t.id} role="tab" aria-selected={t.id === state.activeId} className={`cx-tab${t.id === state.activeId ? ' active' : ''}${inSplit(t.id) ? ' split' : ''}`} title={t.title}
             onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); actions.close(t.id) } }}
-            onContextMenu={(e) => { e.preventDefault(); setMenu({ id: t.id, x: e.clientX, y: e.clientY }) }}>
-            <button type="button" className="cx-tab-label" onClick={() => actions.activate(t.id)}><Icon name={t.hash === '#/new-tab' ? 'globe' : t.hash === '#/usage' ? 'chart' : 'chat'} size={16}/><span>{t.title}</span></button>
+            onKeyDown={e => {
+              if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+                e.preventDefault()
+                setMenu({ id: t.id, trigger: e.target as HTMLElement })
+              }
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setMenu({ id: t.id, trigger: e.currentTarget.querySelector('.cx-tab-label')!, x: e.clientX, y: e.clientY })
+            }}>
+            <button type="button" className="cx-tab-label" aria-haspopup="menu" aria-expanded={menu?.id === t.id} onClick={() => actions.activate(t.id)}><Icon name={t.hash === '#/new-tab' ? 'globe' : t.hash === '#/usage' ? 'chart' : 'chat'} size={16}/><span>{t.title}</span></button>
             <button type="button" className="cx-tab-close" aria-label={`Close ${t.title}`} onClick={() => actions.close(t.id)}>&times;</button>
           </div>
         ))}
@@ -58,12 +66,12 @@ export function WorkspaceTabs({ state, actions, onBack, onForward, before, after
       <WindowControls />
       {menu && (
 
-        <ul className="cx-popover cx-tab-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
-          <li role="menuitem" onClick={() => { if (state.split) actions.unsplit(); else { actions.activate(menu.id); actions.split() } setMenu(null) }}>{state.split ? 'Unsplit' : 'Split right'}</li>
-          <li role="menuitem" onClick={() => { actions.close(menu.id); setMenu(null) }}>Close tab</li>
-          <li role="menuitem" onClick={() => { actions.closeOthers(menu.id); setMenu(null) }}>Close other tabs</li>
-          <li role="menuitem" onClick={() => { actions.closeRight(menu.id); setMenu(null) }}>Close tabs to the right</li>
-          <li role="menuitem" aria-disabled={!state.closed.length} className={state.closed.length ? '' : 'disabled'} onClick={() => { if (state.closed.length) { actions.reopen(); setMenu(null) } }}>Reopen closed</li>
+        <ul className="cx-popover cx-tab-menu" role="menu" aria-label="Tab actions">
+          <li role="menuitem" tabIndex={-1} onClick={() => { if (state.split) actions.unsplit(); else { actions.activate(menu.id); actions.split() } setMenu(null) }}>{state.split ? 'Unsplit' : 'Split right'}</li>
+          <li role="menuitem" tabIndex={-1} onClick={() => { actions.close(menu.id); setMenu(null) }}>Close tab</li>
+          <li role="menuitem" tabIndex={-1} onClick={() => { actions.closeOthers(menu.id); setMenu(null) }}>Close other tabs</li>
+          <li role="menuitem" tabIndex={-1} onClick={() => { actions.closeRight(menu.id); setMenu(null) }}>Close tabs to the right</li>
+          <li role="menuitem" tabIndex={-1} aria-disabled={!state.closed.length} className={state.closed.length ? '' : 'disabled'} onClick={() => { if (state.closed.length) { actions.reopen(); setMenu(null) } }}>Reopen closed</li>
         </ul>
       )}
     </div>

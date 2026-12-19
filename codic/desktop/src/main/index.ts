@@ -8,7 +8,7 @@ import { registerComputerUse } from './computerUse.js'
 import { defaultLibrary, validateLibrary } from '../shared/pets.js'
 import { app, BrowserWindow, clipboard, contentTracing, dialog, ipcMain, safeStorage, screen, shell, type WebContents } from 'electron'
 import electronUpdater from 'electron-updater'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createSessionRefresh } from './sessionRefresh.js'
 import { listenForBrowser } from './browserReturn.js'
 import { createSignIn, website } from './signIn.js'
@@ -609,7 +609,8 @@ const redactHistoryValue = (value: unknown, depth = 0): unknown => {
 
 let browserReturn: Awaited<ReturnType<typeof listenForBrowser>> | undefined
 let browserAttempt = 0
-let awaitingSave: { sender: number; access: string } | undefined
+const signInDigest = (value: string) => createHash('sha256').update(value).digest('hex')
+let awaitingSave: { sender: number; digest: string } | undefined
 const stopBrowserReturn = (status = 410) => {
   browserAttempt++
   browserReturn?.close(status)
@@ -1468,7 +1469,7 @@ if (!protocolLock) {
       assertTrustedSender(event)
       if (typeof value !== 'string') throw new Error('Invalid secure-storage value.')
       storeAuthValue(key, value)
-      if (awaitingSave?.sender === event.sender.id && readAccessToken() === awaitingSave.access) {
+      if (awaitingSave?.sender === event.sender.id && signInDigest(readAccessToken() ?? '') === awaitingSave.digest) {
         browserReturn?.saved()
         stopBrowserReturn()
       }
@@ -1577,7 +1578,7 @@ if (!protocolLock) {
       try {
         const session = await signIn.redeem(ticket)
         if (attempt !== browserAttempt) throw new Error('This sign-in was replaced. Start again.')
-        if (browserReturn) awaitingSave = { sender: event.sender.id, access: session.access_token }
+        if (browserReturn) awaitingSave = { sender: event.sender.id, digest: signInDigest(session.access_token) }
         signInWindow = null
         return session
       } catch (error) {

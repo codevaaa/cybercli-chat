@@ -4,6 +4,7 @@ import type { SlashAction } from '../../../shared/slashCommands'
 import type { GitStatusInfo, ScheduledTask, WorkspaceInfo } from '../../../shared/contracts'
 import { describeRecurrence, isValidIntervalMinutes, RECURRENCE_OPTIONS } from '../../../shared/scheduleTriggers'
 import { Icon } from '../Icon'
+import { usePopup } from '../usePopup'
 import { useSignedIn } from '../account/AccountChip'
 import { callAppServer, useAppServerQuery } from '../appServerClient'
 import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
@@ -171,6 +172,26 @@ export function HomeScreen({tabId = '', browserPreview,onRemovePreview}:{tabId?:
   )
 }
 
+function ProjectActions({ project, archived, open, setOpen, select }: {
+  project: ProjectRow
+  archived: boolean
+  open: boolean
+  setOpen(open: boolean): void
+  select(id: string): void
+}) {
+  const popup = usePopup(open, () => setOpen(false), 'below-end')
+  return <div className="cx-menu-anchor" {...popup}>
+    <button type="button" className="cx-link cx-project-more" aria-label={`More actions for ${project.displayName}`}
+      aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>&hellip;</button>
+    {open && <ul className="cx-popover cx-project-menu" role="menu" aria-label={`Actions for ${project.displayName}`}>
+      {projectMenuItems(project.pinned, archived).map(item => (
+        <li key={item.id} role="menuitem" tabIndex={-1} className={item.danger ? 'danger' : ''}
+          onClick={() => select(item.id)}>{item.label}</li>
+      ))}
+    </ul>}
+  </div>
+}
+
 export function ProjectsScreen() {
   const { projects, error } = useProjects()
   const settings = useDesktopSettings()
@@ -219,17 +240,8 @@ export function ProjectsScreen() {
                 if (window.confirm(`Archive ${ids.length} chat(s) in ${p.displayName}?`)) void Promise.all(ids.map((id) => threadActions.archive(id))).then(threads.reload)
               }}>Archive all</button>
             </>}
-        <div className="cx-menu-anchor">
-          <button type="button" className="cx-link cx-project-more" aria-label={`More actions for ${p.displayName}`} aria-haspopup="menu" aria-expanded={menuFor === p.path} onClick={() => setMenuFor(menuFor === p.path ? null : p.path)}>&hellip;</button>
-          {menuFor === p.path && (
-            <ul className="cx-popover cx-project-menu" role="menu" onMouseLeave={() => setMenuFor(null)}>
-              {projectMenuItems(p.pinned, isArchived).map((item) => (
-                <li key={item.id} role="menuitem" tabIndex={0} className={item.danger ? 'danger' : ''}
-                  onClick={() => act(p, item.id)} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); act(p, item.id) } }}>{item.label}</li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <ProjectActions project={p} archived={isArchived} open={menuFor === p.path}
+          setOpen={open => setMenuFor(open ? p.path : null)} select={id => act(p, id)} />
       </div>
     </div>
   )

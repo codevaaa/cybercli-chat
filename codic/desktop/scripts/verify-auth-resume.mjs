@@ -164,7 +164,10 @@ try{
   assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('codic-draft-'))),false)
   await button('Continue with Codeva').click()
   await button('Cancel sign-in').waitFor()
-  await browser.issue(await link(),{direct:true})
+  if (process.argv.includes('--published-web')) {
+    const {verifyGoogleReturn}=await import('../../../frontend/scripts/codic-google-return.mjs')
+    await verifyGoogleReturn(await link(),api,token,user)
+  } else await browser.issue(await link(),{direct:true})
   await expect.poll(()=>page.evaluate(()=>location.hash)).toBe('#/new')
   await page.getByRole('button',{name:'Restore draft'}).click()
   await expect.poll(()=>composer.inputValue()).toBe('Recover this unsent draft')

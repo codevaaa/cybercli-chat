@@ -109,15 +109,26 @@ test('first launch shows the welcome flow', async () => {
 
 for (const [name, hash] of ROUTES) {
   test(`screen ${name} renders`, async () => {
-    await page.evaluate((h) => { window.location.hash = h }, hash)
-    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe(hash)
-    await page.waitForTimeout(250)
+    const settings = hash.startsWith('#/settings/')
+    if (settings && await page.locator('.cx-settings-nav').isVisible()) {
+      const link=page.locator(`.cx-settings-nav a[href="${hash}"]`)
+      if (await link.locator('xpath=ancestor::details[not(@open)]').count()) {
+        await page.locator('.cx-settings-nav summary').click()
+      }
+      await link.click({timeout:15000})
+    } else await page.evaluate((h) => { window.location.hash = h }, hash)
+    await page.waitForURL(url => url.hash === hash, {timeout:15000})
+    if (!settings) await page.waitForTimeout(250)
     if (hash === '#/login') await expect(page.getByRole('heading', { name: 'Sign in to Codic' })).toBeVisible()
     if (hash === '#/new') await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
     if (hash === '#/new-tab') await expect(page.getByRole('search')).toBeVisible()
-    if (hash.startsWith('#/settings/')) {
+    if (settings) {
       await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible()
-      await expect(page.locator('.cx-settings-nav [aria-current="page"]')).toHaveAttribute('href', hash)
+      const current=page.locator('.cx-settings-nav [aria-current="page"]')
+      await expect(current).toHaveAttribute('href', hash, {timeout:15000})
+      const content=page.locator('.cx-settings-content')
+      await expect(content).toHaveAttribute('data-section', hash.split('/').at(-1)!)
+      await expect(content.locator('h2.cx-page-title')).toHaveText((await current.innerText()).trim())
     }
     const text = (await page.locator('body').innerText()).trim()
     expect(text.length, `${name} is blank`).toBeGreaterThan(10)

@@ -1,5 +1,31 @@
 # Codic device sessions
 
+## Browser return on 0.2.10
+
+Start sign-in from Codic. In production the identity service accepts
+`https://cybermindcli.info/auth/callback` with the handoff parameters. The
+apex site must preserve that path and query when forwarding to www, where
+the browser saved its PKCE verifier. Keep the callback and reset-password
+paths in the [Supabase redirect list](https://supabase.com/docs/guides/auth/redirect-urls).
+An unrecognized callback can silently land on the homepage and lose the
+desktop challenge.
+
+Codic listens temporarily on a random IPv4 loopback port. The www page sends
+one opaque ticket and waits for confirmation that the requesting window saved
+the matching encrypted session. Chrome may ask to connect to the local device.
+If the browser blocks local connections or the app restarted, use **Open Codic**
+or **Copy sign-in link** followed by **Paste sign-in link** in the waiting app.
+Keep the link private. If it expires, start again from the desktop.
+
+For an optional Windows integration check, run
+`node scripts/verify-auth-resume.mjs --installer --published-web` from
+`codic/desktop` after building the installer and installing the backend test
+dependencies. It needs Chrome, Edge, 7-Zip and the local MongoDB test binary.
+It extracts the Windows payload into a disposable profile, loads the deployed
+web application in Chrome, simulates Google and the token exchange, verifies
+PKCE, and uses a local API and the desktop listener. It grants the test browser
+local-network permission. Run the production account canary separately.
+
 ## Rollout
 
 1. Deploy the API before the desktop client. Keep the handoff key stable across all API instances. Configure CODEVA_CODIC_HANDOFF_KEY as a server-only Base64 value encoding 32 bytes. Changing the effective key invalidates outstanding tickets and sealed refresh credentials.

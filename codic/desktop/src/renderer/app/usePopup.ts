@@ -5,8 +5,10 @@ const items = (popup: HTMLElement) => Array.from(popup.querySelectorAll<HTMLElem
   ':is([role=menuitem],[role=option]):not([aria-disabled=true])',
 ))
 
-/** A trigger and its sibling popup share a focus boundary, including in split panes. */
-export function usePopup(open: boolean, close: () => void, placement: 'above' | 'above-end' | 'below-end') {
+type Placement = 'above' | 'above-end' | 'below-end' | { trigger: HTMLElement; x?: number; y?: number }
+
+/** Context menus may open at a pointer position or directly under their keyboard trigger. */
+export function usePopup(open: boolean, close: () => void, placement: Placement) {
   const ref = useRef<HTMLDivElement>(null)
   const dismiss = useRef(close)
   dismiss.current = close
@@ -15,7 +17,8 @@ export function usePopup(open: boolean, close: () => void, placement: 'above' | 
   useLayoutEffect(() => {
     if (!open) return
     const root = ref.current!
-    const trigger = root.querySelector<HTMLButtonElement>(':scope > button[aria-haspopup]')!
+    const context = typeof placement === 'object' ? placement : null
+    const trigger = context?.trigger ?? root.querySelector<HTMLButtonElement>(':scope > button[aria-haspopup]')!
     const popup = root.querySelector<HTMLElement>(':scope > .cx-popover')!
     popup.classList.add('cx-anchored-popup')
     // Keep the theme and DOM order while escaping scrolling/overflow containers.
@@ -25,16 +28,18 @@ export function usePopup(open: boolean, close: () => void, placement: 'above' | 
     }
     function position() {
       const rect = trigger.getBoundingClientRect()
-      const above = rect.top - 14
-      const below = window.innerHeight - rect.bottom - 14
+      const top = context?.y ?? rect.top
+      const bottom = context?.y ?? rect.bottom
+      const above = top - 14
+      const below = window.innerHeight - bottom - 14
       const height = Math.min(popup.scrollHeight + 2, 440)
-      const up = placement === 'below-end'
+      const up = context || placement === 'below-end'
         ? below < height && above > below
         : above >= height || above >= below
       popup.style.setProperty('--popup-room', Math.max(0, up ? above : below) + 'px')
-      const left = placement === 'above' ? rect.left : rect.right - popup.offsetWidth
+      const left = context?.x ?? (context || placement === 'above' ? rect.left : rect.right - popup.offsetWidth)
       popup.style.left = Math.max(8, Math.min(left, window.innerWidth - popup.offsetWidth - 8)) + 'px'
-      popup.style.top = (up ? rect.top - popup.offsetHeight - 6 : rect.bottom + 6) + 'px'
+      popup.style.top = (up ? top - popup.offsetHeight - 6 : bottom + 6) + 'px'
     }
     position()
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(position) : null
@@ -47,7 +52,8 @@ export function usePopup(open: boolean, close: () => void, placement: 'above' | 
     initial?.focus({ preventScroll: true })
     initial?.scrollIntoView?.({ block: 'nearest' })
     const outside = (event: Event) => {
-      if (!root.contains(event.target as Node)) dismiss.current()
+      const target = event.target as Node
+      if (!popup.contains(target) && (context || !trigger.contains(target))) dismiss.current()
     }
     const scroll = (event: Event) => {
       if (!popup.contains(event.target as Node)) position()
@@ -73,7 +79,7 @@ export function usePopup(open: boolean, close: () => void, placement: 'above' | 
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
-    const trigger = event.currentTarget.querySelector<HTMLButtonElement>(':scope > button[aria-haspopup]')!
+    const trigger = typeof placement === 'object' ? placement.trigger : event.currentTarget.querySelector<HTMLButtonElement>(':scope > button[aria-haspopup]')
     const target = event.target as HTMLElement
     const key = event.key
     const arrow = key === 'ArrowDown' || key === 'ArrowUp'
@@ -85,15 +91,16 @@ export function usePopup(open: boolean, close: () => void, placement: 'above' | 
       }
       return
     }
+    const popup = event.currentTarget.querySelector<HTMLElement>(':scope > .cx-popover')
+    if (!popup || (!popup.contains(target) && target !== trigger)) return
     if (key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
       close()
-      trigger.focus({ preventScroll: true })
+      trigger?.focus({ preventScroll: true })
       return
     }
     if (target.matches('input,textarea,[role=radio]')) return
-    const popup = event.currentTarget.querySelector<HTMLElement>(':scope > .cx-popover')!
     const choices = items(popup)
     const current = choices.indexOf(target)
     if (current >= 0 && (key === 'Enter' || key === ' ')) {

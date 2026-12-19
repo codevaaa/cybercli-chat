@@ -98,6 +98,7 @@ export function Composer(props: ComposerProps) {
   const helperCount = Number(config.data?.config?.parallel_helpers ?? DEFAULT_HELPERS)
   const [pickImage, setPickImage] = useState(false)
   const [slashIndex, setSlashIndex] = useState(0)
+  const [suggestionsHidden, setSuggestionsHidden] = useState(false)
   const [busy, setBusy] = useState(false)
   const [voiceActive, setVoiceActive] = useState(false)
   const [error, setError] = useState('')
@@ -154,12 +155,12 @@ export function Composer(props: ComposerProps) {
   const efforts = current?.supportedReasoningEfforts ?? []
   const preferred = effort ?? String(config.data?.config?.model_reasoning_effort ?? '')
   const activeEffort = efforts.includes(preferred) ? preferred : current?.defaultReasoningEffort ?? null
-  const slashMatches = useMemo(() => matchSlashCommands(draft, props.running), [draft, props.running])
-  const skillMatches = useMemo(()=>matchSkills(draft,skills.data?.data??[]),[draft,skills.data])
-  const skillsList=useRef<HTMLUListElement>(null)
+  const slashMatches = useMemo(() => suggestionsHidden ? [] : matchSlashCommands(draft, props.running), [draft, props.running, suggestionsHidden])
+  const skillMatches = useMemo(() => suggestionsHidden ? [] : matchSkills(draft, skills.data?.data ?? []), [draft, skills.data, suggestionsHidden])
+  const suggestionList = useRef<HTMLUListElement>(null)
   useEffect(()=>{
-    skillsList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({block:'nearest'})
-  },[slashIndex,skillMatches])
+    suggestionList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({block:'nearest'})
+  },[slashIndex,skillMatches,slashMatches])
   const chooseSkill=(item:SkillOption)=>{
     setSkill({type:'skill',name:item.name,path:item.path})
     setMenu(null)
@@ -249,7 +250,7 @@ export function Composer(props: ComposerProps) {
       </div>}
       {settings['show-educational-tips'] === true && !draft && <div className="cx-tip">Type <kbd className="cx-kbd">/</kbd> for commands. {planMode ? 'Plan mode is on.' : ''}</div>}
       {skillMatches.length>0 && (
-        <ul ref={skillsList} className="cx-slash" role="listbox" aria-label="Choose a skill">
+        <ul ref={suggestionList} className="cx-slash" role="listbox" aria-label="Choose a skill">
           {skillMatches.map((s,i)=><li key={s.path} role="option" aria-selected={i===slashIndex} className={i===slashIndex?'active':''}
             onMouseDown={e=>{e.preventDefault();chooseSkill(s)}}>
             <span>/skill:{s.name}</span><span className="cx-muted" style={{overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{s.description}</span>
@@ -257,7 +258,7 @@ export function Composer(props: ComposerProps) {
         </ul>
       )}
       {slashMatches.length > 0 && (
-        <ul className="cx-slash" role="listbox" aria-label="Slash commands">
+        <ul ref={suggestionList} className="cx-slash" role="listbox" aria-label="Slash commands">
           {slashMatches.map((c, i) => (
             <li key={c.name} role="option" aria-selected={i === slashIndex} className={i === slashIndex ? 'active' : ''}
               onMouseDown={(e) => { e.preventDefault(); setDraft(`/${c.name}${c.takesArgument ? ' ' : ''}`); ref.current?.focus() }}>
@@ -286,15 +287,22 @@ export function Composer(props: ComposerProps) {
       }} />}
       <textarea ref={ref} className="cx-composer-input" aria-label="Message" rows={2} value={draft} disabled={props.disabled || busy || recovering}
         placeholder={props.disabled ? props.disabledReason : props.placeholder ?? (props.running ? 'Send a follow-up' : 'Ask Codic to do anything')}
-        onChange={(e) => { setDraft(e.target.value); setSlashIndex(0) }}
+        onChange={(e) => { setDraft(e.target.value); setSuggestionsHidden(false); setSlashIndex(0) }}
         onKeyDown={(e) => {
-          if (skillMatches.length && !e.nativeEvent.isComposing) {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape' && (skillMatches.length || slashMatches.length || e.repeat)) {
+            e.preventDefault()
+            e.stopPropagation()
+            setSuggestionsHidden(true)
+            setSlashIndex(0)
+            return
+          }
+          if (skillMatches.length) {
             if(e.key==='ArrowDown'||e.key==='ArrowUp') {
               e.preventDefault()
               setSlashIndex(i=>(i+(e.key==='ArrowDown'?1:-1)+skillMatches.length)%skillMatches.length)
               return
             }
-            if(e.key==='Escape') { e.preventDefault(); setDraft(''); return }
             if(e.key==='Tab'||(e.key==='Enter'&&!e.shiftKey)) {e.preventDefault();chooseSkill(skillMatches[slashIndex]??skillMatches[0]);return}
           }
           if (slashMatches.length) {
