@@ -133,6 +133,32 @@ try{
   await expect.poll(()=>page.evaluate(()=>window.codic.auth.isSignedIn()),{timeout:8000}).toBe(true)
   assert.ok(await page.evaluate(async()=>JSON.parse(await window.codic.auth.getItem('codic-auth')).refresh_token==='demo-refresh-next'))
   assert.equal(await page.evaluate(async()=> (await window.codic.api.syncAccount()).banned),false)
+  // A permanent expiration keeps only the active text for the same verified account.
+  await page.evaluate(()=>{location.hash='#/new'})
+  const composer=page.locator('textarea.cx-composer-input:visible').first()
+  await composer.fill('Recover this unsent draft')
+  await app.evaluate((_,user)=>{
+    const request=globalThis.fetch
+    globalThis.fetch=async(url,init)=>{
+      if(String(url).endsWith('/codic/session/refresh')) return Response.json({error_code:'session_expired'},{status:401})
+      if(String(url).endsWith('/coder/account')) return Response.json({user}) // Deliberately omit limits to exercise partial account responses.
+      return request(url,init)
+    }
+  },user)
+  await page.evaluate(async()=>{
+    const stored=JSON.parse(await window.codic.auth.getItem('codic-auth'))
+    await window.codic.auth.setItem('codic-auth',JSON.stringify({...stored,expires_at:1}))
+    await window.codic.api.syncAccount().catch(()=>{})
+  })
+  await page.locator('.cx-login').waitFor()
+  assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('codic-draft-'))),false)
+  await button('Continue with Codeva').click()
+  await button('Cancel sign-in').waitFor()
+  await app.evaluate(({app},uri)=>app.emit('second-instance',{},['Codic.exe',uri],''),await browser.issue(await link()))
+  await expect.poll(()=>page.evaluate(()=>location.hash)).toBe('#/new')
+  await page.getByRole('button',{name:'Restore draft'}).click()
+  await expect.poll(()=>composer.inputValue()).toBe('Recover this unsent draft')
+  assert.equal(await page.evaluate(()=>window.codic.auth.draftRecovery('available')),null)
   await page.evaluate(()=>window.codic.auth.removeItem('codic-auth'))
   assert.equal(await page.evaluate(()=>window.codic.auth.isSignedIn()),false)
   // A callback can also be the first argument on a fresh app launch.
@@ -145,7 +171,7 @@ try{
   await expect.poll(()=>page.evaluate(()=>window.codic.auth.isSignedIn()),{timeout:8000}).toBe(true)
   assert.equal(await page.evaluate(async()=> (await window.codic.api.syncAccount()).banned),false)
   assert.equal(await page.evaluate(()=>window.codic.auth.hasPendingSignIn()),false)
-  console.log('Signup, cancel, restart, second-instance and cold-start callbacks, forced expiry, rotation, stored session and sign-out passed')
+  console.log('Signup, cancel, restart, second-instance and cold-start callbacks, forced expiry, rotation, same-account draft recovery, stored session and sign-out passed')
 } catch(error){
   console.log('Fixture state',await page?.evaluate(()=>[location.pathname.slice(-50),location.hash,document.body.innerText.slice(0,220)]).catch(()=>null))
   throw error

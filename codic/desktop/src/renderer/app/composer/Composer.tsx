@@ -99,6 +99,34 @@ export function Composer(props: ComposerProps) {
   const [error, setError] = useState('')
   const [confirmFull, setConfirmFull] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const [recoverable, setRecoverable] = useState(false)
+  const [recovering, setRecovering] = useState(false)
+  const [recoveryError, setRecoveryError] = useState(false)
+  useEffect(() => {
+    let current = true
+    const check = () => {
+      void window.codic?.auth?.draftRecovery?.('available').then(result => {
+        if (current) setRecoverable(result === true)
+      }).catch(() => {})
+    }
+    check()
+    window.addEventListener('codic-session-ready', check)
+    return () => { current = false; window.removeEventListener('codic-session-ready', check) }
+  }, [])
+  const recover = async (action: 'restore' | 'discard') => {
+    if (recovering || draft) return
+    setRecovering(true)
+    setRecoveryError(false)
+    try {
+      const result = await window.codic.auth.draftRecovery(action)
+      if (typeof result === 'string') {
+        setDraft(prev => prev || result)
+        requestAnimationFrame(() => ref.current?.focus())
+      }
+      setRecoverable(false)
+    } catch { setRecoveryError(true) }
+    finally { setRecovering(false) }
+  }
 
   useImperativeHandle(props.composerRef, () => ({
     suggest(text) {
@@ -210,6 +238,11 @@ export function Composer(props: ComposerProps) {
 
   return (
     <div className="cx-composer" data-plan={planMode}>
+      {recoverable && !draft && !busy && !props.disabled && <div role="status" className="cx-tip">
+        {recoveryError ? 'Could not verify your account. Retry when online.' : 'Restore unsent text here? Check the project before sending.'}{' '}
+        <button type="button" className="cx-link" disabled={recovering} onClick={() => void recover('restore')}>Restore draft</button>{' '}
+        <button type="button" className="cx-link" disabled={recovering} onClick={() => void recover('discard')}>Discard</button>
+      </div>}
       {settings['show-educational-tips'] === true && !draft && <div className="cx-tip">Type <kbd className="cx-kbd">/</kbd> for commands. {planMode ? 'Plan mode is on.' : ''}</div>}
       {skillMatches.length>0 && (
         <ul ref={skillsList} className="cx-slash" role="listbox" aria-label="Choose a skill">
@@ -247,7 +280,7 @@ export function Composer(props: ComposerProps) {
         setPickImage(false)
         ref.current?.focus()
       }} />}
-      <textarea ref={ref} className="cx-composer-input" aria-label="Message" rows={2} value={draft} disabled={props.disabled || busy}
+      <textarea ref={ref} className="cx-composer-input" aria-label="Message" rows={2} value={draft} disabled={props.disabled || busy || recovering}
         placeholder={props.disabled ? props.disabledReason : props.placeholder ?? (props.running ? 'Send a follow-up' : 'Ask Codic to do anything')}
         onChange={(e) => { setDraft(e.target.value); setSlashIndex(0) }}
         onKeyDown={(e) => {

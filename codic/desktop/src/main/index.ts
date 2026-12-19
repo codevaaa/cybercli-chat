@@ -1,3 +1,4 @@
+import { DraftRecovery } from './draftRecovery.js'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { installBrowserTabs } from './browserTabs'
 import { ProviderStore } from './providerStore.js'
@@ -395,11 +396,11 @@ const storeAuthValue = (key: string, value: string | null) => {
   renameSync(temporaryPath, file)
 }
 
-let clearSession = () => storeAuthValue('codic-auth', null)
+let clearSession = (_recoverDraft = false) => storeAuthValue('codic-auth', null)
 const freshAccessToken = createSessionRefresh({
   read: readSession,
   write: session => storeAuthValue('codic-auth', JSON.stringify(session)),
-  invalidate: () => clearSession(),
+  invalidate: recoverDraft => clearSession(recoverDraft),
   apiBase, device: () => deviceInfo(),
 })
 
@@ -1386,7 +1387,29 @@ if (!protocolLock) {
       if (typeof value !== 'string') throw new Error('Invalid secure-storage value.')
       storeAuthValue(key, value)
     })
-    clearSession = () => {
+    const recovery = new DraftRecovery(safeStorage)
+    const accountId = () => (readSession()?.user as { id?: string } | undefined)?.id
+    setInterval(() => recovery.sweep(), 60000).unref()
+    ipcMain.on('codic:draft-capture', (event, ticket, text) => {
+      if (isTrustedSender(event) && !readAccessToken()) recovery.save(event.sender.id, ticket, text)
+    })
+    ipcMain.handle('codic:draft-recovery', async (event, action: unknown) => {
+      assertTrustedSender(event)
+      const id = event.sender.id
+      const owner = accountId()
+      if (!owner || !recovery.available(id, owner)) return null
+      if (action === 'available') return true
+      if (action === 'discard') return recovery.take(id, owner, true)
+      if (action !== 'restore') return null
+      const token = await requireFreshToken()
+      const account = await requestJson<{ user: { id: string } }>('coder/account', 'GET')
+      if (readAccessToken() !== token || accountId() !== owner || account.user.id !== owner) return null
+      return recovery.take(id, owner, false)
+    })
+    clearSession = (recoverDraft = false) => {
+      const owner = recoverDraft && safeStorage.isEncryptionAvailable() &&
+        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text') ? accountId() : null
+      recovery.sweep(true)
       storeAuthValue('codic-auth', null)
       signIn.cancel()
       signInWindow = null
@@ -1404,7 +1427,7 @@ if (!protocolLock) {
       for (const session of terminalSessions.values()) session.terminal.kill()
       terminalSessions.clear()
       for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('codic:auth-signed-out')
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('codic:auth-signed-out', recovery.begin(window.webContents.id, owner))
       }
     }
     ipcMain.handle('codic:auth-storage-remove', (event, key: string) => {
@@ -1669,7 +1692,11 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:account-summary', async (event) => {
       assertSignedInSender(event)
-      return requestJson('coder/account', 'GET')
+      const summary = await requestJson<{user?: {id?: string; plan?: string}; limits?: object}>('coder/account', 'GET')
+      if (!summary?.user?.id || typeof summary.user.plan !== 'string' || !summary.limits || typeof summary.limits !== 'object') {
+        throw new Error('Account details are incomplete. Retry in a moment.')
+      }
+      return summary
     })
     ipcMain.handle('codic:account-profile', async (event, update: unknown) => {
       assertSignedInSender(event)

@@ -13,7 +13,13 @@ ipcRenderer.on('codic:auth-callback', (_event, url: string) => {
   if (authCallbacks.size === 0) pendingAuthCallback = url
   else for (const callback of authCallbacks) callback(url)
 })
-ipcRenderer.on('codic:auth-signed-out', () => {
+ipcRenderer.on('codic:auth-signed-out', (_event, ticket: unknown) => {
+  if (typeof ticket === 'string') {
+    const composer = document.querySelector<HTMLTextAreaElement>('textarea.cx-composer-input')
+    if (composer && composer.getClientRects().length && !composer.disabled) {
+      ipcRenderer.send('codic:draft-capture', ticket, composer.value)
+    }
+  }
   for (const callback of signedOutCallbacks) callback()
 })
 const windowStateCallbacks = new Set<(state: { maximized: boolean }) => void>()
@@ -113,6 +119,7 @@ const bridge: CodicBridge = {
     addComment: (comment) => ipcRenderer.invoke('codic:add-review-comment', comment) as Promise<ReviewComment>,
   },
   auth: {
+    draftRecovery: action => ipcRenderer.invoke('codic:draft-recovery', action),
     isSignedIn: () => ipcRenderer.invoke('codic:auth-status') as Promise<boolean>,
     getLocalPreviewStatus: () => ipcRenderer.invoke('codic:local-preview-status') as Promise<{ available: boolean; enabled: boolean }>,
     continueLocally: async () => { await ipcRenderer.invoke('codic:local-preview-enable') },

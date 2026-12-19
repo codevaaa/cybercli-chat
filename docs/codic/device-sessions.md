@@ -16,3 +16,9 @@ The main process shares refresh across windows and checks for account changes be
 ## Regression checks
 
 Run the Codic stack integration test under backend, the session refresh tests under codic/desktop, then build Codic and run node scripts/verify-auth-resume.mjs there. The local fixtures simulate the identity provider. Repeat real account verification before promoting installers.
+
+## Recover unsent text
+
+After a permanent refresh expiry, Codic can offer **Restore draft** or **Discard** in an empty composer in the same window. Check the project before sending. Restoration verifies the signed-in account with the server. It never sends a message automatically.
+
+Only the visible, enabled composer's text (up to 64,000 characters) is kept for up to 30 minutes in encrypted main-process memory. Attachments, project settings and other tabs are excluded. Restarting the app, explicit sign-out, device revocation or unavailable secure storage prevents recovery. The Windows Electron test exercises expiry, website handoff, an incomplete account response and one-time restoration with a local fixture.

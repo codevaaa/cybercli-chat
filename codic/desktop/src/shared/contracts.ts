@@ -286,6 +286,7 @@ export interface CodicBridge {
     addComment(comment: { workspacePath: string; filePath: string; lineNumber: number; side: 'old' | 'new'; body: string }): Promise<ReviewComment>
   }
   auth: {
+    draftRecovery(action: 'available' | 'restore' | 'discard'): Promise<string | true | null>
     isSignedIn(): Promise<boolean>
     getLocalPreviewStatus(): Promise<{ available: boolean; enabled: boolean }>
     continueLocally(): Promise<void>

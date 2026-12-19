@@ -4,7 +4,7 @@ type Stored = Record<string, unknown>
 type SessionStore = {
   read(): Stored | null
   write(session: Stored): void
-  invalidate(): void
+  invalidate(recoverDraft: boolean): void
   apiBase: string
   device(): CodicDeviceInfo
 }
@@ -31,7 +31,7 @@ export function createSessionRefresh(store: SessionStore) {
     if (!response?.ok) {
       if (response && [400, 401, 403].includes(response.status) &&
         ['codic_device_revoked', 'refresh_token_not_found', 'refresh_token_already_used', 'session_not_found', 'session_expired', 'user_banned', 'user_not_found'].includes(body?.error_code)) {
-        store.invalidate()
+        store.invalidate(['session_expired', 'session_not_found', 'refresh_token_not_found', 'refresh_token_already_used'].includes(body.error_code))
         throw new Error(expired)
       }
       if (typeof session.expires_at === 'number' && session.expires_at > Date.now()/1000 + 5) return session.access_token as string
