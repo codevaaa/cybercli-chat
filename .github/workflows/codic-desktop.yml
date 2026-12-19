@@ -61,7 +61,7 @@ jobs:
             echo '::error::Desktop login is unconfigured.'
             exit 1
           fi
-      - run: node --test scripts/verify-qa-manifest.mjs
+      - run: node --test scripts/verify-qa-manifest.mjs scripts/verify-macos-dmg.test.mjs
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=2
       # Unsigned builds only. No signing or notarization secrets are used in this workflow.
@@ -178,6 +178,9 @@ jobs:
           binary=$(find "$RUNNER_TEMP/codic-deb/opt" -maxdepth 2 -type f \( -iname codic -o -iname codic-desktop \) -print -quit)
           test -x "$binary"
           xvfb-run -a node scripts/verify-native-package.mjs "$binary" x64
+      - name: Mount a read-only DMG and launch its application copy
+        if: matrix.platform == 'macos'
+        run: node scripts/verify-macos-dmg.mjs qa ${{ matrix.arch }} release/*-${{ matrix.arch }}.dmg
       - name: Launch native macOS app from ZIP
         if: matrix.platform == 'macos'
         run: |

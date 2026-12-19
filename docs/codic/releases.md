@@ -51,4 +51,4 @@ On Linux, use the AppImage on a compatible desktop with FUSE 2 support or use th
 
 Add a separate entry here with the exact source commit, signing workflow, build IDs, publisher, certificate fingerprint, platform-specific signature or notarization evidence and download hashes. Include the verified source and destination versions for the upgrade test, a link to the recovery build, observed limitations, production canary outcome and the rollout decision. Keep unsigned builds clearly marked as QA. A new build requires its own evidence.
 
-[Release checklist](upgrade-roadmap.md) · [Session recovery](device-sessions.md) · [Windows signing procedure](../../codic/desktop/README.md#user-content-windows-signing-rehearsal)
+[Release checklist](upgrade-roadmap.md) · [Session recovery](device-sessions.md) · [Mac signing procedure](../../codic/desktop/README.md#macos-signing-rehearsal) · [Windows signing procedure](../../codic/desktop/README.md#user-content-windows-signing-rehearsal)

@@ -34,7 +34,20 @@ The current package targets unsigned Windows x64 NSIS, separate Intel and Apple 
 
 ## Native launch checks
 
-The desktop workflow downloads the QA packages onto new runners and compares their identity and both hashes with the inventory produced by the build. It checks the login screen and composer with an empty profile, an isolated API target and the Chromium sandbox enabled. On macOS each architecture opens the ZIP application on its native CPU. This check leaves Gatekeeper, notarization, DMG installation and a real sign-in to the signed release rehearsal.
+The desktop workflow downloads the QA packages onto new runners and compares their identity and both hashes with the inventory produced by the build. It checks the login screen and composer with an empty profile, an isolated API target and the Chromium sandbox enabled. On macOS each architecture launches the ZIP and a copy of the app from a read-only DMG on its native CPU. These automated launches use a disposable profile. Browser quarantine, Finder installation and a real sign-in still need a signed release rehearsal.
+
+### macOS signing rehearsal
+
+The [candidate workflow](../../.github/workflows/codic-signed-macos.yml) is manual, restricted to main, and builds each DMG on its own native runner. Configure required reviewers and restrict the **codic-signing** environment to main before dispatch. Add the team ID as **CODIC_MAC_TEAM_ID** and provision the following environment secrets. Keep them out of the frontend, API, checkout and uploaded artifacts.
+
+| Secret | Value |
+| --- | --- |
+| CODIC_MAC_P12_BASE64, CODIC_MAC_P12_PASSWORD | Base64 Developer ID Application certificate with private key, and its export password |
+| CODIC_MAC_API_KEY_BASE64, CODIC_MAC_API_KEY_ID, CODIC_MAC_API_ISSUER | Base64 App Store Connect team key file, key ID and issuer |
+
+The [electron-builder integration](https://www.electron.build/docs/features/code-signing/notarization/) signs and notarizes the app. The workflow signs the outer DMG, requires Apple acceptance and staples its ticket. Before candidate upload it checks signatures against the expected team, verifies both tickets and checks Gatekeeper on the DMG and copied app. The native smoke test must pass before the final digest is recorded. No public feed is changed. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+
+Download both candidates in a browser on the corresponding physical Macs, compare SHA-256 and install with Finder. Keep quarantine intact. Verify first launch, browser sign-in and restart on each CPU. Save evidence with the exact commit before setting release flags. A local mock test only checks command order, identity requirements and cleanup.
 
 On Linux use a graphical x64 session. The AppImage requires executable permission, a working FUSE device and [FUSE 2 support](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). The Ubuntu 22.04 QA runner uses libfuse2 and Xvfb. The second check opens the application extracted from the Debian package without installing it system-wide. This tests its executable and resources. It does not validate system package scripts or desktop registration.
 

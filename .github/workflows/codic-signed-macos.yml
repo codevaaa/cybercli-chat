@@ -1,0 +1,89 @@
+name: Codic macOS signed candidate
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attest:
+    if: github.ref == 'refs/heads/main'
+    environment: codic-signing
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15-intel, arch: x64 }
+          - { runner: macos-15, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: codic/desktop
+        shell: bash
+    env:
+      CODIC_MAC_TEAM_ID: ${{ vars.CODIC_MAC_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require an expected Apple team
+        run: |
+          [[ "$CODIC_MAC_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::Configure the Apple developer team."; exit 1; }
+      - name: Initialize pinned Codic runtime
+        working-directory: .
+        run: git -c core.autocrlf=false submodule update --init -- cybercoder
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: codic/desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -- --maxWorkers=2
+      - run: node --test scripts/verify-macos-dmg.test.mjs
+      - name: Build the candidate with desktop sign-in enabled
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          [[ -n "$VITE_SUPABASE_URL" && -n "$VITE_SUPABASE_ANON_KEY" ]] || { echo "::error::Missing login configuration."; exit 1; }
+          npm run build
+      - name: Sign the application and image, notarize both and staple tickets
+        env:
+          CSC_LINK: ${{ secrets.CODIC_MAC_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.CODIC_MAC_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.CODIC_MAC_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.CODIC_MAC_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.CODIC_MAC_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          for setting in CSC_LINK CSC_KEY_PASSWORD NOTARY_KEY APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            [[ -n "${!setting}" ]] || { echo "::error::Missing signing or notarization credentials."; exit 1; }
+          done
+          umask 077
+          key_dir=$(mktemp -d "$RUNNER_TEMP/notary.XXXXXX")
+          export APPLE_API_KEY="$key_dir/AuthKey.p8"
+          trap 'rm -f "$APPLE_API_KEY"; rmdir "$key_dir"' EXIT
+          printf '%s' "$NOTARY_KEY" | base64 -D > "$APPLE_API_KEY"
+          unset NOTARY_KEY
+          ./node_modules/.bin/electron-builder --mac --${{ matrix.arch }} --config scripts/macos-signed.cjs --publish never
+          unset CSC_LINK CSC_KEY_PASSWORD
+          image="release/Codic-$(node -p "require('./package.json').version")-${{ matrix.arch }}.dmg"
+          xcrun notarytool submit "$image" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json > "$RUNNER_TEMP/result.json"
+          jq -e '.status == "Accepted"' "$RUNNER_TEMP/result.json"
+          xcrun stapler staple "$image"
+      - name: Verify Gatekeeper acceptance, pinned team, tickets and native launch
+        run: |
+          node scripts/verify-macos-dmg.mjs signed ${{ matrix.arch }} release/*-${{ matrix.arch }}.dmg
+          cd release
+          shasum -a 256 *-${{ matrix.arch }}.dmg > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codic-signed-macos-${{ matrix.arch }}-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            codic/desktop/release/*-${{ matrix.arch }}.dmg
+            codic/desktop/release/SHA256SUMS
