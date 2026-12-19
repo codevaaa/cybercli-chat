@@ -263,6 +263,17 @@ export default function DownloadCodicPage() {
           </div>
         </section>
 
+        <aside aria-label="Release verification" className="mt-6 rounded-2xl border border-white/10 p-5 text-sm text-[#d3d3ca] sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="flex items-center gap-2 font-medium text-white"><ShieldCheck className="text-[#d99575]" size={18}/> Verify your download</h3>
+            <a className="inline-flex items-center gap-1 text-[#f3bd9e] hover:underline" href="https://github.com/codevaaa/cybercli-chat/blob/main/docs/codic/releases.md" target="_blank" rel="noreferrer">Build records and known issues <ArrowUpRight size={15}/></a>
+          </div>
+          <p className="mt-3 max-w-3xl leading-relaxed">Choose your processor, compare the SHA-256 checksum and check the publisher in your operating system. Unsigned QA builds are for internal testing only.</p>
+          <details className="mt-4 border-t border-white/10 pt-3">
+            <summary className="cursor-pointer font-medium">What if an update fails?</summary>
+            <p className="mt-2 max-w-3xl leading-relaxed">Keep the working installation and your local data. If the publisher or checksum differs, discard the download. <Link to="/help" className="text-[#f3bd9e] underline">Get help</Link> with the version and operating system.</p>
+          </details>
+        </aside>
         <Link to="/downloads" className="codic-account">All Codeva downloads <ArrowRight size={14}/></Link>
       </div>
     </div>

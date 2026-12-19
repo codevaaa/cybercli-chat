@@ -23,7 +23,7 @@
 | [Developer playground](https://www.cybermindcli.info/playground) | Select a model, test a prompt and inspect the result. Available models depend on server configuration and account access. | [API and model routing](backend/) |
 | MrCodevaa Studio | Draft requirements, review a task list and hand a selected task to an editor project. | [Code-OSS integration](editors/) |
 
-**Desktop release status** — The desktop workflow produces unsigned QA artifacts on Windows, macOS and Linux. A successful workflow confirms packaging and the checks in that run. Look for a signed release before distributing an installer. [Release checklist and 60 improvements](docs/codic/upgrade-roadmap.md)
+**Desktop release status** — The desktop workflow produces unsigned QA artifacts on Windows, macOS and Linux. A successful workflow confirms packaging and the checks in that run. Look for a signed release before distributing an installer. [Release evidence and recovery](docs/codic/releases.md) · [Release checklist and 60 improvements](docs/codic/upgrade-roadmap.md)
 
 ## Start locally
 
