@@ -138,6 +138,7 @@ export const DESKTOP_SETTINGS: readonly SettingDef[] = [
   def('side-panel-width', 'persisted-atom', 'hidden', 460, intRange(280, 900), 'Side panel width in px'),
   def('review-diff-view', 'persisted-atom', 'read-write', 'unified', oneOf('unified', 'split'), 'Diff view style'),
   // Notifications
+  def('notifications-previews-enabled', 'persisted-atom', 'read-only', false, bool, 'Show prompt previews in system notifications on this device'),
   def('notifications-sound', 'persisted-atom', 'read-write', 'default', oneOf('default', 'none'), 'Notification sound'),
   def('notifications-turn-mode', 'global-state', 'read-write', 'unfocused', oneOf('off', 'unfocused', 'always'), 'When turn-completion notifications are shown'),
   def('notifications-permissions-enabled', 'global-state', 'read-write', true, bool, 'Show permission notifications'),

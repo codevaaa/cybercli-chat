@@ -81,6 +81,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
         { key: 'notifications-turn-mode', label: 'Turn completion', description: 'When to notify you that a chat finished.', control: { type: 'select', options: opts(['off', 'Off'], ['unfocused', 'When unfocused'], ['always', 'Always']) } },
         { key: 'notifications-permissions-enabled', label: 'Permission requests', control: toggle },
         { key: 'notifications-questions-enabled', label: 'Questions', control: toggle },
+        { key: 'notifications-previews-enabled', label: 'Prompt previews on this device', description: 'Show the start of your prompt in system notifications. Anyone who can see your lock screen may be able to read it.', control: toggle },
         { key: 'notifications-sound', label: 'Sound', control: { type: 'select', options: opts(['default', 'System default'], ['none', 'None']) } },
       ] },
     ],

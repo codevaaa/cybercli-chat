@@ -118,6 +118,60 @@ jobs:
             codic/desktop/release/*.sha256
             codic/desktop/release/*.blockmap
 
+  launch:
+    name: Launch ${{ matrix.platform }} ${{ matrix.arch }} packages
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux, runner: ubuntu-22.04, arch: x64 }
+          - { platform: macos, runner: macos-15-intel, arch: x64 }
+          - { platform: macos, runner: macos-15, arch: arm64 }
+    defaults:
+      run:
+        working-directory: codic/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: codic/desktop/package-lock.json
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: codic-${{ matrix.platform }}
+          path: codic/desktop/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa-inventory-${{ matrix.platform }}
+          path: codic/desktop/expected
+      - name: Verify downloaded artifacts against build job inventory
+        run: |
+          node scripts/qa-manifest.mjs ${{ matrix.platform }}
+          diff <(jq -S '.artifacts |= sort_by(.filename)' expected/${{ matrix.platform }}.json) <(jq -S '.artifacts |= sort_by(.filename)' ${{ matrix.platform }}.json)
+      - name: Launch AppImage and unpacked Debian application under Xvfb
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libfuse2 xvfb xauth
+          chmod +x release/*.AppImage
+          xvfb-run -a node scripts/verify-native-package.mjs release/*.AppImage x64
+          dpkg-deb -x release/*.deb "$RUNNER_TEMP/codic-deb"
+          binary=$(find "$RUNNER_TEMP/codic-deb/opt" -maxdepth 2 -type f \( -iname codic -o -iname codic-desktop \) -print -quit)
+          test -x "$binary"
+          xvfb-run -a node scripts/verify-native-package.mjs "$binary" x64
+      - name: Launch native macOS app from ZIP
+        if: matrix.platform == 'macos'
+        run: |
+          ditto -x -k release/*-${{ matrix.arch }}.zip "$RUNNER_TEMP/codic-zip"
+          node scripts/verify-native-package.mjs "$RUNNER_TEMP/codic-zip/Codic.app/Contents/MacOS/Codic" ${{ matrix.arch }}
+
   inventory:
     name: Verify Codic QA manifest
     needs: build

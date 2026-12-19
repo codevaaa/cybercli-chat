@@ -10,6 +10,22 @@ beforeEach(() => { dir = mkdtempSync(path.join(os.tmpdir(), 'codic-settings-'));
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('DesktopSettingsStore', () => {
+  it('keeps preview consent local and defaults to private on upgrade, invalid data or reset', () => {
+    const key = 'notifications-previews-enabled'
+    writeFileSync(file, JSON.stringify({ version: 1, values: { [key]: 'true' } }))
+    const device = new DesktopSettingsStore(file)
+    expect(device.get(key)).toBe(false)
+    expect(() => device.set(key, 1)).toThrow()
+    device.set(key, true)
+    device.flush()
+    const reopened = new DesktopSettingsStore(file)
+    expect(reopened.get(key)).toBe(true)
+    expect(new DesktopSettingsStore(path.join(dir, 'other.json')).get(key)).toBe(false)
+    reopened.reset([key])
+    reopened.flush()
+    expect(new DesktopSettingsStore(file).get(key)).toBe(false)
+  })
+
   it('starts from defaults and persists changes across instances', () => {
     const a = new DesktopSettingsStore(file, 0)
     expect(a.get('sansFontSize')).toBe(14)

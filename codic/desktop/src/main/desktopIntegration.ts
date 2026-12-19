@@ -10,6 +10,7 @@ import { applyApplicationMenu, destroyTray, dispatchCommand, syncTray, type AppM
 import { DesktopSettingsStore } from './desktopSettingsStore.js'
 import { sanitizeOverrides } from '../shared/commands.js'
 import { chatNotificationKind, nativeChatNotification } from '../shared/chatNotifications.js'
+import { NotificationPreviews } from './notificationPreviews.js'
 
 export interface DesktopIntegrationContext {
   assertTrustedSender(event: IpcMainInvokeEvent): void
@@ -28,6 +29,7 @@ export interface DesktopIntegration {
   appServer: AppServerHost
   /** Present when turns run in-process instead of through the bundled app-server. */
   engine: LocalEngine | null
+  clearNotificationPreviews(): void
   /** True when the user asked to keep running in the tray and the app is not quitting. */
   shouldHideInsteadOfClose(): boolean
   /** True when the close-confirmation setting asks for a prompt. */
@@ -40,6 +42,7 @@ const cybercoderHome = () => process.env.CYBERCODER_HOME || path.join(os.homedir
 /** Wires settings, the app-server host, menu, tray, power and login-item behaviour. Called once from app.whenReady. */
 export function setupDesktopIntegration(ctx: DesktopIntegrationContext): DesktopIntegration {
   const settings = new DesktopSettingsStore(path.join(app.getPath('userData'), 'codic-settings.json'))
+  let previews: NotificationPreviews | undefined
   let sleepBlockerId: number | null = null
   let quitting = false
   app.on('before-quit', () => { quitting = true })
@@ -63,6 +66,9 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
   // Side effects that depend on a setting are applied at startup and again whenever the setting changes.
   const applySideEffects = (changedKeys?: string[]) => {
     const touched = (k: string) => !changedKeys || changedKeys.includes(k)
+    if (touched('notifications-previews-enabled')) {
+      previews = settings.get('notifications-previews-enabled') === true ? new NotificationPreviews() : undefined
+    }
     if (touched('keybindingOverrides')) applyApplicationMenu(menuDeps)
     if (touched('tray-enabled')) syncTray(menuDeps)
     if (touched('launchAtLogin') && app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.get<boolean>('launchAtLogin') })
@@ -92,9 +98,10 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
   const home = cybercoderHome()
   const forward = (message: AppServerMessage) => {
     broadcast('codic:appserver-message', message)
+    const preview = previews?.observe(message)
     const kind = chatNotificationKind(message)
     if (!kind || !Notification.isSupported()) return
-    const options = nativeChatNotification(kind, settings.getAll(), !!BrowserWindow.getFocusedWindow())
+    const options = nativeChatNotification(kind, settings.getAll(), !!BrowserWindow.getFocusedWindow(), preview)
     if (!options) return
     const notification = new Notification(options)
     notification.once('click', ctx.showMainWindow)
@@ -109,7 +116,11 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
     clientInfo: { name: 'codic-desktop', version: app.getVersion() },
     getAccessToken: ctx.freshAccessToken,
     onMessage: forward,
-    onConnectionChange: (state) => { connection = state; broadcast('codic:appserver-connection', { state }) },
+    onConnectionChange: (state) => {
+      if (state === 'disconnected') previews?.clear()
+      connection = state
+      broadcast('codic:appserver-connection', { state })
+    },
   })
 
   // Start lazily: the first request starts the server. A missing bundle is reported, never faked.
@@ -187,6 +198,7 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
     settings,
     appServer,
     engine,
+    clearNotificationPreviews: () => previews?.clear(),
     shouldHideInsteadOfClose: () => !quitting && settings.get<boolean>('tray-enabled') && settings.get<boolean>('close-to-tray'),
     confirmCloseMode: () => settings.get<'never' | 'keyboardOnly' | 'always'>('confirm-before-close'),
     dispose: () => {

@@ -1444,6 +1444,7 @@ if (!protocolLock) {
       closeBrowserTabs()
       stopWorkspaceProcesses()
       localPreviewAccessGranted = false
+      desktopIntegration?.clearNotificationPreviews()
       desktopIntegration?.engine?.stopAll()
       runtimeBridge?.cancelAll()
       companionTaskActivities.clear()

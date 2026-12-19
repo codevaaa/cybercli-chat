@@ -61,6 +61,10 @@ describe('appearance theme presets', () => {
 })
 
 describe('settings search', () => {
+  it('finds the device preview switch by lock screen privacy wording', () => {
+    expect(searchSettings('lock screen')).toContainEqual({ slug: 'notifications', label: 'Notifications', match: 'Prompt previews on this device' })
+  })
+
   it('still finds typography settings on the Appearance page after it became a special page', () => {
     expect(searchSettings('font size').map((r) => r.slug)).toContain('appearance')
     expect(searchSettings('enter').some((r) => r.match === 'Enter behavior')).toBe(true)

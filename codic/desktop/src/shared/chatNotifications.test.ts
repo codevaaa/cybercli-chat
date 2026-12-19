@@ -2,6 +2,20 @@ import { expect, it } from 'vitest'
 import { chatNotificationKind, nativeChatNotification } from './chatNotifications.js'
 import { defaultSettings } from './desktopSettings.js'
 
+it.each(['permission', 'question', 'completed', 'failed'] as const)('keeps %s generic unless previews are explicitly enabled', (kind) => {
+  const preview = 'Review private-project/payroll.csv'
+  const settings = defaultSettings()
+  const generic = nativeChatNotification(kind, settings, false)
+  expect(nativeChatNotification(kind, settings, false, preview)).toEqual(generic)
+  expect(nativeChatNotification(kind, {}, false, preview)).toEqual(generic)
+  settings['notifications-previews-enabled'] = 'true'
+  expect(nativeChatNotification(kind, settings, false, preview)).toEqual(generic)
+  settings['notifications-previews-enabled'] = true
+  expect(nativeChatNotification(kind, settings, false)).toEqual(generic)
+  expect(nativeChatNotification(kind, settings, false, preview)?.body).toBe(generic?.body + ' ' + preview)
+  expect(nativeChatNotification(kind, settings, true, preview)).toBeNull()
+})
+
 it('classifies only actionable requests and successful or failed turns', () => {
   const request = (method: string) => chatNotificationKind({ kind: 'request', method, params: {} })
   const turn = (status: string) => chatNotificationKind({ kind: 'notification', method: 'turn/completed', params: { turn: { status } } })

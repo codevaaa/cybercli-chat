@@ -27,10 +27,11 @@ export function chatNotificationEnabled(kind: Kind, settings: DesktopSettingValu
   return settings['notifications-turn-mode'] !== 'off'
 }
 
-/** Keep private chat titles and error details off the lock screen. */
-export function nativeChatNotification(kind: Kind, settings: DesktopSettingValues, focused: boolean) {
+/** Only an explicit device opt-in can add a prompt excerpt to the system alert. */
+export function nativeChatNotification(kind: Kind, settings: DesktopSettingValues, focused: boolean, preview?: string) {
   if (!chatNotificationEnabled(kind, settings)) return null
   const turn = kind === 'completed' || kind === 'failed'
   if (focused && (!turn || settings['notifications-turn-mode'] !== 'always')) return null
-  return { title: 'Codic', body: bodies[kind], silent: settings['notifications-sound'] === 'none' }
+  const body = settings['notifications-previews-enabled'] === true && preview ? `${bodies[kind]} ${preview}` : bodies[kind]
+  return { title: 'Codic', body, silent: settings['notifications-sound'] === 'none' }
 }

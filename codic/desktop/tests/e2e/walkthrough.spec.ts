@@ -48,6 +48,14 @@ const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('
 const fixtureToken = [encode({alg:'HS256'}),encode({sub:fixtureUser.id,session_id:randomUUID(),exp:Math.floor(Date.now()/1000)+3600}),encode(randomUUID())].join('.')
 const pageErrors: string[] = []
 
+async function resizeWorkbench(width: number) {
+  const win = await app.browserWindow(page)
+  try {
+    await win.evaluate((window, width) => window.setContentSize(width, 860), width)
+  } finally { await win.dispose() }
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
+}
+
 test.beforeAll(async () => {
   mkdirSync(shots, { recursive: true })
   profile = mkdtempSync(path.join(tmpdir(), 'codic-e2e-'))
@@ -81,7 +89,8 @@ test.beforeAll(async () => {
   await app.evaluate(({shell}) => { shell.openExternal = async () => {} })
   page = await app.firstWindow()
   page.on('pageerror', (e) => pageErrors.push(e.message))
-  await page.setViewportSize({ width: 1360, height: 860 }).catch(() => undefined)
+  // BrowserViews use native bounds. Emulating a wider renderer viewport clips them on smaller displays.
+  await resizeWorkbench(1360)
   await page.waitForLoadState('domcontentloaded')
   await page.waitForSelector('#root > *', { state: 'attached', timeout: 30_000 })
 })
@@ -400,6 +409,13 @@ test('packaged workbench sends voice and selected project context, reviews and a
     const visibleViews = () => app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().flatMap(win=>win.contentView.children.filter(c=>c.getVisible()).map(c=>c.getBounds().width)))
     await expect.poll(visibleViews).toHaveLength(0)
     await page.getByRole('button',{name:'Cancel',exact:true}).click()
+    await expect.poll(visibleViews).toEqual([390])
+    await resizeWorkbench(1000)
+    const panes = page.locator('.cx-split-pane')
+    await expect.poll(() => panes.evaluateAll(els => els[1].getBoundingClientRect().top >= els[0].getBoundingClientRect().bottom - 1)).toBe(true)
+    await expect.poll(visibleViews).toEqual([390])
+    await resizeWorkbench(1360)
+    await expect.poll(() => panes.evaluateAll(els => els[1].getBoundingClientRect().left >= els[0].getBoundingClientRect().right - 1)).toBe(true)
     await expect.poll(visibleViews).toEqual([390])
     await composer.getByRole('button',{name:'Submit message'}).click()
     await expect(chat.getByText('Paired capture received',{exact:true})).toBeVisible({timeout:10000})

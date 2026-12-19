@@ -30,7 +30,15 @@ npm run dist:win
 
 The Windows packaging command writes a SHA-256 sidecar beside the installer after electron-builder has finished. `latest.yml` contains the electron-updater SHA-512 and installer size.
 
-The current package targets unsigned Windows x64 NSIS, macOS universal DMG/ZIP, and Linux x64 AppImage/DEB. Build each target on its supported host before publication. macOS and Windows unsigned-installer warnings are expected. Codic does not bypass quarantine or SmartScreen.
+The current package targets unsigned Windows x64 NSIS, separate Intel and Apple silicon macOS DMG/ZIP, and Linux x64 AppImage/DEB. Build each target on its supported host before publication. macOS and Windows unsigned-installer warnings are expected. Codic does not bypass quarantine or SmartScreen.
+
+## Native launch checks
+
+The desktop workflow downloads the QA packages onto new runners and compares their identity and both hashes with the inventory produced by the build. It checks the login screen and composer with an empty profile, an isolated API target and the Chromium sandbox enabled. On macOS each architecture opens the ZIP application on its native CPU. This check leaves Gatekeeper, notarization, DMG installation and a real sign-in to the signed release rehearsal.
+
+On Linux use a graphical x64 session. The AppImage requires executable permission, a working FUSE device and [FUSE 2 support](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). The Ubuntu 22.04 QA runner uses libfuse2 and Xvfb. The second check opens the application extracted from the Debian package without installing it system-wide. This tests its executable and resources. It does not validate system package scripts or desktop registration.
+
+For manual updates keep your existing installation until a verified candidate appears in the [Codic catalog](https://www.cybermindcli.info/codic#codic-downloads). Close Codic, compare the Linux architecture and file digest, and keep the previous verified file for recovery. Replace the AppImage in your applications directory and mark the new file executable, or open the deb with your package manager. Reopen Codic and verify the version under Settings → About. Never disable sandboxing to get a package to start.
 
 ## Current preview boundary
 
