@@ -9,6 +9,7 @@ on:
       - '.github/workflows/codic-desktop.yml'
   push:
     branches: [ main ]
+    tags: [ 'codic-v*' ]
     paths:
       - 'scripts/ide/glob-compat/**'
       - 'codic/desktop/**'
@@ -56,6 +57,7 @@ jobs:
             echo '::error::Desktop login is unconfigured.'
             exit 1
           fi
+      - run: node --test scripts/verify-qa-manifest.mjs
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=2
       # Unsigned builds only. No signing or notarization secrets are used in this workflow.
@@ -67,6 +69,13 @@ jobs:
       - name: End-to-end walkthrough (Windows, packaged app)
         if: matrix.name == 'windows'
         run: npx playwright test
+      - name: Verify expected installer set and compute both digests
+        run: node scripts/qa-manifest.mjs ${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-inventory-${{ matrix.name }}
+          path: codic/desktop/${{ matrix.name }}.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: codic-${{ matrix.name }}
@@ -80,3 +89,26 @@ jobs:
             codic/desktop/release/latest*.yml
             codic/desktop/release/*.sha256
             codic/desktop/release/*.blockmap
+
+  inventory:
+    name: Verify Codic QA manifest
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qa-inventory-*
+          merge-multiple: true
+          path: codic/desktop/inventory
+      - run: node scripts/qa-manifest.mjs combine inventory
+        working-directory: codic/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codic-qa-manifest
+          path: codic/desktop/codic-qa.json
+          if-no-files-found: error

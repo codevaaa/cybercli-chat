@@ -34,6 +34,12 @@ Use [RFC 8252 on native app authorization](https://www.rfc-editor.org/rfc/rfc825
 11. **Stage updates by cohort.** Send a candidate to internal machines first. Pause promotion on a crash spike and show the paused state in the release dashboard.
 12. **Rehearse recovery from an interrupted update.** Test partial download, disk full and a bad digest. Keep the installed build runnable with an actionable retry and a verified recovery installer.
 
+### Check an installer candidate
+
+Use the [Codic Desktop workflow](https://github.com/codevaaa/cybercli-chat/actions/workflows/codic-desktop.yml) on main, via manual dispatch or with a dedicated `codic-v*` tag. Generic `v*` tags still target the legacy Codeva desktop. No Codic QA build publishes an update.
+
+The **codic-qa-manifest** artifact contains **codic-qa.json**. Match the commit and version, then compare the file size and both hashes of the exact installer with the entry for the intended architecture. Expect seven files across three platforms. Windows includes an x64 installer, Linux includes x64 AppImage and deb packages, and macOS has separate Intel and Apple silicon dmg and zip files. A checksum can detect an incomplete download. Publisher verification and macOS notarization are separate release gates. Never serve the unsigned inventory as an update feed.
+
 ## P0 · Stability and real provider availability
 
 13. **Investigate the Windows freeze with evidence.** Record bounded child-process counts, private memory and spawn failures in a local ring buffer. Correlate with Windows event times before attributing the reported cmd.exe error to Codic.
