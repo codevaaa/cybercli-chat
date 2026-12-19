@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdtemp } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createServer } from 'vite'
@@ -32,12 +33,23 @@ try {
     return route.fulfill({json:fixtures[url.pathname.split('/').pop()]||{}})
   })
   const legal=['terms-of-service','legal/consumer-terms','legal/commercial-terms','privacy-policy','cookie-policy','gdpr','legal/aup','responsible-disclosure-policy','trust']
-  for(const slug of ['auth/login','help','usage-limit-best-practices','about','downloads','vscode-extension','providers','madhav','ravan','careers','careers/general','careers/general/apply','blog/testing-agent-workflows',...legal]){
+  for(const slug of ['auth/login','help','usage-limit-best-practices','about','downloads','chrome-extension','vscode-extension','providers','madhav','ravan','careers','careers/general','careers/general/apply','blog/testing-agent-workflows',...legal]){
     console.log(slug)
     await page.setViewportSize({width:1360,height:860})
     await page.goto(origin+'/'+slug,{waitUntil:'domcontentloaded'})
     const selector=legal.includes(slug)?'.policy-tip':slug.startsWith('blog/')?'article h1, h1':slug==='auth/login'?'.auth-computer':'.at-intro h1'
     await page.locator(selector).first().waitFor()
+    if(slug==='chrome-extension'){
+      await page.getByRole('button',{name:'Writing review'}).click()
+      await page.locator('figure img').evaluate(img=>img.decode())
+      const [bundle]=await Promise.all([page.waitForEvent('download'),page.locator('a[download][href$=".zip"]').click()])
+      const manifest=JSON.parse(await readFile(new URL('../../chrome-extension/manifest.json',import.meta.url),'utf8'))
+      const filename='codic-extension-'+manifest.version+'.zip'
+      assert.equal(bundle.suggestedFilename(),filename)
+      const hash=createHash('sha256').update(await readFile(await bundle.path())).digest('hex')
+      const summary=await readFile(new URL('../public/releases/'+filename+'.sha256',import.meta.url),'utf8')
+      assert.equal(summary.trim(),hash+'  '+filename)
+    }
     if(slug==='help'){
       await page.getByLabel('Search help').fill('microphone')
       assert.ok(await page.locator('.at-section details').count()>0)
@@ -62,7 +74,7 @@ try {
       await page.waitForTimeout(180)
       const delta=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)
       if(delta>1)errors.push(slug+' overflow '+delta+' at '+width)
-      if(['auth/login','downloads','about','providers','legal/aup','help'].includes(slug))
+      if(['auth/login','downloads','chrome-extension','about','providers','legal/aup','help'].includes(slug))
         await page.screenshot({path:path.join(shots,slug.replace('/','-')+width+'.png')})
     }
   }

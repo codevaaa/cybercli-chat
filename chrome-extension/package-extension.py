@@ -40,5 +40,5 @@ with ZipFile(archive) as check:
     if check.testzip() or set(check.namelist()) != files:
         raise ValueError("Extension package verification failed")
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
+archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
 print(f"{archive} · {len(files)} files · SHA-256 {digest}")
