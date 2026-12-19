@@ -1,3 +1,4 @@
+import { signInReturnHash } from '../router'
 import { useEffect } from 'react'
 import { WebsiteSignIn } from '../account/WebsiteSignIn'
 import { BrandMark } from '../BrandMark'
@@ -6,7 +7,11 @@ import { useSignedIn } from '../account/AccountChip'
 export function LoginScreen() {
   const signedIn = useSignedIn()
   useEffect(() => {
-    const complete = () => { window.location.hash = '#/new' }
+    const complete = () => {
+      const target = signInReturnHash(sessionStorage.getItem('codic-login-return') || '')
+      sessionStorage.removeItem('codic-login-return')
+      window.location.hash = target
+    }
     window.addEventListener('codic-session-ready', complete)
     return () => window.removeEventListener('codic-session-ready', complete)
   }, [])

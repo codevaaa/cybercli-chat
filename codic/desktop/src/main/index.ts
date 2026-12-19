@@ -21,7 +21,7 @@ import { MIN_WINDOW } from '../shared/layout.js'
 import { findCodicAuthCallback, parseCodicAuthCallback } from '../shared/authHandoff.js'
 import { listThreadSummaries, loadThreadHistory } from './history.js'
 import { toCodicApiPlatform } from './device-platform.js'
-import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule } from './updateFeed.js'
+import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule, updateFailureMessage } from './updateFeed.js'
 import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses } from './workspace-tools.js'
 import { listProjectFiles, resolveInsideProject, searchProject } from './projectFiles.js'
 import { EDITORS, FILE_MANAGER_ID, isShellSafePath, probeEditors, editorLauncher } from './editors.js'
@@ -170,7 +170,9 @@ const scheduleUpdateRetry = (error: unknown) => {
 }
 
 const handleUpdateError = (error: unknown) => {
-  if (isUnpublishedUpdateError(error)) {
+  // electron-updater can both emit an error and reject the same operation.
+  if (codicUpdateState.phase === 'error') return codicUpdateState
+  if (codicUpdateState.phase === 'checking' && isUnpublishedUpdateError(error)) {
     clearUpdateRetry(true)
     return emitUpdateState({
       phase: 'not-available', available: false, latestVersion: app.getVersion(), percent: null,
@@ -178,13 +180,10 @@ const handleUpdateError = (error: unknown) => {
       message: 'No update has been published for this Codic build yet.',
     })
   }
-  const message = String(error instanceof Error ? error.message : 'The release service is unavailable.').slice(0, 180)
   const retryIn = scheduleUpdateRetry(error)
   return emitUpdateState({
     phase: 'error', available: false, percent: null, transferredBytes: null, totalBytes: null, bytesPerSecond: null,
-    message: retryIn
-      ? `Update check failed. Codic will retry in ${Math.round(retryIn / 1000)} seconds. (${message})`
-      : `Could not check for updates: ${message}${isTransientUpdateError(error) ? ' Retry from Settings when you are ready.' : ''}`,
+    message: updateFailureMessage(codicUpdateState.phase, retryIn),
   })
 }
 
@@ -385,7 +384,9 @@ const storeAuthValue = (key: string, value: string | null) => {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure token storage is unavailable on this device.')
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   if (value === null) {
-    try { unlinkSync(file) } catch { /* Missing credential file already means signed out. */ }
+    try { unlinkSync(file) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Could not erase the saved session. Please try signing out again.')
+    }
     return
   }
   const temporaryPath = `${file}.${randomUUID()}.tmp`
@@ -414,15 +415,21 @@ const signIn = createSignIn({
     if (!existsSync(file)) return null
     if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is unavailable on this device.')
     try {
-      return { verifier: safeStorage.decryptString(readFileSync(file)), created: statSync(file).mtimeMs }
+      const raw = safeStorage.decryptString(readFileSync(file))
+      const created = statSync(file).mtimeMs
+      // Older clients stored a single opaque verifier.
+      if (!raw.startsWith('{')) return {verifier: raw, created}
+      const record = JSON.parse(raw)
+      if (typeof record?.verifier !== 'string') return null
+      return {verifier: record.verifier, intent: record.intent === 'signup' ? 'signup' : 'login', created}
     } catch { return null }
   },
-  write(verifier) {
+  write(verifier, intent) {
     if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is unavailable on this device.')
     const file = handoffVerifierPath()
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     const temporaryPath = file + '.' + randomUUID() + '.tmp'
-    writeFileSync(temporaryPath, safeStorage.encryptString(verifier), { mode: 0o600 })
+    writeFileSync(temporaryPath, safeStorage.encryptString(JSON.stringify({verifier,intent})), { mode: 0o600 })
     renameSync(temporaryPath, file)
   },
   clear() {
@@ -1396,6 +1403,10 @@ if (!protocolLock) {
       assertTrustedSender(event)
       if (!__CODIC_LOCAL_PREVIEW_ENABLED__) throw new Error('Local preview is disabled in this Codic build.')
       localPreviewAccessGranted = true
+    })
+    ipcMain.handle('codic:auth-pending-details', (event) => {
+      assertTrustedSender(event)
+      return signIn.details()
     })
     ipcMain.handle('codic:auth-pending', (event) => {
       assertTrustedSender(event)

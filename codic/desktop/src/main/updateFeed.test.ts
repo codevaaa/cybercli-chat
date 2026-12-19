@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-import { matchesUpdateManifest, mayRestartWhenIdle, isNewStableVersion, startUpdateSchedule } from './updateFeed.js'
+import { matchesUpdateManifest, mayRestartWhenIdle, isNewStableVersion, startUpdateSchedule, updateFailureMessage } from './updateFeed.js'
 import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, inspectCodicUpdateCatalog } from './updateFeed.js'
 
 const sha512 = Buffer.alloc(64, 7).toString('base64')
 
 describe('Codic update feed readiness', () => {
+  it('describes the failed update step and whether a retry is scheduled', () => {
+    expect(updateFailureMessage('downloading', 30000)).toBe('The update download failed. Codic will check again in 30 seconds.')
+    expect(updateFailureMessage('downloaded', null)).toMatch(/installation failed.*Settings/)
+    expect(updateFailureMessage('checking', null)).toMatch(/check failed.*Settings/)
+  })
   it('installs only matching stable updates while the app is idle',()=>{
     const catalog={ready:true,version:'0.3.0',sha512}
     const info={version:'0.3.0',files:[{url:'Codic-Setup-0.3.0.exe',sha512}]}

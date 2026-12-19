@@ -334,7 +334,7 @@ html[data-cx-diff-markers='symbols'] .cx-diff-add, html[data-cx-diff-markers='sy
 .cx-toast { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--cx-surface-2); border: 1px solid var(--cx-border); border-left: 3px solid var(--cx-accent); border-radius: var(--cx-radius-md); box-shadow: var(--cx-shadow-toast); }
 .cx-toast[data-kind='error'] { border-left-color: var(--cx-diff-del); }
 .cx-toast[data-kind='success'] { border-left-color: var(--cx-diff-add); }
-.cx-toast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cx-toast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 /* Welcome flow and error screen */
 .cx-welcome { flex: 1; display: grid; place-items: center; padding: 24px; overflow: auto; }
 .cx-welcome-card { width: min(560px, 100%); display: flex; flex-direction: column; gap: 14px; }

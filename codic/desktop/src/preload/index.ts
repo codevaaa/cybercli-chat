@@ -115,6 +115,7 @@ const bridge: CodicBridge = {
     setItem: async (key, value) => { await ipcRenderer.invoke('codic:auth-storage-set', key, value) },
     removeItem: async (key) => { await ipcRenderer.invoke('codic:auth-storage-remove', key) },
     beginCodevaSignIn: async (intent = 'login') => { await ipcRenderer.invoke('codic:auth-begin-codeva-sign-in', intent) },
+    pendingSignInDetails: () => ipcRenderer.invoke('codic:auth-pending-details'),
     hasPendingSignIn: () => ipcRenderer.invoke('codic:auth-pending'),
     cancelSignIn: async () => { await ipcRenderer.invoke('codic:auth-cancel') },
     pasteSignInLink: async () => { await ipcRenderer.invoke('codic:auth-paste-link') },

@@ -1,15 +1,25 @@
 import { useEffect, useState } from 'react'
 
 export function WebsiteSignIn({ label }: { label: string }) {
-  const [pending, setPending] = useState(false)
+  const [deadline, setDeadline] = useState(0)
+  const pending = deadline > 0
+  useEffect(() => {
+    if (!deadline) return
+    const timeout = window.setTimeout(() => {
+      setDeadline(0)
+      setIntent('login')
+      setError('This browser request expired. Start again to get a fresh sign-in link.')
+    }, Math.max(0,deadline-Date.now()))
+    return () => window.clearTimeout(timeout)
+  }, [deadline])
   const [intent, setIntent] = useState<'login' | 'signup'>('login')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   useEffect(() => {
     let reading = true
-    void window.codic.auth.hasPendingSignIn().then(value => {
-      if (reading && value) setPending(true)
-    }).catch(() => { if (reading) setError('Could not read the pending sign-in request.') })
+    void window.codic.auth.pendingSignInDetails().then(value => {
+      if (reading && value) { setDeadline(value.expiresAt); setIntent(value.intent) }
+    }).catch(() => { if (reading) setError('Could not read the pending sign-in request.') }).finally(()=>{if(reading)setBusy(false)})
     const failed = (event: Event) => {
       setBusy(false)
       setError((event as CustomEvent<string>).detail || 'Could not complete sign-in. Reopen the browser and try again.')
@@ -28,7 +38,7 @@ export function WebsiteSignIn({ label }: { label: string }) {
       if (action === 'cancel') {
         await window.codic.auth.cancelSignIn()
         setIntent('login')
-        setPending(false)
+        setDeadline(0)
         return
       }
       if (action === 'paste') await window.codic.auth.pasteSignInLink()
@@ -36,14 +46,15 @@ export function WebsiteSignIn({ label }: { label: string }) {
         await window.codic.auth.beginCodevaSignIn(action)
         setIntent(action)
       }
-      setPending(true)
+      const state = await window.codic.auth.pendingSignInDetails()
+      setDeadline(state?.expiresAt ?? 0)
     } catch (error) {
       setError(action === 'paste' ? 'Copy your sign-in link from the Codeva confirmation page first.' :
         error instanceof Error ? error.message : 'Could not open the browser.')
     } finally { setBusy(false) }
   }
   return <div className="cx-browser-signin">
-    {pending && <p className="cx-muted" role="status"><strong>Waiting for your browser</strong>Finish on the Codeva website. If Codic doesn’t reopen, copy the sign-in link from the confirmation page.</p>}
+    {pending && <p className="cx-muted" role="status"><strong>Waiting for your browser</strong>Finish {intent==='signup'?'creating your account':'signing in'} by {new Date(deadline).toLocaleTimeString()}. If Codic doesn’t reopen, copy the sign-in link from the confirmation page.</p>}
     <div className="cx-actions">
       <button type="button" className="cx-button primary" disabled={busy} onClick={() => void begin(intent)}>{pending ? 'Reopen browser' : label}</button>
       {!pending && <button type="button" className="cx-button" disabled={busy} onClick={() => void begin('signup')}>Create account</button>}

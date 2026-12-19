@@ -90,3 +90,12 @@ export class RouteHistory {
     return this.entries[this.index]
   }
 }
+
+// Restore only internal, non-sensitive screens. Never replay query strings,
+// account-specific threads or actions supplied in a callback URL.
+export function signInReturnHash(hash: string): string {
+  const route = parseRoute(hash)
+  if (route.name === 'settings') return settingsHash(route.slug)
+  if (['projects','usage','archive','skills','plugins','pull-requests','automations','new-tab'].includes(route.name)) return routeToHash(route)
+  return '#/new'
+}

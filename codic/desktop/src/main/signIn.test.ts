@@ -4,10 +4,10 @@ import { createSignIn } from './signIn.js'
 
 const ticket='a'.repeat(43)
 function harness() {
-  let saved:null|{verifier:string;created:number}=null
+  let saved:null|{verifier:string;created:number;intent?:'login'|'signup'}=null
   const store={
     read:()=>saved,
-    write:(verifier:string)=>{saved={verifier,created:Date.now()}},
+    write:(verifier:string,intent:'login'|'signup')=>{saved={verifier,created:Date.now(),intent}},
     clear:()=>{saved=null}
   }
   const request=vi.fn<typeof fetch>()
@@ -75,4 +75,14 @@ it('opens signup on the website, resumes with the same challenge and invalidates
   expect(flow.pending()).toBe(false)
   expect(new URL(flow.login()).search).not.toBe(signup.search)
   expect(() => flow.login('other' as 'login')).toThrow('Invalid')
+})
+
+it('restores signup intent after restart and limits renderer data to intent and expiry',()=>{
+  const flow=harness()
+  flow.login('signup')
+  const resumed=createSignIn(flow.store,'https://api.example.test',flow.request)
+  expect(resumed.details()).toEqual({intent:'signup',expiresAt:flow.store.read()!.created+900000})
+  flow.store.read()!.created-=900001
+  expect(resumed.details()).toBeNull()
+  expect(flow.store.read()).toBeNull()
 })

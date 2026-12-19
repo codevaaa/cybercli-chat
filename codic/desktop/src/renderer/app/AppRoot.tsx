@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { applyTheme, type ThemeInput } from './theme'
-import { parseRoute, RouteHistory, settingsHash, type Route } from './router'
+import { parseRoute, signInReturnHash, RouteHistory, settingsHash, type Route } from './router'
 import { settingsClient, useDesktopSettings } from './settingsClient'
 import { SettingsPage } from './settings/SettingsPage'
 import { CommandPalette, type PaletteEntry } from './CommandPalette'
@@ -51,8 +51,13 @@ export default function AppRoot() {
 
   useEffect(() => {
     history.current.record(window.location.hash || '#/')
-    const on = () => {
+    const on = (event: HashChangeEvent) => {
       const r = parseRoute(window.location.hash)
+      if (r.name === 'login') {
+        const source = new URL(event.oldURL).hash
+        sessionStorage.setItem('codic-login-return', sessionStorage.getItem('codic-signed-out') ? '#/new' : signInReturnHash(source))
+        sessionStorage.removeItem('codic-signed-out')
+      }
       setRoute(r)
       if (r.name !== 'settings') { setBase(r); lastBaseHash.current = window.location.hash || '#/' }
       history.current.record(window.location.hash || '#/')
@@ -81,7 +86,11 @@ export default function AppRoot() {
     setPetDraft(null)
     setPaletteOpen(false)
     for (const key of Object.keys(sessionStorage)) if (key.startsWith('codic-draft-')) sessionStorage.removeItem(key)
-    if (window.location.hash !== '#/login') window.location.hash = '#/login'
+    sessionStorage.removeItem('codic-login-return')
+    if (window.location.hash !== '#/login') {
+      sessionStorage.setItem('codic-signed-out','1')
+      window.location.hash = '#/login'
+    }
   }), [])
   const shellActive = base.name !== 'home'
   const platform = window.codic?.app.getPlatform() ?? 'win32'

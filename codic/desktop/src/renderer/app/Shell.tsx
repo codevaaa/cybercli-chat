@@ -148,9 +148,15 @@ export function Shell({ route, petDraft, onDraftPlaced }: { route: Route; petDra
   useEffect(() => { setTabs((s) => s.tabs.reduce((acc, t) => { const r = parseRoute(t.hash); return r.name === 'thread' ? retitle(acc, t.hash, titleFor(r)) : acc }, s)) }, [state.threads])
   // Notification toasts for chats that finish, fail or need input while another screen is open.
   useEffect(() => window.codic?.appServer?.onMessage((m) => {
-    const toast = toastForMessage(m, threadId, (id) => { const t = threadStore.get().threads[id]; return t ? threadTitle(t) : 'A chat' })
+    if (m.kind === 'notification' && m.method === 'serverRequest/resolved') {
+      const requestId = (m.params as { requestId?: string | number } | null)?.requestId
+      if (requestId !== undefined) toasts.resolveRequest(requestId)
+      return
+    }
+    const toast = toastForMessage(m, threadId, (id) => { const t = threadStore.get().threads[id]; return t ? threadTitle(t) : 'A chat' }, settingsClient.getSnapshot())
     if (toast) toasts.push(toast)
   }), [threadId])
+  useEffect(() => window.codic?.auth.onSignedOut(() => toasts.clear()), [])
   const openFile = (file: string) => {
     setDialog(null)
     if (!projectCwd) return

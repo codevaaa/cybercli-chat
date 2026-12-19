@@ -1,3 +1,14 @@
+import type { CodicUpdateCheck } from '../shared/contracts.js'
+
+// Updater errors can include the download URL and response body. Keep those out of notifications.
+export function updateFailureMessage(phase: CodicUpdateCheck['phase'], retryIn: number | null) {
+  const failure = phase === 'downloading' ? 'The update download failed.'
+    : phase === 'downloaded' ? 'The update installation failed.' : 'The update check failed.'
+  return retryIn
+    ? `${failure} Codic will check again in ${Math.round(retryIn / 1000)} seconds.`
+    : `${failure} Check for updates again in Settings.`
+}
+
 export type CodicReleaseCatalog = {
   windows?: { available?: unknown; signed?: unknown; version?: unknown; sha512?: unknown }
 }

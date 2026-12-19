@@ -4,9 +4,10 @@ export const website = 'https://www.cybermindcli.info'
 const verifierLifetime = 15 * 60_000
 const opaque = /^[A-Za-z0-9_-]{43}$/
 
+type Intent = 'login' | 'signup'
 export interface SignInStore {
-  read(): { verifier: string; created: number } | null
-  write(verifier: string): void
+  read(): { verifier: string; created: number; intent?: Intent } | null
+  write(verifier: string, intent: Intent): void
   clear(): void
 }
 
@@ -17,14 +18,14 @@ export function createSignIn(store: SignInStore, apiBase: string, request = fetc
     const saved = store.read()
     if (!saved) return null
     const age = Date.now() - saved.created
-    if (opaque.test(saved.verifier) && age >= -5000 && age < verifierLifetime) return saved.verifier
+    if (opaque.test(saved.verifier) && age >= -5000 && age < verifierLifetime) return saved
     store.clear()
     return null
   }
   const login = (intent: 'login' | 'signup' = 'login') => {
     if (intent !== 'login' && intent !== 'signup') throw new Error('Invalid sign-in action.')
-    const verifier = current() ?? randomBytes(32).toString('base64url')
-    store.write(verifier)
+    const verifier = current()?.verifier ?? randomBytes(32).toString('base64url')
+    store.write(verifier, intent)
     const url = new URL('/auth/' + intent, website)
     url.searchParams.set('redirect', 'codic')
     url.searchParams.set('challenge', createHash('sha256').update(verifier).digest('base64url'))
@@ -32,7 +33,7 @@ export function createSignIn(store: SignInStore, apiBase: string, request = fetc
   }
   const redeem = async (ticket: unknown) => {
     if (typeof ticket !== 'string' || !opaque.test(ticket)) throw new Error('Invalid sign-in link. Start sign-in from Codic.')
-    const verifier = current()
+    const verifier = current()?.verifier
     if (!verifier) throw new Error('Your sign-in request expired. Start sign-in again from Codic.')
     const response = await request(apiBase + '/codic/auth-handoffs/redeem', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -53,9 +54,14 @@ export function createSignIn(store: SignInStore, apiBase: string, request = fetc
     if (!sync.ok || (await sync.json() as { banned?: boolean }).banned !== false) {
       throw new Error('Codeva could not verify this account. Start sign-in again.')
     }
-    if (current() !== verifier) throw new Error('This sign-in request was canceled.')
+    if (current()?.verifier !== verifier) throw new Error('This sign-in request was canceled.')
     store.clear()
     return { access_token: session.access_token, refresh_token: session.refresh_token }
   }
-  return { login, redeem, pending: () => current() !== null, cancel: () => store.clear() }
+  // Expose only display metadata through IPC, never the verifier.
+  const details = () => {
+    const record = current()
+    return record ? {intent:record.intent ?? 'login', expiresAt:record.created + verifierLifetime} : null
+  }
+  return { login, redeem, details, pending: () => current() !== null, cancel: () => store.clear() }
 }

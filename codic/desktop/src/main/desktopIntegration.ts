@@ -9,6 +9,7 @@ import type { AppServerMessage } from '../shared/contracts.js'
 import { applyApplicationMenu, destroyTray, dispatchCommand, syncTray, type AppMenuDeps } from './appMenu.js'
 import { DesktopSettingsStore } from './desktopSettingsStore.js'
 import { sanitizeOverrides } from '../shared/commands.js'
+import { chatNotificationKind, nativeChatNotification } from '../shared/chatNotifications.js'
 
 export interface DesktopIntegrationContext {
   assertTrustedSender(event: IpcMainInvokeEvent): void
@@ -91,8 +92,13 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
   const home = cybercoderHome()
   const forward = (message: AppServerMessage) => {
     broadcast('codic:appserver-message', message)
-    if (message.kind === 'request') maybeNotify('permission')
-    if (message.kind === 'notification' && message.method === 'turn/completed') maybeNotify('turn')
+    const kind = chatNotificationKind(message)
+    if (!kind || !Notification.isSupported()) return
+    const options = nativeChatNotification(kind, settings.getAll(), !!BrowserWindow.getFocusedWindow())
+    if (!options) return
+    const notification = new Notification(options)
+    notification.once('click', ctx.showMainWindow)
+    notification.show()
   }
   const engine = bundled ? null : ctx.createEngine(forward)
   const appServer = new AppServerHost({
@@ -105,20 +111,6 @@ export function setupDesktopIntegration(ctx: DesktopIntegrationContext): Desktop
     onMessage: forward,
     onConnectionChange: (state) => { connection = state; broadcast('codic:appserver-connection', { state }) },
   })
-
-  const maybeNotify = (kind: 'turn' | 'permission') => {
-    if (!Notification.isSupported()) return
-    const focused = BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w.isFocused())
-    if (kind === 'turn') {
-      const mode = settings.get<string>('notifications-turn-mode')
-      if (mode === 'off' || (mode === 'unfocused' && focused)) return
-    } else if (!settings.get<boolean>('notifications-permissions-enabled') || focused) return
-    new Notification({
-      title: 'Codic',
-      body: kind === 'turn' ? 'A chat finished.' : 'A chat is waiting for your approval.',
-      silent: settings.get<string>('notifications-sound') === 'none',
-    }).show()
-  }
 
   // Start lazily: the first request starts the server. A missing bundle is reported, never faked.
   const requireServer = () => {
