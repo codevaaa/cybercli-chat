@@ -1,0 +1,10 @@
+{
+  "folders": [
+    { "name": "Codic", "path": "codic/desktop" },
+    { "name": "Codeva API", "path": "backend" },
+    { "name": "Codeva website", "path": "frontend" },
+    { "name": "Codic extension", "path": "chrome-extension" },
+    { "name": "Studio", "path": "editors" },
+    { "name": "Codic notes", "path": "docs/codic" }
+  ]
+}
