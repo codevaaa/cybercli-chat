@@ -10,7 +10,11 @@ const systems=[
 export default function DownloadsPage(){
   const [active,set]=useState('All')
   return <Atlas category="Software / Downloads" art="computer" path="/downloads" title="Choose your workspace" summary="Start with Codic for a local repository, add CyberCoder to VS Code or bring Codeva into your browser."
-    actions={[['Get Codic','/codic'],['Set up VS Code','/docs/vscode-extension']]}>
+    actions={[['Get Codic','/codic#codic-preview'],['Set up VS Code','/docs/vscode-extension']]}>
+    <Group title="Codic · Public preview">
+      <p>These are unsigned manual downloads for testing. Choose your system to see the installer and checksum.</p>
+      <Paths items={systems.map(([name,,route])=>[name, name==='macOS' ? 'Apple silicon and Intel disk images' : name==='Windows' ? 'Windows x64 setup' : 'AppImage and Debian packages', '/codic?platform='+route.split('/').pop()+'#codic-preview'])}/>
+    </Group>
     <Group title="Add to your tools"><Paths items={[['Browser extension','Work with selected text and pages in Chrome.','/chrome-extension'],['CyberCoder CLI','Use the terminal for coding tasks.','/product'],['VS Code','Explain a selection, refactor and generate tests.','/docs/vscode-extension']]}/></Group>
     <Group title="Codeva desktop">
       <p>These are the standalone chat app releases. For a coding workspace, choose Codic above.</p>

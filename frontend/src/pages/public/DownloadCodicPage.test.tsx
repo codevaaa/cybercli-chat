@@ -283,3 +283,23 @@ it('keeps Intel and Apple silicon downloads distinct', async () => {
   expect(host.textContent).toContain('Intel')
   expect(host.querySelectorAll('#codic-downloads a[href*="/codic/macos-"]')).toHaveLength(2)
 })
+
+it('separates five manual GitHub preview assets from the signed feed and honors a pause',async()=>{
+  const fetcher = vi.fn().mockResolvedValue({ok:true,json:async()=>({windows:{available:false}})})
+  vi.stubGlobal('fetch',fetcher)
+  await render()
+  const box = host.querySelector('#codic-preview')!
+  expect(box.textContent).toContain('unsigned')
+  const choose = async (os:string) => {
+    await act(async()=>[...box.querySelectorAll('button')].find(button=>button.textContent===os)!.click())
+    return [...box.querySelectorAll<HTMLAnchorElement>('.cp-installer')].map(link=>link.href)
+  }
+  const base='https://github.com/codevaaa/cybercli-chat/releases/download/codic-preview-0.2.9/'
+  expect(await choose('Windows')).toEqual([base+'Codic-Setup-0.2.9.exe'])
+  expect(await choose('macOS')).toEqual([base+'Codic-0.2.9-arm64.dmg',base+'Codic-0.2.9-x64.dmg'])
+  expect(await choose('Linux')).toEqual([base+'Codic-0.2.9.AppImage',base+'codic-desktop_0.2.9_amd64.deb'])
+  fetcher.mockResolvedValue({ok:true,json:async()=>({windows:{available:false,rollout:{state:'paused',percentage:0}}})})
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="Refresh Codic release availability"]')!.click())
+  expect(await choose('Windows')).toEqual([])
+  expect(box.textContent).toContain('Windows downloads are paused.')
+})

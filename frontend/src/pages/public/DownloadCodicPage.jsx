@@ -1,11 +1,12 @@
 import { isHtmlResponse } from '../../lib/apiResponse.js'
 import { AlertCircle, Apple, ArrowRight, ArrowUpRight, Check, CheckCircle2, Copy, Download, GitBranch, LoaderCircle, MonitorDown, RefreshCw, ShieldCheck, Terminal, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import SEOHead from '@components/seo/SEOHead'
 import { API_BASE } from '@lib/api'
 import CodicTerminal from './codic/Terminal'
 import Tour from './codic/Tour'
+import PublicPreview from './codic/PublicPreview'
 import './codic/launch.css'
 
 const defaultPlatforms = [
@@ -208,6 +209,12 @@ function FirstTask(){
 }
 
 export default function DownloadCodicPage() {
+  const { search, hash } = useLocation()
+  useEffect(() => {
+    if (['#codic-downloads', '#codic-tour', '#codic-preview'].includes(hash)) {
+      document.getElementById(hash.slice(1))?.scrollIntoView?.({ block:'start' })
+    }
+  }, [hash, search])
   const [catalog, setCatalog] = useState(null)
   const [catalogState, setCatalogState] = useState('loading')
   const [catalogNotice, setCatalogNotice] = useState('')
@@ -266,7 +273,7 @@ export default function DownloadCodicPage() {
             <h1 id="codic-title">Your AI coding <em>workspace.</em></h1>
             <p>Explore your project with parallel AI agents. Open a browser beside chat and review every edit before it lands.</p>
             <div className="codic-actions">
-              <a href="#codic-downloads"><Download size={17} />Downloads</a>
+              <a href="#codic-preview"><Download size={17} />Downloads</a>
               <a href="#codic-tour">Explore Codic <ArrowRight size={17} /></a>
             </div>
             <Link to="/codic/account" className="codic-account">Profile and usage <ArrowUpRight size={14}/></Link>
@@ -280,11 +287,14 @@ export default function DownloadCodicPage() {
           <article><GitBranch size={23}/><h3>Check your work</h3><p>See diffs, run commands in the project terminal and restore a saved checkpoint. Separate worktrees for parallel edits are in development.</p></article>
           <article><UserRound size={23}/><h3>Use your Codeva account</h3><p>Sign in through the website to use your available models. Manage your profile and check usage from the web.</p><Link to="/codic/account">Go to account <ArrowUpRight size={14}/></Link></article>
         </section>
+        <PublicPreview key={search} platform={new URLSearchParams(search).get('platform')} paused={catalog?.windows?.rollout?.state === 'paused'} />
+        <details className="mb-6 rounded-2xl border border-white/10 px-5 py-4" open={availableCount > 0 || hash === '#codic-downloads'}>
+          <summary className="cursor-pointer text-sm font-medium text-[#d8d6ce]">Signed releases · {availableCount ? 'View downloads' : 'Check availability'}</summary>
         <section id="codic-downloads" className="scroll-mt-28 border-t border-white/[0.08] py-12 sm:py-16" aria-labelledby="codic-download-title">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="mb-3 text-[10px] font-semibold uppercase tracking-[.2em] text-[#d99575]">Choose your platform</p>
-              <h2 id="codic-download-title" className="font-serif text-3xl font-normal tracking-[-.03em] sm:text-4xl">Codic downloads</h2>
+              <h2 id="codic-download-title" className="font-serif text-3xl font-normal tracking-[-.03em] sm:text-4xl">Signed Codic downloads</h2>
               <p className="mt-2 text-sm leading-6 text-[#a5a69e]">Choose your platform and check the signing details before installing.</p>
             </div>
             <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={catalogState === 'loading'} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 self-start rounded-lg border border-white/[0.11] bg-white/[0.025] px-3 text-xs font-medium text-[#d3d3ca] transition-colors hover:bg-white/[0.07] disabled:cursor-wait disabled:opacity-60 sm:self-auto" aria-label="Refresh Codic release availability">
@@ -301,12 +311,13 @@ export default function DownloadCodicPage() {
           </div>
         </section>
 
+        </details>
         <aside aria-label="Release verification" className="mt-6 rounded-2xl border border-white/10 p-5 text-sm text-[#d3d3ca] sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="flex items-center gap-2 font-medium text-white"><ShieldCheck className="text-[#d99575]" size={18}/> Verify your download</h3>
             <a className="inline-flex items-center gap-1 text-[#f3bd9e] hover:underline" href="https://github.com/codevaaa/cybercli-chat/blob/main/docs/codic/releases.md" target="_blank" rel="noreferrer">Build records and known issues <ArrowUpRight size={15}/></a>
           </div>
-          <p className="mt-3 max-w-3xl leading-relaxed">Choose your processor, compare the SHA-256 checksum and check the publisher in your operating system. Unsigned QA builds are for internal testing only.</p>
+          <p className="mt-3 max-w-3xl leading-relaxed">Choose your processor, compare the SHA-256 checksum and check the publisher in your operating system. The unsigned public preview above is separate from this signed release channel.</p>
           <details className="mt-4 border-t border-white/10 pt-3">
             <summary className="cursor-pointer font-medium">What if an update fails?</summary>
             <p className="mt-2 max-w-3xl leading-relaxed">Keep the working installation and your local data. If the publisher or checksum differs, discard the download. <Link to="/help" className="text-[#f3bd9e] underline">Get help</Link> with the version and operating system.</p>

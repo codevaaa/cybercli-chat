@@ -2,17 +2,19 @@
 
 [Production installer catalog](https://cybercli-api.onrender.com/api/v1/downloads/codic) · [Desktop builds](https://github.com/codevaaa/cybercli-chat/actions/workflows/codic-desktop.yml) · [Service status](https://www.cybermindcli.info/status)
 
-## 0.2.9 · Internal QA
+## 0.2.9 · Public preview
 
-**Public launch is on hold.** The artifacts below are unsigned QA packages. They must stay out of the public download catalog and updater. The run is a fixed snapshot. Later changes to the repository do not change its contents.
+[Download the public preview](https://github.com/codevaaa/cybercli-chat/releases/tag/codic-preview-0.2.9) · [Installer checksums](https://github.com/codevaaa/cybercli-chat/releases/download/codic-preview-0.2.9/SHA256SUMS.txt) · [Publication checks](https://github.com/codevaaa/cybercli-chat/actions/runs/50527623823)
+
+**These five preview downloads are unsigned.** The Mac disk images are not notarized. Keep OS protections enabled and use a test workspace. Signed production distribution and automatic updates remain on hold. The preview workflow rechecked seven build outputs against the CI manifest, excluded the two Mac ZIPs and verified the five installer digests and checksum file on GitHub before publication. The Windows download name uses hyphens in place of spaces.
 
 | Evidence | Result |
 | --- | --- |
-| Source | [31b1d7d](https://github.com/codevaaa/cybercli-chat/commit/31b1d7dd68ab7f302124d1ac235233cb5b005363) |
-| Packaging | [Run 50524498004](https://github.com/codevaaa/cybercli-chat/actions/runs/50524498004) passed seven jobs covering three builds, three native launch checks and the combined inventory. |
+| Source | [dba4793](https://github.com/codevaaa/cybercli-chat/commit/dba4793e7a8cea2379abcc0cc20fc03e70e09781) |
+| Packaging | [Run 50526827778](https://github.com/codevaaa/cybercli-chat/actions/runs/50526827778) passed seven jobs covering three builds, three native launch checks and the combined inventory. |
 | Installer identities | Download the **codic-qa-manifest** artifact from that run while GitHub retains it. Match the exact filename, version, commit, byte count, SHA-256 and SHA-512. |
 | Windows | Built an x64 NSIS installer. The unpacked Windows app passed a local stack walkthrough and browser sign-in checks with isolated fixtures. Publisher verification and signed upgrades remain outstanding. |
-| macOS | Built DMG and ZIP for both architectures. The Intel and Apple silicon runners launched their native ZIP apps and reached login and the composer. Browser download, DMG install, signing and notarization remain outstanding. |
+| macOS | Built DMG and ZIP for both architectures. The Intel and Apple silicon runners launched both a copy from the mounted DMG and the native ZIP app. Login and the composer loaded. Browser download, Finder installation, signing and notarization remain outstanding. |
 | Linux | Ubuntu 22.04 launched the x64 AppImage and the app extracted from the deb under Xvfb with libfuse2 installed. System package installation, desktop integration and signature verification remain outstanding. |
 | Accounts | Local fixture tests cover restart, browser handoff, expiration, rotation, one-time draft restoration, device revocation and explicit sign-out. A real email and OAuth round trip on each signed build remains outstanding. |
 | Providers | A configured route alone does not prove a generation completed. Verify a minimal response and reconcile its usage before enabling automatic routing. |

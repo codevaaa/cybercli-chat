@@ -63,6 +63,6 @@ export default function PlatformDownload({platform}) {
         <Link to="/chat">Open Codeva Chat <ArrowUpRight size={17}/></Link></article>
       </div>
     </div>
-    <footer>Looking for the coding workspace? <Link to="/codic">Explore Codic <ArrowUpRight size={16}/></Link></footer>
+    <footer>Looking for the coding workspace? <Link to={'/codic?platform='+platform+'#codic-preview'}>Download Codic preview <ArrowUpRight size={16}/></Link></footer>
   </div>
 }

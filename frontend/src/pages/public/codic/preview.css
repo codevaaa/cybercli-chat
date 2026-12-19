@@ -1,0 +1,26 @@
+.cp-release {
+  display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:clamp(24px,5vw,76px);
+  margin:36px 0;padding:clamp(22px,4vw,56px);scroll-margin-top:96px;
+  color:#f5f2ea;background:radial-gradient(ellipse at 0 0,#52312366,transparent 65%),#191916;
+  border:1px solid #f1ac8036;border-radius:24px;text-align:left;isolation:isolate
+}
+.cp-release header>span {color:#ffb18f;font:600 11px/1.6 monospace;letter-spacing:.12em;text-transform:uppercase}
+.cp-release header h2 {font:normal clamp(32px,4vw,54px)/1.1 Georgia,serif;letter-spacing:-.04em;margin:10px 0 18px;color:#fff8ed}
+.cp-release header p,.cp-release .cp-options p {font-family:inherit;font-size:15px;line-height:1.65;color:#d2c8bf;max-width:50ch;margin:0}
+.cp-release .cp-notes {display:flex;gap:10px 22px;flex-wrap:wrap;margin-top:18px}
+.cp-release .cp-notes a {display:inline-flex;align-items:center;gap:5px;font-size:13px;color:#f4b595}
+.cp-release .cp-notes a:hover {text-decoration:underline}
+.cp-release .cp-options {min-width:0}
+.cp-release .cp-options [role=group] {display:flex;gap:4px;background:#0f100e;padding:5px;border-radius:14px;margin-bottom:15px}
+.cp-release .cp-options button {display:flex;justify-content:center;align-items:center;gap:7px;flex:1;min-height:42px;color:#bebbb3;font-size:14px;border-radius:10px;cursor:pointer}
+.cp-release .cp-options button[aria-pressed=true] {background:#39352f;color:#fff}
+.cp-release .cp-installer {display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;margin-top:9px;border:1px solid #fff2;border-radius:14px;background:#262621;color:#fff;transition:background .18s,border-color .18s}
+.cp-release .cp-installer:hover {border-color:#d97757;background:#382b24}
+.cp-release .cp-installer svg {color:#ffc6a1;flex:none}
+.cp-release .cp-installer strong {display:block;font:600 16px/1.5 system-ui}
+.cp-release .cp-options small {font-size:13px;line-height:1.5;color:#bbb8b0;display:block}
+.cp-release .cp-options>small {margin-top:14px}
+.cp-release :is(a,button):focus-visible {outline:2px solid #f8bb98;outline-offset:3px}
+@media(max-width:850px){.cp-release{grid-template-columns:1fr}}
+@media(max-width:480px){.cp-release .cp-options button{font-size:12px;gap:3px;flex-direction:column;min-height:52px}}
+@media(prefers-reduced-motion:reduce){.cp-release .cp-installer{transition:none}}
