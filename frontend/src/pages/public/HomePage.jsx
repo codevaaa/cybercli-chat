@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import SEOHead, { StructuredData } from '@components/seo/SEOHead'
 import HomeComputer from './HomeComputer'
+import { VoicePreview, ProjectPreview, BrowserPreview, WorkflowTemplates, Questions } from './HomeSections'
 import './home.css'
 
 const modes = [
@@ -164,7 +165,11 @@ export default function HomePage() {
         ))}
       </nav>
       <Council/>
+      <VoicePreview/>
+      <ProjectPreview/>
+      <BrowserPreview/>
       <CodicPreview/>
+      <WorkflowTemplates/>
       <section className="desk-develop">
         <div className="cv-wrap desk-split">
           <div>
@@ -182,6 +187,7 @@ export default function HomePage() {
           </nav>
         </div>
       </section>
+      <Questions/>
     </div>
   )
 }
