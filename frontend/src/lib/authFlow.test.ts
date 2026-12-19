@@ -21,12 +21,19 @@ test('callback destinations reject external paths and invalid native ports; edit
   expect(codicQuery.get('redirect')).toBe('codic')
   expect(codicQuery.get('challenge')).toBe('a'.repeat(43))
   expect(() => authFlowQuery('redirect=codic&challenge=bad')).toThrow(/Codic/)
+  for (const port of ['0','01024','1023','65536','12345@other.test','42/../x','']) {
+    expect(() => authFlowQuery(codicQuery+'&port='+port)).toThrow(/port/)
+  }
+  expect(authPagePath('signup',codicQuery+'&port=45201')).toContain('port=45201')
+  expect(authCallbackUrl('https://example.test',codicQuery+'&port=45201')).toContain('port=45201')
   expect(authFlowQuery(`redirect=ide&port=32123&state=${'a'.repeat(43)}`).get('state')).toBe('a'.repeat(43))
 })
 test('Codic website callback returns only a validated, opaque desktop ticket', () => {
   expect(codicAuthCallbackUrl('a'.repeat(43))).toBe(`codic://auth/callback?ticket=${'a'.repeat(43)}`)
   expect(() => codicAuthCallbackUrl('short')).toThrow(/Codic sign-in handoff/)
   const oauthCallback = new URL(authCallbackUrl('https://www.cybermindcli.info', `redirect=codic&challenge=${'b'.repeat(43)}`))
+  expect(oauthCallback.origin).toBe('https://cybermindcli.info')
+  expect(authCallbackUrl('http://localhost:5173', '', 'signup')).toBe('http://localhost:5173/auth/callback?action=signup')
   expect(oauthCallback.searchParams.get('redirect')).toBe('codic')
   expect(oauthCallback.searchParams.get('challenge')).toBe('b'.repeat(43))
 })

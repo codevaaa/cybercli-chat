@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { usePopup } from '../usePopup'
 import { VoiceDraft } from './VoiceDraft'
 import { BrowserAttachment } from './BrowserAttachment'
 import { useDraftField } from './draftState'
@@ -77,6 +78,9 @@ export function Composer(props: ComposerProps) {
   const preset = selection ?? PERMISSION_PRESETS[defaultPreset]
   const [planMode, setPlanMode] = useDraftField(props.draftKey, 'plan')
   const [menu, setMenu] = useState<'model' | 'permissions' | 'attach' | null>(null)
+  const attachPopup = usePopup(menu === 'attach', () => setMenu(null), 'above')
+  const permissionsPopup = usePopup(menu === 'permissions', () => setMenu(null), 'above')
+  const modelPopup = usePopup(menu === 'model', () => setMenu(null), 'above-end')
   const [pickFile, setPickFile] = useState(false)
   const [mentions, setMentions] = useDraftField(props.draftKey, 'files')
   const attachFiles = (files:string[]) => {
@@ -307,52 +311,52 @@ export function Composer(props: ComposerProps) {
         }} />
       <div className="cx-composer-bar">
         <div className="cx-composer-left">
-          <div className="cx-menu-anchor">
-            <button type="button" className="cx-chip" aria-label="Attach" aria-haspopup="menu" aria-expanded={menu === 'attach'} onClick={() => setMenu(menu === 'attach' ? null : 'attach')}>+</button>
+          <div className="cx-menu-anchor" {...attachPopup}>
+            <button type="button" className="cx-chip" aria-label="Attach" aria-haspopup="menu" aria-expanded={menu === 'attach'} onClick={() => setMenu(menu === 'attach' ? null : 'attach')}><Icon name="plus" size={19} /></button>
             {menu === 'attach' && (
               <ul className="cx-popover" role="menu" aria-label="Attach">
-                <li role="menuitem" aria-disabled={!props.cwd || mentions.length>=MAX_CONTEXT_FILES} onClick={() => { setMenu(null); if (props.cwd && mentions.length<MAX_CONTEXT_FILES) setPickFile(true) }}><Icon name="paperclip"/>Files and folders</li>
-                <li role="menuitem" aria-disabled={!props.cwd || images.length >= imageSlots} onClick={() => { setMenu(null); if (props.cwd && images.length < imageSlots) setPickImage(true) }}><Icon name="file"/>Attach project image…</li>
-                {props.onGoal && <li role="menuitem" onClick={() => { setMenu(null); props.onGoal?.() }}><Icon name="checkCircle"/>Goal <small>Set a goal and credit cap</small></li>}
-                <li role="menuitem" onClick={() => setMenu('model')}><Icon name="spark"/>Model <small>Switch response model</small></li>
-                <li role="menuitem" onClick={() => {
+                <li tabIndex={-1} role="menuitem" aria-disabled={!props.cwd || mentions.length>=MAX_CONTEXT_FILES} onClick={() => { setMenu(null); if (props.cwd && mentions.length<MAX_CONTEXT_FILES) setPickFile(true) }}><Icon name="paperclip"/>Files and folders</li>
+                <li tabIndex={-1} role="menuitem" aria-disabled={!props.cwd || images.length >= imageSlots} onClick={() => { setMenu(null); if (props.cwd && images.length < imageSlots) setPickImage(true) }}><Icon name="file"/>Attach project image…</li>
+                {props.onGoal && <li tabIndex={-1} role="menuitem" onClick={() => { setMenu(null); props.onGoal?.() }}><Icon name="checkCircle"/>Goal <small>Set a goal and credit cap</small></li>}
+                <li tabIndex={-1} role="menuitem" onClick={() => setMenu('model')}><Icon name="spark"/>Model <small>Switch response model</small></li>
+                <li tabIndex={-1} role="menuitem" onClick={() => {
                   setMenu(null)
                   if (!helperCount) { window.location.hash = '#/settings/gateways'; return }
                   setDraft(d => /^\/swarm\b/i.test(d.trimStart()) ? d : '/swarm ' + d.trimStart())
                   ref.current?.focus()
                 }}><Icon name="pet"/>/swarm <small>{helperCount ? `Ask ${helperCount} parallel helper${helperCount === 1 ? '' : 's'}` : 'Enable in Providers'}</small></li>
-                <li role="menuitem" onClick={() => { setPlanMode(v => !v); setMenu(null) }}><Icon name="activity"/>Plan mode <small>{planMode ? 'Turn off planning' : 'Plan before editing'}</small></li>
-                <li role="menuitem" onClick={() => { setMenu(null); window.location.hash = '#/new' }}><Icon name="compose"/>New chat <small>Start in this project</small></li>
-                <li role="menuitem" onClick={() => { setMenu(null); window.location.hash = '#/settings/mcp-settings' }}><Icon name="window"/>/mcp <small>Manage servers</small></li>
+                <li tabIndex={-1} role="menuitem" onClick={() => { setPlanMode(v => !v); setMenu(null) }}><Icon name="activity"/>Plan mode <small>{planMode ? 'Turn off planning' : 'Plan before editing'}</small></li>
+                <li tabIndex={-1} role="menuitem" onClick={() => { setMenu(null); window.location.hash = '#/new' }}><Icon name="compose"/>New chat <small>Start in this project</small></li>
+                <li tabIndex={-1} role="menuitem" onClick={() => { setMenu(null); window.location.hash = '#/settings/mcp-settings' }}><Icon name="window"/>/mcp <small>Manage servers</small></li>
                 {skills.data?.data?.filter(s => s.enabled && s.name && s.path).map(s =>
-                  <li role="menuitem" key={s.path} title={s.scope+' · '+s.description} onClick={()=>chooseSkill(s)}><Icon name="file"/>/skill:{s.name} <small>{s.description}</small></li>)}
-                <li role="menuitem" onClick={() => { setMenu(null); window.location.hash = '#/skills' }}><Icon name="spark"/>Manage skills</li>
+                  <li tabIndex={-1} role="menuitem" key={s.path} title={s.scope+' · '+s.description} onClick={()=>chooseSkill(s)}><Icon name="file"/>/skill:{s.name} <small>{s.description}</small></li>)}
+                <li tabIndex={-1} role="menuitem" onClick={() => { setMenu(null); window.location.hash = '#/skills' }}><Icon name="spark"/>Manage skills</li>
               </ul>
             )}
           </div>
-          <div className="cx-menu-anchor">
+          <div className="cx-menu-anchor" {...permissionsPopup}>
             <button type="button" className="cx-chip" aria-haspopup="listbox" aria-expanded={menu === 'permissions'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions') }><Icon name="lock" size={14} />{preset.label}<Icon name="chevron" size={12}/></button>
             {menu === 'permissions' && (
               <ul className="cx-popover" role="listbox" aria-label="Permissions">
                 {PERMISSION_PRESETS.map((p) => (
-                  <li key={p.id} role="option" aria-selected={p.id === preset.id} className={p.id === preset.id ? 'active' : ''}
-                    onClick={() => { if (p.id === 'full-access') setConfirmFull(true); else setPreset(p); setMenu(null) }}>{p.label}</li>
+                  <li key={p.id} tabIndex={-1} role="option" aria-selected={p.id === preset.id} className={p.id === preset.id ? 'active' : ''}
+                    onClick={() => { if (p.id === 'full-access') setConfirmFull(true); else { setPreset(p); ref.current?.focus() } setMenu(null) }}><span>{p.label}</span>{p.id === preset.id && <Icon name="check" size={16} />}</li>
                 ))}
-                <li role="option" aria-selected={false} onClick={() => { setMenu(null); window.location.hash = '#/settings/agent' }}>Custom...</li>
-                <li className="cx-muted" role="presentation">Sandbox: policy (no OS isolation)</li>
+                <li tabIndex={-1} role="option" aria-selected={false} onClick={() => { setMenu(null); window.location.hash = '#/settings/agent' }}>Custom…</li>
+                <li className="cx-muted" role="presentation">Policy only. No OS isolation.</li>
               </ul>
             )}
           </div>
           {planMode && <button type="button" className="cx-chip on" aria-pressed onClick={() => setPlanMode(false)}>Plan ×</button>}
         </div>
         <div className="cx-composer-right">
-          <div className="cx-menu-anchor">
+          <div className="cx-menu-anchor" {...modelPopup}>
             <button type="button" className="cx-chip" aria-haspopup="dialog" aria-expanded={menu === 'model'} onClick={() => setMenu(menu === 'model' ? null : 'model')}>
               <Icon name="spark" size={15} /><span title={current?.displayName}>{models.error ? 'Choose model' : current?.displayName ?? 'Model'}</span><Icon name="chevron" size={13} />
             </button>
             {menu === 'model' && (
               <ModelSelector models={list} current={current} effort={activeEffort} favorites={favorites} error={models.error}
-                onSelectModel={(slug) => { setModel(slug); setMenu(null) }}
+                onSelectModel={(slug) => { setModel(slug); setMenu(null); ref.current?.focus() }}
                 onSelectEffort={(e) => setEffort(e)}
                 onToggleFavorite={(slug) => void settingsClient.set({ 'favorite-models': toggleFavorite(favorites, slug) })} />
             )}

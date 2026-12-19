@@ -23,7 +23,7 @@ export async function startBrowserFixture(api,token='demo-session'){
     await server.close()
     throw error
   }
-  async function issue(target){
+  async function issue(target,{direct=false}={}){
     const flow=target.pathname.split('/').at(-1)
     assert.ok(['login','signup','forgot-password'].includes(flow))
     const challenge=target.searchParams.get('challenge'),ticket='t'.repeat(43)
@@ -35,6 +35,15 @@ export async function startBrowserFixture(api,token='demo-session'){
     await page.addInitScript(()=>localStorage.setItem('cookie-consent','{}'))
     await page.route('**/*',async route=>{
       const url=new URL(route.request().url())
+      if(direct && url.href==='http://127.0.0.1:'+target.searchParams.get('port')+'/codic/auth/'+challenge){
+        // Local Vite stands in for the production origin. Exercise the real
+        // desktop listener, including waiting for its durable-storage receipt.
+        assert.equal(route.request().method(),'POST')
+        assert.deepEqual(Object.keys(route.request().postDataJSON()),['ticket'])
+        const response=await route.fetch({headers:{origin:'https://www.cybermindcli.info','content-type':'application/json'},maxRedirects:0})
+        assert.equal(response.status(),204)
+        return route.fulfill({response,headers:{'access-control-allow-origin':origin}})
+      }
       if(url.origin!==origin)return route.abort()
       if(url.pathname==='/src/lib/supabase.js')return route.fulfill({contentType:'application/javascript',body:`
         const session={user:{id:'demo-user'},access_token:${JSON.stringify(token)},refresh_token:'demo-refresh'}
@@ -83,6 +92,15 @@ export async function startBrowserFixture(api,token='demo-session'){
         await page.locator('form button[type=submit]').click()
         await page.locator('a[href^="/auth/login"]').first().click()
       }
+    }
+    if(direct){
+      await page.getByRole('heading',{name:'Codic is connected'}).waitFor({timeout:20000})
+      assert.equal(await page.evaluate(()=>sessionStorage.dispatch),undefined)
+      assert.equal(await page.getByText('Copy sign-in link').count(),0)
+      assert.deepEqual(requests,[{challenge,refreshToken:'demo-refresh'}])
+      assert.deepEqual(errors,[])
+      await page.close()
+      return
     }
     await page.waitForFunction(()=>sessionStorage.dispatch)
     const dispatch=await page.evaluate(()=>sessionStorage.dispatch)

@@ -21,6 +21,7 @@ function AuthCallbackContent() {
   const [errorMessage, setErrorMessage] = useState('')
   const [redirectTarget, setRedirectTarget] = useState('web')
   const [ticket, setTicket] = useState(null)
+  const [delivery, setDelivery] = useState('')
   const [seconds, setSeconds] = useState(0)
   const ticketAvailable = () => {
     const current = useAuthStore.getState()
@@ -110,8 +111,30 @@ function AuthCallbackContent() {
           const ttl = Number.isInteger(body.expiresIn) ? Math.min(body.expiresIn,120) : 120
           const until = started + ttl*1000
           if (until <= Date.now()) throw new Error('This Codic link expired. Start sign-in again from Codic.')
+          const port = params.get('port')
+          if (port) {
+            setDelivery('connecting')
+            const receipt = await fetch(`http://127.0.0.1:${port}/codic/auth/${params.get('challenge')}`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+              body: JSON.stringify({ ticket: body.ticket }),
+              signal: AbortSignal.any([handoff.signal, AbortSignal.timeout(15000)]),
+            }).catch(() => null)
+            if (cancelled) return
+            if (receipt?.status === 204 || receipt?.status === 202) {
+              setDelivery(receipt.status === 204 ? 'saved' : 'pending')
+              setStatus('success')
+              return
+            }
+            if ([409,410].includes(receipt?.status)) throw new Error('Codic could not complete this request. Start a new sign-in from the desktop app.')
+            const latest = useAuthStore.getState()
+            if (!latest.accountReady || latest.session?.access_token !== session.access_token || Date.now() >= until) {
+              throw new Error('This request expired or your account changed. Start sign-in again from Codic.')
+            }
+          }
+          setDelivery('manual')
           setTicket({ url:callbackUrl, until, owner:session.access_token })
-          window.location.assign(callbackUrl)
+          try { window.location.assign(callbackUrl) } catch { /* Manual copy remains available. */ }
         }
         else if (target === 'cli') window.location.href = `http://127.0.0.1:${params.get('port')}/callback?token=${encodeURIComponent(session.access_token)}&refresh=${encodeURIComponent(session.refresh_token || '')}`
         else if (target === 'desktop') window.location.href = `codeva://auth?token=${encodeURIComponent(session.access_token)}&refresh=${encodeURIComponent(session.refresh_token || '')}`
@@ -131,7 +154,7 @@ function AuthCallbackContent() {
     <>
         <div className="auth-head">
           <h1 className="text-3xl font-semibold text-foreground-primary tracking-tight font-serif mt-6">
-            {status === 'processing' ? 'Signing you in' : status === 'error' ? 'Sign-in interrupted' : 'Signed in'}
+            {status === 'processing' ? 'Signing you in' : status === 'error' ? 'Sign-in interrupted' : delivery === 'saved' ? 'Codic is connected' : delivery ? 'Finish in Codic' : 'Signed in'}
           </h1>
         </div>
 
@@ -139,8 +162,8 @@ function AuthCallbackContent() {
           {status === 'processing' && (
             <div className="flex flex-col items-center">
               <Loader2 className="w-12 h-12 text-accent animate-spin mb-4" />
-              <p className="text-foreground-primary font-medium">Verifying authorization code...</p>
-              <p className="text-xs text-foreground-muted mt-2">Setting up your secure environment</p>
+              <p className="text-foreground-primary font-medium">{delivery === 'connecting' ? 'Waiting for Codic to confirm sign-in…' : 'Verifying authorization code…'}</p>
+              <p className="text-xs text-foreground-muted mt-2">{delivery === 'connecting' ? 'Your browser may ask to connect to the app on this device.' : 'Setting up your secure environment'}</p>
             </div>
           )}
 
@@ -149,9 +172,11 @@ function AuthCallbackContent() {
               <div className="w-16 h-16 rounded-full bg-green-500/10 border border-green-500/20 flex items-center justify-center mb-4">
                 <ShieldCheck className="w-8 h-8 text-green-500" />
               </div>
-              <p className="text-foreground-primary font-medium">Your account is ready.</p>
+              <p className="text-foreground-primary font-medium">{delivery === 'saved' ? 'Codic saved your session on this device.' : 'Your Codeva account is ready.'}</p>
               <p className="text-xs text-foreground-muted mt-2">
-                {redirectTarget === 'ide' ? 'Returning to MrCodevaa. You can close this tab after the editor confirms sign-in.' : redirectTarget === 'codic' ? 'Returning to Codic securely. If Codic did not open, use the button below.' : redirectTarget === 'desktop' ? 'Opening Codeva Desktop...' : redirectTarget === 'cli' ? 'Returning to the CLI...' : 'Redirecting you to Codeva...'}
+                {delivery === 'saved' ? 'Return to the desktop app. You can close this tab.' :
+                 delivery === 'pending' ? 'Codic received the request. Check the desktop app for confirmation or start sign-in there again.' :
+                 redirectTarget === 'ide' ? 'Returning to MrCodevaa. You can close this tab after the editor confirms sign-in.' : redirectTarget === 'codic' ? 'Returning to Codic securely. If Codic did not open, use the button below.' : redirectTarget === 'desktop' ? 'Opening Codeva Desktop...' : redirectTarget === 'cli' ? 'Returning to the CLI...' : 'Redirecting you to Codeva...'}
               </p>
               {redirectTarget === 'codic' && ticket && (
                 <>

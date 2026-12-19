@@ -2,7 +2,7 @@ import { transfer } from '../lib/desktopAuthStorage.js'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase } from '../lib/supabase.js'
-import { authPagePath, authCallbackUrl, authErrorMessage, checkAuthAvailability } from '../lib/authFlow.js'
+import { authPagePath, authCallbackUrl, authRedirectOrigin, authErrorMessage, checkAuthAvailability } from '../lib/authFlow.js'
 import { authApiBase, clearAccountSync, syncAccountSession } from '../lib/authSession.js'
 const accountStorage = transfer?.storage ?? localStorage
 let initializing = null, authSubscription = null, desktopBound = false, sessionWork = null, authRevision = 0
@@ -221,7 +221,7 @@ export const useAuthStore = create(
 
         try {
           await checkAuthAvailability(authApiBase())
-          const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin + authPagePath('reset-password',params) })
+          const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: authRedirectOrigin(window.location.origin) + authPagePath('reset-password',params) })
           if (error) throw error
 
           set({ loading: false })

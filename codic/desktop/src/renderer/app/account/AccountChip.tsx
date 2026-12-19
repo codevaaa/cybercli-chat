@@ -1,5 +1,6 @@
 import { Icon } from '../Icon'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { usePopup } from '../usePopup'
 import type { CodicProfile, CodicUpdateCheck, CodicWebsitePage } from '../../../shared/contracts'
 import { ProfileEditor, initialsFor } from './ProfileEditor'
 import { effectiveKeys, formatAccelerator, getCommand } from '../../../shared/commands'
@@ -49,7 +50,7 @@ export function AccountChip({ onNavigate, onDownloads }: { onNavigate(hash: stri
   const [open, setOpen] = useState(false)
   const [help, setHelp] = useState(false)
   const pet = usePetState()
-  const ref = useRef<HTMLDivElement>(null)
+  const popup = usePopup(open, () => { setOpen(false); setHelp(false) }, 'above')
   const chip = accountChip(summary, signedIn)
   const name = signedIn && profile?.name || chip.name
   const avatar = signedIn && profile?.avatar ? <img alt="" src={profile.avatar}/> : initialsFor(name)
@@ -58,13 +59,7 @@ export function AccountChip({ onNavigate, onDownloads }: { onNavigate(hash: stri
   const platform = window.codic?.app.getPlatform() ?? 'win32'
   const settingsCmd = getCommand('settings')
   const settingsHint = settingsCmd ? formatAccelerator(effectiveKeys(settingsCmd, {})[0] ?? '', platform) : ''
-  useEffect(() => {
-    if (!open) return
-    const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) { setOpen(false); setHelp(false) } }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); setHelp(false) } }
-    window.addEventListener('mousedown', off); window.addEventListener('keydown', esc)
-    return () => { window.removeEventListener('mousedown', off); window.removeEventListener('keydown', esc) }
-  }, [open])
+
   const act = (id: string) => {
     if (id === 'help') { setHelp((h) => !h); return }
     setOpen(false); setHelp(false)
@@ -90,7 +85,7 @@ export function AccountChip({ onNavigate, onDownloads }: { onNavigate(hash: stri
     else if (page) void window.codic.app.openWebsite(page)
   }
   return (
-    <div className="cx-account" ref={ref}>
+    <div className="cx-account" {...popup}>
       {open && (
         <ul className="cx-popover cx-account-menu" role="menu" aria-label="Account">
           <li className="cx-account-head" role="presentation">

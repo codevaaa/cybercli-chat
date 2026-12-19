@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { usePopup } from '../usePopup'
 import type { CodicEditorInfo, GitStatusInfo } from '../../../shared/contracts'
 import { parseActions, type ProjectAction } from '../dialogs/dialogLogic'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
@@ -19,17 +20,13 @@ export function TopMenu({ cwd, onNewThread, onAddAction, onEditAction, onIconDia
   const [open, setOpen] = useState(false)
   const [editors, setEditors] = useState<CodicEditorInfo[]>([])
   const [git, setGit] = useState<GitStatusInfo | null>(null)
-  const ref = useRef<HTMLDivElement>(null)
+  const popup = usePopup(open, () => setOpen(false), 'below-end')
   const scripts = cwd ? parseActions((settings['project-actions'] as Record<string, string>)?.[cwd]) : []
   useEffect(() => {
     if (!open) return
     void window.codic.project.probeEditors().then(setEditors).catch(() => setEditors([]))
     if (cwd) void window.codic.git.status(cwd).then(setGit).catch(() => setGit(null))
     else setGit(null)
-    const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    window.addEventListener('mousedown', off); window.addEventListener('keydown', esc)
-    return () => { window.removeEventListener('mousedown', off); window.removeEventListener('keydown', esc) }
   }, [open, cwd])
   const done = (p: Promise<unknown>, ok: string) => p.then(() => notify(ok)).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error'))
   const close = () => setOpen(false)
@@ -73,7 +70,7 @@ export function TopMenu({ cwd, onNewThread, onAddAction, onEditAction, onIconDia
   })
   const entries = buildTopMenu({ cwd, editors, scripts, git })
   return (
-    <div className="cx-topmenu" ref={ref}>
+    <div className="cx-topmenu" {...popup}>
       <button type="button" className="cx-link" aria-haspopup="menu" aria-expanded={open} aria-label="Project menu" onClick={() => setOpen((o) => !o)}>&#8943;</button>
       {open && (
         <ul className="cx-popover cx-topmenu-list" role="menu" aria-label="Project menu">
@@ -81,13 +78,13 @@ export function TopMenu({ cwd, onNewThread, onAddAction, onEditAction, onIconDia
             if (e.kind === 'label') return <li key={e.id} className="cx-menu-label" role="presentation">{e.label}</li>
             if (e.kind === 'note') return <li key={e.id} className="cx-muted" role="presentation">{e.label}</li>
             if (e.kind === 'radio') return <li key={e.id} role="menuitemradio" aria-checked={e.checked}>{e.label}</li>
-            if (e.kind === 'editor') return <li key={e.id} role="menuitem" onClick={() => openEditor(e.editorId, e.label)}>{e.label}</li>
+            if (e.kind === 'editor') return <li key={e.id} role="menuitem" tabIndex={-1} onClick={() => openEditor(e.editorId, e.label)}>{e.label}</li>
             if (e.kind === 'script') return (
-              <li key={e.id} role="menuitem" onClick={() => runScript({ id: e.scriptId, name: e.name, command: e.command })}>
+              <li key={e.id} role="menuitem" tabIndex={-1} onClick={() => runScript({ id: e.scriptId, name: e.name, command: e.command })}>
                 {e.label} <button type="button" className="cx-link" aria-label={`Edit ${e.name}`} onClick={(ev) => { ev.stopPropagation(); close(); onEditAction({ id: e.scriptId, name: e.name, command: e.command }) }}>Edit</button>
               </li>
             )
-            return <li key={e.id} role="menuitem" className={e.danger ? 'danger' : ''} onClick={() => command(e.id)}>{e.label}</li>
+            return <li key={e.id} role="menuitem" tabIndex={-1} className={e.danger ? 'danger' : ''} onClick={() => command(e.id)}>{e.label}</li>
           })}
         </ul>
       )}

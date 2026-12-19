@@ -10,6 +10,7 @@ import { app, BrowserWindow, clipboard, contentTracing, dialog, ipcMain, safeSto
 import electronUpdater from 'electron-updater'
 import { randomUUID } from 'node:crypto'
 import { createSessionRefresh } from './sessionRefresh.js'
+import { listenForBrowser } from './browserReturn.js'
 import { createSignIn, website } from './signIn.js'
 import { execFile, spawn as spawnProcess } from 'node:child_process'
 import * as pty from '@homebridge/node-pty-prebuilt-multiarch'
@@ -605,6 +606,17 @@ const redactHistoryValue = (value: unknown, depth = 0): unknown => {
   }
   return value
 }
+
+let browserReturn: Awaited<ReturnType<typeof listenForBrowser>> | undefined
+let browserAttempt = 0
+let awaitingSave: { sender: number; access: string } | undefined
+const stopBrowserReturn = (status = 410) => {
+  browserAttempt++
+  browserReturn?.close(status)
+  browserReturn = undefined
+  awaitingSave = undefined
+}
+app.on('before-quit', () => stopBrowserReturn())
 
 const handleDeepLink = (value: string) => {
   const callback = parseCodicAuthCallback(value)
@@ -1456,6 +1468,10 @@ if (!protocolLock) {
       assertTrustedSender(event)
       if (typeof value !== 'string') throw new Error('Invalid secure-storage value.')
       storeAuthValue(key, value)
+      if (awaitingSave?.sender === event.sender.id && readAccessToken() === awaitingSave.access) {
+        browserReturn?.saved()
+        stopBrowserReturn()
+      }
     })
     const recovery = new DraftRecovery(safeStorage)
     const accountId = () => (readSession()?.user as { id?: string } | undefined)?.id
@@ -1481,6 +1497,7 @@ if (!protocolLock) {
         (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text') ? accountId() : null
       recovery.sweep(true)
       storeAuthValue('codic-auth', null)
+      stopBrowserReturn()
       signIn.cancel()
       signInWindow = null
       pendingAuthCallback = null
@@ -1527,6 +1544,7 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:auth-cancel', (event) => {
       assertTrustedSender(event)
+      stopBrowserReturn()
       signIn.cancel()
       signInWindow = null
       pendingAuthCallback = null
@@ -1535,7 +1553,16 @@ if (!protocolLock) {
       assertTrustedSender(event)
       if (intent !== 'login' && intent !== 'signup') throw new Error('Invalid sign-in action.')
       signInWindow = BrowserWindow.fromWebContents(event.sender)
-      await shell.openExternal(signIn.login(intent))
+      stopBrowserReturn()
+      const attempt = browserAttempt
+      const url = new URL(signIn.login(intent))
+      const result = await listenForBrowser(url.searchParams.get('challenge')!, ticket => {
+        if (attempt === browserAttempt && signIn.pending()) handleDeepLink('codic://auth/callback?ticket=' + ticket)
+      }).catch(() => undefined)
+      if (attempt !== browserAttempt) { result?.close(); return }
+      browserReturn = result
+      if (result) url.searchParams.set('port', String(result.port))
+      await shell.openExternal(url.href)
     })
     ipcMain.handle('codic:auth-paste-link', async (event) => {
       assertTrustedSender(event)
@@ -1546,9 +1573,17 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:auth-redeem-handoff', async (event, ticket: unknown) => {
       assertTrustedSender(event)
-      const session = await signIn.redeem(ticket)
-      signInWindow = null
-      return session
+      const attempt = browserAttempt
+      try {
+        const session = await signIn.redeem(ticket)
+        if (attempt !== browserAttempt) throw new Error('This sign-in was replaced. Start again.')
+        if (browserReturn) awaitingSave = { sender: event.sender.id, access: session.access_token }
+        signInWindow = null
+        return session
+      } catch (error) {
+        if (attempt === browserAttempt) stopBrowserReturn(409)
+        throw error
+      }
     })
     ipcMain.handle('codic:transcribe', async (event, audio: unknown) => {
       assertSignedInSender(event)

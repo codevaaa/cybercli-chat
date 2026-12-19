@@ -3,7 +3,7 @@ import { callAppServer } from '../appServerClient'
 import { useProjects } from '../screens/Screens'
 import { settingsClient } from '../settingsClient'
 import { gatewayState, LEGAL_VERSION, nextStep, prevStep, toggleSelected, WELCOME_STEPS, type GatewayState, type WelcomeStep } from './welcomeLogic'
-import { BrandMark } from '../BrandMark'
+import { CodicLanding } from './CodicLanding'
 import { WebsiteSignIn } from '../account/WebsiteSignIn'
 const TITLES: Record<WelcomeStep, string> = { legal: 'Before you get started', agents: 'Connect your agent', projects: 'Choose your projects', ready: 'Ready to code' }
 export function WelcomeFlow() {
@@ -39,10 +39,9 @@ export function WelcomeFlow() {
   }
   const index = WELCOME_STEPS.indexOf(step)
   return (
-    <div className="cx-welcome">
+    <CodicLanding>
       <div className="cx-welcome-card">
-        <div className="cx-welcome-brand"><BrandMark size="large" decorative /><span className="cx-welcome-brand-name">Codic</span></div>
-        <ol className="cx-welcome-steps" aria-label="Setup progress">{WELCOME_STEPS.map((s, i) => <li key={s} aria-current={i === index ? 'step' : undefined} className={i <= index ? 'done' : ''}>{i + 1}</li>)}</ol>
+        <ol className="cx-welcome-steps" aria-label="Setup progress">{WELCOME_STEPS.map((s, i) => <li key={s} aria-label={TITLES[s]} title={TITLES[s]} aria-current={i === index ? 'step' : undefined} className={i <= index ? 'done' : ''}>{i + 1}</li>)}</ol>
         <h1 className="cx-page-title">{TITLES[step]}</h1>
         {step === 'legal' && (
           <div className="cx-form">
@@ -85,6 +84,6 @@ export function WelcomeFlow() {
         {err && <p className="cx-error" role="alert">{err}</p>}
         {step !== 'legal' && <div className="cx-actions"><button type="button" className="cx-link" onClick={() => setStep(prevStep(step))}>Back</button>{step !== 'ready' && <button type="button" className="cx-button primary" onClick={() => setStep(nextStep(step))}>Continue</button>}</div>}
       </div>
-    </div>
+    </CodicLanding>
   )
 }

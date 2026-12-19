@@ -86,7 +86,8 @@ try{
   assert.deepEqual(Object.keys(pending).sort(),['expiresAt','intent'])
   await button('Reopen browser').click()
   const signup=await link()
-  assert.equal(signup.search,beforeRestart.search)
+  assert.equal(signup.searchParams.get('challenge'),beforeRestart.searchParams.get('challenge'))
+  assert.ok(Number(signup.searchParams.get('port')) >= 1024)
   assert.equal(signup.pathname,'/auth/signup')
   assert.equal(signup.searchParams.get('redirect'),'codic')
   await button('Cancel sign-in').click()
@@ -163,7 +164,7 @@ try{
   assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('codic-draft-'))),false)
   await button('Continue with Codeva').click()
   await button('Cancel sign-in').waitFor()
-  await app.evaluate(({app},uri)=>app.emit('second-instance',{},['Codic.exe',uri],''),await browser.issue(await link()))
+  await browser.issue(await link(),{direct:true})
   await expect.poll(()=>page.evaluate(()=>location.hash)).toBe('#/new')
   await page.getByRole('button',{name:'Restore draft'}).click()
   await expect.poll(()=>composer.inputValue()).toBe('Recover this unsent draft')
@@ -180,7 +181,7 @@ try{
   await expect.poll(()=>page.evaluate(()=>window.codic.auth.isSignedIn()),{timeout:8000}).toBe(true)
   assert.equal(await page.evaluate(async()=> (await window.codic.api.syncAccount()).banned),false)
   assert.equal(await page.evaluate(()=>window.codic.auth.hasPendingSignIn()),false)
-  console.log('Signup, cancel, restart, second-instance and cold-start callbacks, forced expiry, rotation, same-account draft recovery, stored session and sign-out passed')
+  console.log('Signup, cancel, restart, browser receipt, second-instance and cold-start callbacks, forced expiry, rotation, same-account draft recovery, stored session and sign-out passed')
 } catch(error){
   console.log('Fixture state',await page?.evaluate(()=>[location.pathname.slice(-50),location.hash,document.body.innerText.slice(0,220)]).catch(()=>null))
   throw error

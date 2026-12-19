@@ -1,0 +1,145 @@
+/* Keep the palette supplied by the nearest themed shell, including in the top layer. */
+.cx-shell .cx-popover.cx-anchored-popup,
+.cx-settings .cx-popover.cx-anchored-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(268px, calc(100vw - 16px));
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  max-height: min(var(--popup-room, 70vh), 440px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--menu, var(--cx-surface));
+  color: var(--cx-fg);
+  font: inherit;
+  font-kerning: normal;
+  border: 1px solid var(--cx-border);
+  border-radius: 13px;
+  padding: 6px;
+  box-shadow: 0 12px 36px #0002, 0 2px 6px #0001;
+}
+.cx-shell .cx-popover.cx-anchored-popup:is(.cx-model-selector, [aria-label=Attach]) {
+  width: min(372px, calc(100vw - 16px));
+}
+.cx-shell .cx-popover.cx-anchored-popup.cx-account-menu { max-height: min(630px, var(--popup-room, 70vh)); }
+.cx-popover.cx-anchored-popup li:is([role=menuitem], [role=option]) {
+  min-height: 34px;
+  align-items: center;
+  padding: 7px 10px;
+  line-height: 1.35;
+  font-weight: 450;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  cursor: var(--cx-cursor-interactive, pointer);
+}
+.cx-popover.cx-anchored-popup li > svg { flex: none; }
+.cx-popover.cx-anchored-popup li[aria-disabled=true] { cursor: default; opacity: .6; }
+.cx-popover.cx-anchored-popup li[aria-disabled=true]:hover { background: transparent; }
+.cx-popover.cx-anchored-popup li[aria-selected=true] {
+  background: color-mix(in srgb, var(--cx-accent) 12%, transparent);
+  font-weight: 600;
+}
+.cx-popover.cx-anchored-popup li[aria-selected=true] > svg { color: var(--cx-accent); }
+.cx-popover.cx-anchored-popup li:focus-visible,
+.cx-shell .cx-action-menu > button:focus-visible {
+  outline: 2px solid var(--cx-accent);
+  outline-offset: -2px;
+  background: var(--cx-hover);
+}
+.cx-popover[aria-label=Attach] li small { margin-left: auto; min-width: 0; max-width: 54%; }
+.cx-popover[aria-label=Permissions] li[role=presentation] {
+  padding-top: 10px;
+  margin: 4px 6px 0;
+  border-top: 1px solid var(--cx-border);
+  font-size: .88em;
+}
+.cx-shell .cx-popover.cx-model-selector.cx-anchored-popup { padding: 12px; gap: 10px; }
+.cx-model-selector .cx-selector-head { overflow-wrap: anywhere; }
+.cx-model-selector .cx-selector-cost { line-height: 1.45; }
+.cx-model-selector .cx-model-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--cx-border);
+  background: var(--cx-bg);
+  border-radius: 9px;
+  padding: 0 10px;
+  color: var(--cx-muted);
+}
+.cx-model-selector .cx-model-search:focus-within { border-color: var(--cx-accent); }
+.cx-model-search .cx-input:focus-visible, .cx-model-search .cx-input {
+  background: transparent;
+  color: var(--cx-fg);
+  border: none;
+  padding: 8px 0;
+  outline: none;
+  flex: 1;
+  min-width: 0;
+}
+.cx-model-selector.cx-anchored-popup ul { min-height: 75px; max-height: 245px; overscroll-behavior: contain; }
+.cx-model-selector.cx-anchored-popup li[role=option] {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  gap: 2px 8px;
+  padding-inline: 6px 10px;
+}
+.cx-model-selector li[role=option] > span { grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cx-model-selector li[role=option] > .cx-muted { font-size: .88em; font-weight: 400; }
+.cx-model-selector li[role=option] > .cx-muted:empty { display: none; }
+.cx-model-selector .cx-star { grid-column: 1; grid-row: 1 / 3; width: 24px; height: 26px; }
+.cx-model-selector .cx-star:hover { background: var(--cx-hover); border-radius: 6px; }
+.cx-model-selector li[role=option] > svg { grid-column: 3; grid-row: 1 / 3; }
+
+/* Keep controls usable when both thread panes share a narrow window. */
+.cx-shell .cx-composer {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 12px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--cx-surface) 80%, var(--cx-bg));
+  box-shadow: 0 2px 8px #0000000d;
+}
+.cx-shell .cx-composer:focus-within {
+  border-color: color-mix(in srgb, var(--cx-accent) 55%, var(--cx-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cx-accent) 9%, transparent);
+}
+.cx-shell .cx-composer[data-plan=true] { border-color: var(--cx-accent); }
+.cx-shell .cx-composer-input { font-size: 1.06em; line-height: 1.45; padding: 4px 5px; min-height: 52px; }
+.cx-composer .cx-menu-anchor { min-width: 0; max-width: 100%; }
+.cx-shell .cx-composer .cx-chip[aria-haspopup] { min-height: 32px; border-radius: 9px; color: var(--cx-fg); }
+.cx-shell .cx-composer .cx-chip[aria-expanded=true] { background: var(--cx-hover); }
+.cx-composer .cx-chip[aria-haspopup] svg { flex: none; }
+.cx-composer .cx-chip[aria-haspopup=dialog] span { overflow: hidden; text-overflow: ellipsis; max-width: 21ch; }
+.cx-composer .cx-chip[aria-expanded=true] svg:last-child:not(:only-child) { transform: rotate(180deg); }
+.cx-composer .cx-composer-right { margin-left: auto; justify-content: flex-end; }
+.cx-shell .cx-transcript .cx-turn { gap: 14px; margin-bottom: 26px; grid-template-columns: minmax(0, 1fr); }
+.cx-shell .cx-transcript .cx-user { padding: 10px 15px; border-radius: 16px 16px 5px; }
+.cx-shell .cx-transcript .cx-agent { font-size: 1.04em; line-height: 1.45; }
+.cx-agent .cx-md p { margin: .7em 0; }
+.cx-agent .cx-md > :first-child { margin-top: 0; }
+.cx-agent .cx-md > :last-child { margin-bottom: 0; }
+.cx-agent .cx-md-pre-wrap { border-radius: 11px; margin-block: .8em; }
+.cx-agent .cx-md-pre-bar { align-items: center; padding: 6px 12px; }
+.cx-transcript .cx-item-head:hover { background: var(--cx-hover); border-radius: 8px; }
+
+/* Retain the native select keyboard interaction, with a themed picker where supported. */
+@supports (appearance: base-select) {
+  :is(.cx-shell, .cx-settings) select.cx-select,
+  :is(.cx-shell, .cx-settings) select.cx-select::picker(select) { appearance: base-select; }
+  :is(.cx-shell, .cx-settings) select.cx-select { align-items: center; gap: 10px; min-width: 0; }
+  :is(.cx-shell, .cx-settings) select.cx-select::picker(select) {
+    background: var(--menu, var(--cx-surface));
+    color: var(--cx-fg);
+    border: 1px solid var(--cx-border);
+    border-radius: 12px;
+    padding: 5px;
+    margin-block: 5px;
+    max-height: min(420px, 65vh);
+    box-shadow: 0 12px 36px #0002;
+  }
+  :is(.cx-shell, .cx-settings) select.cx-select option { padding: 7px 10px; border-radius: 7px; }
+  :is(.cx-shell, .cx-settings) select.cx-select option:checked { font-weight: 600; }
+  :is(.cx-shell, .cx-settings) select.cx-select option:enabled:is(:hover, :focus) { background: var(--cx-hover); }
+}

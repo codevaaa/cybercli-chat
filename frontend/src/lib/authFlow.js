@@ -18,6 +18,13 @@ export function authFlowQuery(input) {
     if (!/^[A-Za-z0-9_-]{43}$/.test(challenge)) throw new Error('Start sign-in again from Codic. Its secure handoff is invalid or expired.')
     result.set('redirect', 'codic')
     result.set('challenge', challenge)
+    const port = params.get('port')
+    if (port !== null) {
+      if (!/^[1-9]\d{3,4}$/.test(port) || Number(port) < 1024 || Number(port) > 65535) {
+        throw new Error('Start sign-in again from Codic. Its callback port is invalid.')
+      }
+      result.set('port', port)
+    }
   }
   else if (target === 'cli') {
     const port = params.get('port') || ''
@@ -31,10 +38,16 @@ export function authFlowQuery(input) {
   return result
 }
 
+// Production Auth accepts the apex host. Vercel then forwards the path and
+// query to www, where the browser originally saved its PKCE verifier.
+export function authRedirectOrigin(origin) {
+  return origin === 'https://www.cybermindcli.info' ? 'https://cybermindcli.info' : origin
+}
+
 export function authCallbackUrl(origin, params, action = 'login') {
   const query = authFlowQuery(params)
   query.set('action', action === 'signup' ? 'signup' : 'login')
-  return `${origin}/auth/callback?${query}`
+  return `${authRedirectOrigin(origin)}/auth/callback?${query}`
 }
 
 export function codicAuthCallbackUrl(ticket) {

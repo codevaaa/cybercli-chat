@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { usePopup } from '../usePopup'
 import type { PanelTab } from '../panels/WorkspacePanel'
 import { useAppServerQuery } from '../appServerClient'
 import { threadTitle, toMs, type Thread } from '../protocol'
@@ -83,12 +84,7 @@ export function NewTabScreen({ initialUrl, onConsumed, onPreview, pairedChat, ha
   const recent = useAppServerQuery<{ data: Thread[] }>('thread/list', { limit: 6 })
   const threads = [...(recent.data?.data ?? [])].sort((a, b) => toMs(b.updatedAt) - toMs(a.updatedAt)).slice(0, 6)
 
-  useEffect(() => {
-    if (!menuOpen) return
-    const off = () => setMenuOpen(false)
-    window.addEventListener('mousedown', off)
-    return () => window.removeEventListener('mousedown', off)
-  }, [menuOpen])
+  const popup = usePopup(menuOpen, () => setMenuOpen(false), 'below-end')
 
   const openBrowser = (url: string) => {
     const api = window.codic?.window
@@ -145,14 +141,14 @@ export function NewTabScreen({ initialUrl, onConsumed, onPreview, pairedChat, ha
         {browsing && tabId && <button type="button" className="cx-button cx-attach-view" aria-label="Ask about this page" title="Ask about this page" aria-expanded={guideOpen} onClick={()=>setGuideOpen(v=>!v)}>
           <Icon name="spark"/><span>Ask</span>
         </button>}
-        <div className="cx-menu-anchor" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="cx-menu-anchor" {...popup}>
           <button type="button" className="cx-link" aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>&hellip;</button>
           {menuOpen && (
-            <ul className="cx-popover cx-newtab-menu" role="menu">
-              <li role="menuitem" aria-disabled={!browsing} className={browsing ? '' : 'disabled'} onClick={() => { if (browsing) { browserAction('external'); setMenuOpen(false) } }}>Open in default browser</li>
-              <li role="menuitem" aria-disabled={!browsing} className={browsing ? '' : 'disabled'} onClick={() => { if (browsing) { browserAction('close'); setMenuOpen(false) } }}>Close browser</li>
-              <li role="menuitem" onClick={() => { onNavigate('#/new'); setMenuOpen(false) }}>New chat</li>
-              <li role="menuitem" onClick={() => { onNavigate('#/settings/integrations'); setMenuOpen(false) }}>Browser settings</li>
+            <ul className="cx-popover cx-newtab-menu" role="menu" aria-label="Browser actions">
+              <li role="menuitem" tabIndex={-1} aria-disabled={!browsing} className={browsing ? '' : 'disabled'} onClick={() => { if (browsing) { browserAction('external'); setMenuOpen(false) } }}>Open in default browser</li>
+              <li role="menuitem" tabIndex={-1} aria-disabled={!browsing} className={browsing ? '' : 'disabled'} onClick={() => { if (browsing) { browserAction('close'); setMenuOpen(false) } }}>Close browser</li>
+              <li role="menuitem" tabIndex={-1} onClick={() => { onNavigate('#/new'); setMenuOpen(false) }}>New chat</li>
+              <li role="menuitem" tabIndex={-1} onClick={() => { onNavigate('#/settings/integrations'); setMenuOpen(false) }}>Browser settings</li>
             </ul>
           )}
         </div>

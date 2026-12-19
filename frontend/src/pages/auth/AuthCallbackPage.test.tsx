@@ -36,6 +36,31 @@ async function mount() {
   await act(async () => root.render(<MemoryRouter><AuthCallbackPage /></MemoryRouter>))
 }
 
+it.each([
+  [204, 'Codic saved your session'],
+  [202, 'Check the desktop app'],
+  [409, 'Start a new sign-in'],
+] as const)('handles desktop receipt %s without replaying the handoff', async (status, message) => {
+  const ticket = 'z'.repeat(43)
+  window.history.replaceState(null, '', window.location.href+'&port=45555')
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ticket})).mockResolvedValueOnce(new Response(null,{status}))
+  await mount()
+  expect(host.textContent).toContain(message)
+  expect(host.textContent).not.toContain('Copy sign-in link')
+  expect(fetch).toHaveBeenLastCalledWith('http://127.0.0.1:45555/codic/auth/'+challenge,expect.objectContaining({
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({ticket}),
+    credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+  }))
+})
+
+it('offers the manual return when the browser blocks local connections', async () => {
+  window.history.replaceState(null, '', window.location.href+'&port=45555')
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ticket:'z'.repeat(43)})).mockRejectedValueOnce(Error('blocked'))
+  await mount()
+  expect(host.textContent).toContain('Copy sign-in link')
+  expect(host.textContent).not.toContain('Codic is connected')
+})
+
 it('does not create a desktop handoff after switching accounts', async () => {
   auth.initialize.mockImplementationOnce(async () => { auth.session.access_token = 'new-account' })
   await mount()
