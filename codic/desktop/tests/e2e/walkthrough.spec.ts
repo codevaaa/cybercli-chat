@@ -185,6 +185,30 @@ test('packaged workbench sends voice and selected project context, reviews and a
     window.dispatchEvent(new Event('codic-session-ready'))
   }, {token:fixtureToken,user:fixtureUser})
   await expect(page.locator('.cx-home-auth')).toBeHidden()
+  await page.evaluate(()=>{ location.hash='#/settings/debug' })
+  await page.getByRole('button',{name:'Start recording'}).click()
+  await expect(page.getByRole('button',{name:'Stop and erase'})).toBeEnabled()
+  await page.getByRole('button',{name:'Preview report'}).click()
+  const report = page.locator('.cx-report')
+  const preview = report.locator('pre')
+  await expect(preview).toContainText('"version"')
+  await expect(preview).not.toContainText('processCount')
+  await report.getByLabel('Codic version').uncheck()
+  await report.getByLabel('App processes').check()
+  await expect(preview).not.toContainText('"version"')
+  await expect(preview).toContainText('processCount')
+  await app.evaluate(({clipboard}) => {
+    const original = clipboard.writeText
+    clipboard.writeText = text => { (globalThis as any).reportPreview = text; clipboard.writeText = original }
+  })
+  await report.getByRole('button',{name:'Copy preview'}).click()
+  await expect(report.getByRole('status')).toHaveText('Preview copied to clipboard.')
+  expect(await app.evaluate(() => (globalThis as any).reportPreview)).toBe(await preview.textContent())
+  await page.screenshot({path:path.join(shots,'report-preview.png')})
+  await page.getByRole('button',{name:'Stop and erase'}).click()
+  await expect(report).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Start recording'})).toBeEnabled()
+  await page.getByRole('button',{name:'Back to app'}).click()
   const site = createServer((req,res) => {
     res.writeHead(200, {'content-type':'text/html'})
     if(req.url==='/profile-test'){

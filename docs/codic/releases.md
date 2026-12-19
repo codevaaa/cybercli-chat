@@ -8,15 +8,21 @@
 
 | Evidence | Result |
 | --- | --- |
-| Source | [157e8b9](https://github.com/codevaaa/cybercli-chat/commit/157e8b9589c6807ed6c8827aa4004333a8d1e704) |
-| Packaging | [Run 50491661139](https://github.com/codevaaa/cybercli-chat/actions/runs/50491661139) passed all three OS jobs and the combined inventory check. |
+| Source | [cf785d8](https://github.com/codevaaa/cybercli-chat/commit/cf785d8806ef037c8cbac013dbf43e16db03920d) |
+| Packaging | [Run 50519188620](https://github.com/codevaaa/cybercli-chat/actions/runs/50519188620) passed seven jobs covering three builds, three native launch checks and the combined inventory. |
 | Installer identities | Download the **codic-qa-manifest** artifact from that run while GitHub retains it. Match the exact filename, version, commit, byte count, SHA-256 and SHA-512. |
-| Windows | x64 NSIS installer. Package walkthrough passed. No verified Codic publisher or signed upgrade chain. |
-| macOS | DMG and ZIP for Intel and Apple silicon. Signing, notarization and first launch on each architecture remain outstanding. |
-| Linux | x64 AppImage and deb. Clean machine launch and signature verification remain outstanding. |
+| Windows | Built an x64 NSIS installer. The unpacked Windows app passed a local stack walkthrough and browser sign-in checks with isolated fixtures. Publisher verification and signed upgrades remain outstanding. |
+| macOS | Built DMG and ZIP for both architectures. The Intel and Apple silicon runners launched their native ZIP apps and reached login and the composer. Browser download, DMG install, signing and notarization remain outstanding. |
+| Linux | Ubuntu 22.04 launched the x64 AppImage and the app extracted from the deb under Xvfb with libfuse2 installed. System package installation, desktop integration and signature verification remain outstanding. |
 | Accounts | Local fixture tests cover restart, browser handoff, expiration, rotation, one-time draft restoration, device revocation and explicit sign-out. A real email and OAuth round trip on each signed build remains outstanding. |
 | Providers | A configured route alone does not prove a generation completed. Verify a minimal response and reconcile its usage before enabling automatic routing. |
 | Stability | The reported Windows freeze has no confirmed cause. Use Settings → Debug → Workspace activity for an opt-in local history. An extended low-memory test is outstanding. |
+
+## Reproduce a launch check
+
+The [native test](../../codic/desktop/scripts/verify-native-package.mjs) compares the app version, platform, CPU and resolved temporary profile, then verifies that the login page and message field load. CI downloads packaged artifacts from the matching build and checks file digests before launch. These checks run without an external account. The [workflow](../../.github/workflows/codic-desktop.yml) shows the exact runner setup.
+
+On Linux, use the AppImage on a compatible desktop with FUSE 2 support or use the matching Debian package. Linux and macOS users need a verified manual download for each upgrade. Leave sandboxing enabled.
 
 ## If an update fails
 

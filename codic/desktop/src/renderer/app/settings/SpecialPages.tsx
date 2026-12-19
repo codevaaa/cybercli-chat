@@ -1,3 +1,4 @@
+import { reportText, supportFields } from './supportReport'
 import {arrangeModels,swapModelRows,toggleFavorite,visibilityChange} from '../composer/modelMenu'
 import { ProviderManager } from './ProviderManager'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -585,6 +586,47 @@ export function UsagePage() {
   </div>
 }
 
+function SupportPreview({ data }: { data: Awaited<ReturnType<typeof window.codic.app.getTaskManagerData>> }) {
+  const state = useAppServerState()
+  const [fields, setFields] = useState<ReturnType<typeof supportFields>>()
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const text = reportText(fields ?? [])
+  const copy = async () => {
+    setBusy(true)
+    try {
+      await window.codic.history.copyText(text)
+      setMessage('Preview copied to clipboard.')
+    } catch { setMessage('Could not copy. Select the preview text to copy manually.') }
+    finally { setBusy(false) }
+  }
+  return <>
+    <Row label="Support report" desc="Review a snapshot before copying it. Nothing is uploaded. Device totals are optional.">
+      <button type="button" className="cx-button" disabled={busy} aria-expanded={!!fields}
+        onClick={() => { setMessage(''); setFields(fields ? undefined : supportFields(data, state)) }}>
+        {fields ? 'Close preview' : 'Preview report'}
+      </button>
+    </Row>
+    {fields && <div className="cx-report">
+      <fieldset disabled={busy}>
+        <legend>Include in report</legend>
+        {fields.map(field => <label key={field.key}>
+          <input type="checkbox" checked={field.selected} onChange={() => {
+            setFields(fields.map(item => item.key === field.key ? {...item, selected: !item.selected} : item))
+            setMessage('')
+          }} />
+          {field.label}
+        </label>)}
+      </fieldset>
+      <div>
+        <pre aria-label="Report preview" tabIndex={0}>{text}</pre>
+        <button className="cx-button primary" type="button" disabled={busy || text === '{}'} onClick={() => void copy()}>Copy preview</button>
+        <p className="cx-muted" role="status">{message}</p>
+      </div>
+    </div>}
+  </>
+}
+
 function ResourceHistory() {
   const [data, setData] = useState<Awaited<ReturnType<typeof window.codic.app.getTaskManagerData>>>()
   const [error, setError] = useState('')
@@ -610,6 +652,7 @@ function ResourceHistory() {
     <Row label={data?.recording ? 'Local recording on' : 'Local recording off'} desc="Save the last 360 one-minute samples on this device across restarts. Anyone using this Codic installation can see totals. No command text, file names or account data.">
       <button className="cx-button" disabled={!data || pending} onClick={() => void load(data?.recording ? 'erase' : 'start')}>{data?.recording ? 'Stop and erase' : 'Start recording'}</button>
     </Row>
+    {data && !pending && !error && <SupportPreview data={data} />}
     {!!data?.samples.length && <>
       <div style={{overflow:'auto', maxHeight:240}}>
         <table style={{width:'100%', whiteSpace:'nowrap', textAlign:'right', borderSpacing:10, fontVariantNumeric:'tabular-nums'}}>
@@ -627,19 +670,12 @@ function ResourceHistory() {
 export function DebugPage() {
   const state = useAppServerState()
   const [msg, setMsg] = useState('')
-  const copyDiagnostics = async () => {
-    const version = await window.codic.app.getVersion().catch(() => 'unknown')
-    const text = JSON.stringify({ app: version, platform: window.codic.app.getPlatform(), agentService: state, userAgent: navigator.userAgent }, null, 2)
-    await window.codic.history.copyText(text)
-    setMsg('Diagnostics copied (no tokens or paths).')
-  }
   return (
     <>
       <Section title="Agent service">
         <Row label="Status"><span className="cx-badge">{state}</span></Row>
         <Row label="Restart"><button type="button" className="cx-button" disabled={state === 'unavailable'} onClick={() => void window.codic.appServer.restart().catch((e) => setMsg(String(e?.message ?? e)))}>Restart</button></Row>
         <Row label="Logs"><button type="button" className="cx-button" onClick={() => void window.codic.shell.open('logs')}>Open folder</button></Row>
-        <Row label="Diagnostics"><button type="button" className="cx-button" onClick={() => void copyDiagnostics()}>Copy</button></Row>
       </Section>
       <ResourceHistory />
       <Section title="Performance">

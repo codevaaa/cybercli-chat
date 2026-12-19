@@ -7,10 +7,10 @@ The review compared the [original work thread](codex://threads/01a266f8-b96b-7fa
 | Area | Evidence in the repository | Still to verify |
 | --- | --- | --- |
 | Web and API | [Website and backend changes](https://github.com/codevaaa/cybercli-chat/commit/5bb133f) cover settings, voice, public pages, account checks, careers and provider health. | A production model answering through each paid and free route. A successful health check alone cannot establish this. |
-| Desktop identity | [Auth and alert changes](https://github.com/codevaaa/cybercli-chat/commit/5a66772) preserve signup intent and expiry across restarts. The Electron test covers callback, token rotation and logout against a local service. | Real email verification, OAuth, a long-running account on each signed installer, and server-enforced device revocation. |
-| Desktop notifications | Approvals, questions, interruptions, failures and update errors have distinct handling. In-app actions can take the user to the relevant screen. | Lock-screen privacy, native notification delivery and focus behavior on all OS versions. |
+| Desktop identity | The [device session checks](device-sessions.md) cover refresh, revocation of bound sessions and account-specific drafts. The packaged app uses a local identity fixture for sign-in, restart, expiry and logout tests. | Real email verification, OAuth, a long-running account on each signed installer and revocation across two physical devices. |
+| Desktop notifications | Approvals, questions, interruptions, failures and update errors have distinct handling. Private previews are off by default. Provider errors can open the affected settings. | Lock-screen privacy, native notification delivery and focus behavior on all OS versions. |
 | Browser extension | MV3 side panel, writing review, document checks, source previews, window-specific queues and draft confirmation are in the 1.8.0 source. | Chrome Web Store review, upgrades from installed releases and real mailbox/editor compatibility. |
-| Distribution | [Desktop packaging workflow](https://github.com/codevaaa/cybercli-chat/actions/runs/50486493486) builds QA artifacts. | Signing, notarization, production update publication and rollback. The Windows freeze report still needs diagnostic evidence. |
+| Distribution | [Release evidence](releases.md) covers Windows, Intel and Apple silicon Macs, and Linux package checks. | Signing, notarization, production update publication and rollback. The Windows freeze report still needs diagnostic evidence. |
 
 **Release decision** — Use an invite-only QA group until the P0 checks below have evidence from the actual distribution channel. Keep test credentials and sample accounts separate from customer data. These are proposed improvements and acceptance tests, not a list of shipped features.
 
@@ -40,6 +40,8 @@ Use the [Codic Desktop workflow](https://github.com/codevaaa/cybercli-chat/actio
 
 The **codic-qa-manifest** artifact contains **codic-qa.json**. Match the commit and version, then compare the file size and both hashes of the exact installer with the entry for the intended architecture. Expect seven files across three platforms. Windows includes an x64 installer, Linux includes x64 AppImage and deb packages, and macOS has separate Intel and Apple silicon dmg and zip files. A checksum can detect an incomplete download. Publisher verification and macOS notarization are separate release gates. Never serve the unsigned inventory as an update feed.
 
+For interrupted downloads, the desktop invalidates the verified state on error and ignores late completion events. Tests cover low disk space, hash mismatch, changed version and failed publisher checks. A real install and recovery using two signed builds remains outstanding.
+
 ## P0 · Stability and real provider availability
 
 13. **Investigate the Windows freeze with evidence.** Record bounded child-process counts, private memory and spawn failures in a local ring buffer. Correlate with Windows event times before attributing the reported cmd.exe error to Codic.
@@ -55,6 +57,10 @@ The **codic-qa-manifest** artifact contains **codic-qa.json**. Match the commit 
 
 The main process shares six Git and command slots across windows. Up to twelve requests can wait for fifteen seconds. Closing a window cancels its queued and running commands. Signing out or quitting cancels all workspace requests. Interactive terminals have separate limits of five per window and eight per instance. These counters exclude independent agent runtimes, grandchildren and unrelated system processes. Private memory covers Electron processes when Windows exposes the metric. This is partial coverage of items 13–15. The low-memory soak test is outstanding.
 
+Choose **Preview report** to review the exact text before copying it for support. The initial selection contains the release version, platform and agent status. You can remove those fields and include optional totals for command failures, queues and app memory. The peak uses the retained device samples, which may include earlier sessions. The report excludes process names, IDs, timestamps, private paths and raw logs. The performance trace is a separate file and can contain sensitive data.
+
+The optional [route probes](../../backend/.env.example) use the configured free automatic routes. Three consecutive probe failures withhold the affected route until a successful probe. This state belongs to each running server. A shared account spending cap remains outstanding.
+
 ## P1 · Provider controls and cost
 
 19. **Explain provider setup errors.** Distinguish invalid base URL, unsupported model listing, rejected credentials, quota exhaustion and unknown model. Check that users can enter a model manually when listing returns 404.
@@ -65,6 +71,8 @@ The main process shares six Git and command slots across windows. Up to twelve r
 24. **Test recovery without duplicate text.** Allow provider retries before the first visible token. A mid-stream disconnect must preserve partial output and let the user decide whether to restart.
 
 ### Provider and packaged workflow checks
+
+When a custom endpoint stops streaming after visible output, Codic keeps the fragment and offers **Draft a follow-up**. Review the partial result and prior tool actions before sending. The packaged regression test checks for exactly one request and a single fragment. Account access and custom endpoint credentials have separate recovery actions.
 
 The custom endpoint wizard shows the model list and chat URLs before saving. For a provider without model discovery, type the exact model IDs in **Models**. A successful catalog request does not verify chat access. Test a short message with the selected model. A rejected key, a billing or rate limit, and an unrecognized model now give different recovery hints without showing upstream response bodies.
 
