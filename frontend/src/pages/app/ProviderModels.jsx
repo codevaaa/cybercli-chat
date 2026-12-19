@@ -49,7 +49,9 @@ export function AutomaticNotice({plan, selected}) {
   const automatic = data?.routing?.automatic
   if (isError || !Array.isArray(automatic) || automatic.length || !/^(?:auto|codeva\/|codeva-)/.test(selected || 'auto')) return null
   return <p role="status" className="text-xs leading-relaxed text-text-secondary mb-2 text-center">
-    Auto has no configured model. Choose a connected provider or ask the admin to enable one.{' '}
+    {data.routing.status === 'unavailable'
+      ? 'Auto is paused after repeated provider failures. Choose another model or try again later.'
+      : 'Auto has no configured model. Choose a connected provider or ask the admin to enable one.'}{' '}
     <a className="text-accent underline" target="_blank" rel="noreferrer" href="/status">Check routing</a>
   </p>
 }

@@ -2,6 +2,7 @@ import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import express from 'express'
 import request from 'supertest'
+import { startProviderCanaries } from '../services/llm/providerCanary.js'
 
 const providerKeys = new Map([
   ['openrouter', 'test-openrouter-key'],
@@ -125,4 +126,30 @@ test('provider key-pool inventory requires an admin website session', async () =
 
   const response = await request(app).get('/status/keys').set('Authorization', 'Bearer admin-session').expect(200)
   assert.deepEqual(response.body.pool, poolStats)
+  assert.deepEqual(response.body.canaries, [])
+  assert.equal(response.headers['cache-control'], 'no-store')
+})
+
+test('public status reports withheld routing without exposing or triggering generation checks', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() })
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}'))
+  process.env.LLM_CANARY_ROUTES = 'seek100/default'
+  const route = { id: 'seek100/default', model: 'synthetic-only', provider: 'seek100', configured: true, tier: 'free', automatic: true }
+  let calls = 0
+  const stop = startProviderCanaries([route], () => {
+    calls++
+    return null
+  })
+  t.after(stop)
+  for (let i = 0; i < 2; i++) {
+    await Promise.resolve()
+    t.mock.timers.tick(6 * 60 * 60 * 1000)
+  }
+  const status = await request(app).get('/status').expect(200)
+  assert.equal(status.body.routing.automatic, 'unavailable')
+  assert.ok(!JSON.stringify(status.body).includes('synthetic-only'))
+  const admin = await request(app).get('/status/keys').set('Authorization', 'Bearer admin-session').expect(200)
+  assert.equal(admin.body.canaries[0].model, 'synthetic-only')
+  assert.equal(admin.body.canaries[0].withheld, true)
+  assert.equal(calls, 3)
 })

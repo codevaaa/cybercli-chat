@@ -3,6 +3,8 @@ import { APINEX_MODELS, APINEX_SUBSCRIPTION_MODELS, apinexId } from '../services
 import { hasKeys } from '../services/llm/keyPool.js'
 import { publicBrowserModels } from '../services/llm/browserProviders.js'
 
+import { automaticStatus } from '../services/llm/providerCanary.js'
+
 const router = Router()
 
 const ALL_MODELS = [
@@ -28,7 +30,7 @@ router.get('/', (req, res) => {
   const models = catalog()
   const automatic = models.filter(model => model.automatic).map(model => model.id)
   res.set('Cache-Control', 'no-store')
-  res.json({ models, routing: { defaultModel: automatic[0] || null, automatic } })
+  res.json({ models, routing: { defaultModel: automatic[0] || null, automatic, status: automaticStatus(automatic.length) } })
 })
 
 router.get('/:id', (req, res) => {

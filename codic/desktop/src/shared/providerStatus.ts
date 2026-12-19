@@ -25,6 +25,9 @@ export function summarizeProviderStatus(payload: unknown): ProviderStatusSummary
   if (p.overall === 'major_outage' || p.overall === 'partial_outage') {
     return { level: 'down', affected, message: 'Codeva services are having an outage. New tasks may fail until it is resolved. See the status page.' }
   }
+  if (p.routing?.automatic === 'unavailable') {
+    return { level: 'degraded', affected, message: 'Auto is paused after repeated provider failures. Choose another model or try again later.' }
+  }
   if (p.routing?.automatic === 'unconfigured') {
     return { level: 'degraded', affected, message: 'Auto has no configured model. Choose a connected provider in Settings or ask the server admin to enable an automatic route.' }
   }

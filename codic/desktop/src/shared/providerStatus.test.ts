@@ -20,6 +20,12 @@ describe('summarizeProviderStatus', () => {
     expect(status.message).toContain('Settings')
   })
 
+  it('distinguishes a paused automatic route from missing settings', () => {
+    const status = summarizeProviderStatus({ overall: 'operational', routing: { automatic: 'unavailable' } })
+    expect(status.level).toBe('degraded')
+    expect(status.message).toContain('paused')
+  })
+
   it('never claims ok for missing or malformed data', () => {
     expect(summarizeProviderStatus(null).level).toBe('unknown')
     expect(summarizeProviderStatus({ overall: 'unknown' }).level).toBe('unknown')

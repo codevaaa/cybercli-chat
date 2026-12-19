@@ -1,4 +1,5 @@
 import { browserProviders } from './browserProviders.js'
+import { automaticWithheld } from './providerCanary.js'
 
 export const modelAliases = {
   ravan: 'opencode/default',
@@ -27,8 +28,12 @@ export function configuredAlias(id, routes = browserProviders()) {
   const explicit = process.env['CODEVA_' + name.toUpperCase() + '_ROUTE']?.trim()
   const available = routes.filter(item => item.configured)
   if (explicit) return available.find(item => item.id === explicit)?.id || 'codeva/unavailable'
-  const preferred = available.find(item => item.id === modelAliases[name] && item.automatic)
-  return preferred?.id || available.find(item => item.automatic)?.id || null
+  const preferred = available.find(item => item.id === modelAliases[name])
+  if (preferred?.automatic) return preferred.id
+  const fallback = available.find(item => item.automatic)
+  // A null result allows the legacy alias mapping to reselect its default.
+  if (!fallback && preferred && automaticWithheld(preferred)) return 'codeva/unavailable'
+  return fallback?.id || null
 }
 
 export function resolveCoderModel(id) {

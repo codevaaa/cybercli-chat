@@ -30,6 +30,9 @@ export default function SystemStatusPage(){
           catalog.data.routing.automatic.length ? <>
             <strong>Default · {catalog.data.routing.defaultModel}</strong>
             <p>{catalog.data.routing.automatic.length} automatic routes configured. A live reply has not been verified by this check.</p>
+          </> : catalog.data.routing.status === 'unavailable' ? <>
+            <strong className="at-note">Automatic routing paused</strong>
+            <p>Recent test requests failed. Choose another provider manually while the service checks for recovery.</p>
           </> : <>
             <strong className="at-note">No automatic model is configured</strong>
             <p>Choose a connected provider manually. Administrators can enable an eligible free model in the server environment and verify it with a test prompt.</p>

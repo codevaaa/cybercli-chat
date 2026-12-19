@@ -1,3 +1,5 @@
+import { automaticWithheld } from './providerCanary.js'
+
 // Fixed, server-side OpenAI-compatible provider routes. Keys and model IDs are
 // selected through environment variables; no provider URL is accepted from a
 // client or tenant setting.
@@ -75,7 +77,7 @@ export function browserProviders() {
   })
   // A duplicate ID must not silently inherit a weaker entitlement.
   for (const entry of routes) {
-    if (entry.automatic && providerModelTier(entry.model, routes) !== 'balanced') entry.automatic = false
+    if (entry.automatic && (providerModelTier(entry.model, routes) !== 'balanced' || automaticWithheld(entry))) entry.automatic = false
   }
   return routes
 }

@@ -3,6 +3,7 @@ import mongoose from 'mongoose'
 import { getPoolStats, getKey } from '../services/llm/keyPool.js'
 import { requireAuth } from '../middleware/auth.js'
 import { automaticBrowserModels, providerDefinitions } from '../services/llm/browserProviders.js'
+import { automaticStatus, canaryReports } from '../services/llm/providerCanary.js'
 
 const router = Router()
 
@@ -184,7 +185,7 @@ async function checkStatus() {
   const automaticCount = automaticBrowserModels().length
   const result = {
     overall,
-    routing: { automaticCount, automatic: automaticCount ? 'configured' : 'unconfigured' },
+    routing: { automaticCount, automatic: automaticStatus(automaticCount) },
     // Keep this legacy field for clients, but do not claim a synthetic SLA.
     sla90Day: null,
     timestamp: new Date().toISOString(),
@@ -237,7 +238,8 @@ const requireStatusAdmin = (req, res, next) => {
 // Retain the legacy operator route while keeping provider key counts and
 // activity data out of the public status API.
 router.get('/keys', requireAuth, requireStatusAdmin, (req, res) => {
-  res.json({ pool: getPoolStats(), timestamp: new Date().toISOString() })
+  res.set('Cache-Control', 'no-store')
+  res.json({ pool: getPoolStats(), canaries: canaryReports(), timestamp: new Date().toISOString() })
 })
 
 export default router

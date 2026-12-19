@@ -51,6 +51,9 @@ import agentRoutes from './routes/agent.routes.js'
 import agentsRoutes from './routes/agents.routes.js'
 import ideRoutes from './routes/ide.routes.js'
 import statusRoutes from './routes/status.routes.js'
+import { startProviderCanaries } from './services/llm/providerCanary.js'
+import { browserProviders } from './services/llm/browserProviders.js'
+import { getProviderClient } from './services/llm/gateway.js'
 import orgRoutes from './routes/org.routes.js'
 import huntRoutes from './routes/hunt.routes.js'
 import compareRoutes from './routes/compare.routes.js'
@@ -334,6 +337,10 @@ async function startServer() {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Codeva API server running on port ${PORT}`)
+    if (process.env.LLM_CANARY_ROUTES) {
+      const stop = startProviderCanaries(browserProviders(), getProviderClient)
+      if (stop) server.once('close', stop)
+    }
     if (!useFallbackMode() && process.env.DOSSIER_WORKER_ENABLED !== 'false') {
       const worker = fork(fileURLToPath(new URL('./services/dossier/worker.js', import.meta.url)), [], { stdio: 'inherit', windowsHide: true })
       worker.on('error', () => console.error('Dossier worker could not start'))
