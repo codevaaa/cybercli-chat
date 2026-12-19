@@ -7,6 +7,7 @@ import {
 import SEOHead, { StructuredData } from '@components/seo/SEOHead'
 import HomeComputer from './HomeComputer'
 import { VoicePreview, ProjectPreview, BrowserPreview, WorkflowTemplates, Questions } from './HomeSections'
+import { ReleaseNotice, ModelTuner, ArtifactSample, ParallelAgents, ProviderPaths, ActivitySample, DataGuide } from './HomeShowcase'
 import './home.css'
 
 const modes = [
@@ -158,18 +159,24 @@ export default function HomePage() {
   return (
     <div className="cv-home desk">
       <SEOHead title="Codeva — AI chat, coding and browser tools" description="Compare AI models, work on local projects in Codic and get writing help in your browser." path="/" structuredData={[StructuredData.organization(), StructuredData.website()]}/>
+      <ReleaseNotice/>
       <Hero/>
       <nav aria-label="Workspace tools" className="cv-wrap desk-tools">
         {workspace.map(([Icon, name, detail, url]) => (
           <Link key={name} to={url}><Icon size={23}/><span>{name}<small>{detail}</small></span><ArrowUpRight size={17}/></Link>
         ))}
       </nav>
+      <ModelTuner/>
       <Council/>
       <VoicePreview/>
       <ProjectPreview/>
+      <ArtifactSample/>
       <BrowserPreview/>
       <CodicPreview/>
+      <ParallelAgents/>
+      <ProviderPaths/>
       <WorkflowTemplates/>
+      <ActivitySample/>
       <section className="desk-develop">
         <div className="cv-wrap desk-split">
           <div>
@@ -187,6 +194,7 @@ export default function HomePage() {
           </nav>
         </div>
       </section>
+      <DataGuide/>
       <Questions/>
     </div>
   )

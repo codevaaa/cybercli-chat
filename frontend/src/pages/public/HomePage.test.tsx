@@ -127,3 +127,49 @@ it('provides setup links and expandable answers without a sign-in', async () => 
     expect(item.querySelector('a').getAttribute('href')).toMatch(/^\/(docs\/|privacy-policy)/)
   }
 })
+
+it('points the public release notice to the Codic preview and preserves the main heading', () => {
+  const release = host.querySelector('.desk-release a')
+  expect(release.getAttribute('href')).toBe('/codic#codic-preview')
+  expect(release.textContent).toContain('First public preview is live')
+  expect(release.textContent).toContain('An agentic coding workspace from India')
+  expect(host.querySelectorAll('h1')).toHaveLength(1)
+})
+
+it('switches model suggestions and updates their destinations', async () => {
+  for (const [task, name, path] of [
+    ['Analyze', 'Madhav', '/madhav'], ['Debug', 'Ravan', '/ravan'],
+    ['Quick answer', 'Arjun', '/models'], ['Draft', 'Abhimanyu', '/models'],
+  ]) {
+    await choose(task)
+    expect(host.querySelector('.desk-radio h3').textContent).toBe(name)
+    expect(host.querySelector('.desk-radio a').getAttribute('href')).toBe(path)
+  }
+})
+
+it('previews document formats, helper findings and provider paths', async () => {
+  await choose('PPTX')
+  expect(host.querySelector('.desk-print').textContent).toContain('Opening slides')
+  await choose('DOCX')
+  expect(host.querySelector('.desk-print').textContent).toContain('editable agenda')
+  await choose('Tests')
+  expect(host.querySelector('.desk-reports p').textContent).toContain('Escape')
+  await choose('Hosted API')
+  expect(host.querySelector('.desk-route').textContent).toContain('Your provider')
+  await choose('Local server')
+  expect(host.querySelector('.desk-route').textContent).toContain('Your computer')
+})
+
+it('totals the seven sample days and keeps each privacy topic linked to its policy', async () => {
+  for (const name of ['Input tokens', 'Output tokens', 'Replies']) {
+    await choose(name)
+    const bars = [...host.querySelectorAll('.desk-bars li')]
+    expect(bars).toHaveLength(7)
+    const total = bars.reduce((sum, item) => sum + Number(item.lastChild.textContent), 0)
+    expect(host.querySelector('.desk-activity h3').textContent).toContain('Sample week · ' + total.toLocaleString('en-US'))
+  }
+  for (const [name, path] of [['Cookies', '/cookie-policy'], ['Reporting', '/responsible-disclosure-policy'], ['Data use', '/privacy-policy']]) {
+    await choose(name)
+    expect(host.querySelector('.desk-data a').getAttribute('href')).toBe(path)
+  }
+})
