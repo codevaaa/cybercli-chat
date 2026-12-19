@@ -489,6 +489,26 @@ function pickVersion(h, action, source = '.codeva', approve = true) {
   window.showWarningMessage = window.showInformationMessage = async (_, options, accept) => approve && accept;
 }
 
+test('a visible success notification never locks a completed skill edit', async t => {
+  const root = await temp(t), file = await versionFixture(root);
+  const h = harness(root);
+  pickVersion(h,'Pin project version');
+  const visible = Promise.withResolvers(), dismiss = Promise.withResolvers();
+  h.vscode.window.showInformationMessage = async (_,options,accept) => {
+    if (options?.modal) return accept;
+    visible.resolve();
+    return dismiss.promise;
+  };
+  const first = h.run('manageSkillVersions');
+  try {
+    await visible.promise;
+    await fs.writeFile(file, 'New guidance');
+    pickVersion(h,'Replace pin');
+    await h.run('manageSkillVersions');
+    assert.equal(JSON.parse([...h.pins.values()][0]).current.body, 'New guidance');
+  } finally { dismiss.resolve(); await first; }
+});
+
 test('skill versions compare in read-only editors, guard a pinned draft, roll back and clear after deletion', async t => {
   const root = await temp(t), file = await versionFixture(root);
   const state = new Map(), h = harness(root,{},state);

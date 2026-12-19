@@ -44,3 +44,7 @@ Studio stores up to 32 names and prompts in the editor's local workspace state. 
 4. Choose **Remove pin** to delete both saved revisions. This also works when the skill file has been deleted. Close any open comparisons to dismiss their previews.
 
 The editor stores at most two reviewed Markdown snapshots per skill in its local SecretStorage. The canonical project folder, source and name identify each pin. The snapshots omit scripts, task prompts and tool permissions. Renaming a folder creates a different identity. Remove pins before moving a project. The ordinary last-used digest remains in workspace state. Pins stay local to this editor profile. A missing or invalid project skill cannot produce a draft from a stored pin.
+
+### Windows acceptance check
+
+After packaging, run `node scripts/ide/verify-packaged-studio.mjs` from the repository root. It checks the setup digest and compares the unpacked Studio extension with its canonical files, then opens a disposable copy with a temporary profile. The native test pins a skill, edits the fixture, opens the comparison, replaces the pin while the previous notification can still be visible, rolls back and removes the pin. It verifies the workspace edit survives rollback. See `artifacts/codeva-editor/packaged-studio.json` for the local result. This check leaves setup execution, signing and live account testing to the release owner.

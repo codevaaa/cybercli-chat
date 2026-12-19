@@ -8,8 +8,8 @@
 
 | Evidence | Result |
 | --- | --- |
-| Source | [cf785d8](https://github.com/codevaaa/cybercli-chat/commit/cf785d8806ef037c8cbac013dbf43e16db03920d) |
-| Packaging | [Run 50519188620](https://github.com/codevaaa/cybercli-chat/actions/runs/50519188620) passed seven jobs covering three builds, three native launch checks and the combined inventory. |
+| Source | [31b1d7d](https://github.com/codevaaa/cybercli-chat/commit/31b1d7dd68ab7f302124d1ac235233cb5b005363) |
+| Packaging | [Run 50524498004](https://github.com/codevaaa/cybercli-chat/actions/runs/50524498004) passed seven jobs covering three builds, three native launch checks and the combined inventory. |
 | Installer identities | Download the **codic-qa-manifest** artifact from that run while GitHub retains it. Match the exact filename, version, commit, byte count, SHA-256 and SHA-512. |
 | Windows | Built an x64 NSIS installer. The unpacked Windows app passed a local stack walkthrough and browser sign-in checks with isolated fixtures. Publisher verification and signed upgrades remain outstanding. |
 | macOS | Built DMG and ZIP for both architectures. The Intel and Apple silicon runners launched their native ZIP apps and reached login and the composer. Browser download, DMG install, signing and notarization remain outstanding. |

@@ -9,9 +9,19 @@ test('tab only calls the local studio endpoint and paints nothing when off, slow
   assert.equal(await ghost({ async request() { throw new Error('Off'); } }, {}), '');
   assert.equal(await ghost({ async request() { return { completion: 'wrong route', budget_ms: 200 }; } }, {}), '');
   assert.equal(await ghost({ async request() { return { completion: 'late', timed_out: true, budget_ms: 100 }; } }, {}), '');
-  const start = performance.now();
-  assert.equal(await ghost({ async request() { await new Promise(r => setTimeout(r, 120)); return { completion: 'late', budget_ms: 100 }; } }, {}), '');
-  assert.ok(performance.now() - start < 115);
+});
+test('tab aborts an unresponsive request at the 100 ms deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let signal;
+  const result = ghost({ request(_path, _method, _body, requestSignal) {
+    signal = requestSignal;
+    return new Promise(() => {});
+  } }, {});
+  t.mock.timers.tick(99);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  assert.equal(await result, '');
 });
 test('status uses stored task evidence, never a guessed success', () => {
   assert.equal(dossierStatus({ state: 'live', tasks: [] }), 'live');

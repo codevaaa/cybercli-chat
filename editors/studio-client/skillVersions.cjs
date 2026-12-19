@@ -173,7 +173,9 @@ function createSkillVersions(vscode, context, rootFor, open) {
       await unchanged(root, prefix, key, raw);
       checkReview(disk, reviewed, editor);
       await secrets.store(key, JSON.stringify({ label:selected.label, source:selected.source, current:snapshot(next), previous:pin && snapshot(pin.current) }));
-      await window.showInformationMessage('Pinned ' + selected.label + ' · ' + describe(next));
+      // A nonmodal success notification can remain visible after the write.
+      // Release the lock in finally without waiting for its dismissal.
+      return window.showInformationMessage('Pinned ' + selected.label + ' · ' + describe(next));
     } finally { pending.delete(key); }
   }
   return { manage, review };

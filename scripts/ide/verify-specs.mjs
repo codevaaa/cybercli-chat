@@ -80,6 +80,37 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   await item('1/3 complete').waitFor()
   console.log('PASS packaged editor, persisted local checklist and reviewable next-task handoff.')
+
+  // Exercise real editor secret storage and virtual diff documents in this disposable profile.
+  const skill = path.join(workspace,'.codeva','skills','review','SKILL.md')
+  await fs.mkdir(path.dirname(skill), { recursive:true })
+  const revision = number => '---\nversion: ' + number + '\nlicense: MIT\n---\nReview sample ' + number + '.'
+  const manage = async (action, expected) => {
+    await win.keyboard.press('Control+Shift+P')
+    await input.fill('>MrCodevaa: Manage Skill Versions')
+    await rows.filter({hasText:'MrCodevaa: Manage Skill Versions'}).first().click()
+    await rows.filter({hasText:'review'}).first().click()
+    await rows.filter({hasText:action}).first().click()
+    await dialog.waitFor()
+    assert.ok((await dialog.innerText()).includes(expected))
+    await dialog.getByRole('button',{name:action,exact:true}).click()
+    await dialog.waitFor({state:'hidden'})
+  }
+  await fs.writeFile(skill, revision(1))
+  await manage('Pin project version','Version 1')
+  await win.getByText(/Pinned review · 1 ·/).first().waitFor()
+  await win.keyboard.press('Control+K')
+  await win.keyboard.press('W')
+  await fs.writeFile(skill, revision(2))
+  await manage('Replace pin','Version 2')
+  await win.getByText(/Pinned review · 2 ·/).first().waitFor()
+  await win.locator('.monaco-diff-editor').first().waitFor()
+  await win.screenshot({ path:path.join(out,'skill-diff.png') })
+  await manage('Roll back pin','Version 1')
+  assert.equal(await fs.readFile(skill,'utf8'),revision(2))
+  await manage('Remove pin','Remove the pin')
+  await win.getByText(/Removed stored revisions/).first().waitFor()
+  console.log('PASS packaged Studio pin, version diff, rollback, unchanged project file and removal.')
 } catch (error) {
   if (win) {
     await win.screenshot({ path: path.join(out, 'failure.png') }).catch(() => {})

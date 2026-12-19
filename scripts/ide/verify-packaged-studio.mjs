@@ -37,7 +37,7 @@ try {
   const report = {
     release: release.version, sha256: installer.sha256, signed: installer.signed,
     scope: 'Installer checksum and corresponding unpacked app in a temporary profile. Installer was not executed.',
-    source_files: input.length, local_task_flow: true, workbench: true, signed_out_chat: true, live_account: false,
+    source_files: input.length, local_task_flow: true, skill_pin_rollback: true, workbench: true, signed_out_chat: true, live_account: false,
   }
   await fs.writeFile(path.join(output, 'packaged-studio.json'), JSON.stringify(report, null, 2) + '\n')
   console.log(report)
