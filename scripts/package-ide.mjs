@@ -7,6 +7,7 @@ import { createReadStream } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { IDE_ARTIFACTS, IDE_BASE_COMMIT, IDE_BASE_TAG, IDE_PRODUCT_NAME, IDE_PRODUCTION_API, publicApiUrl } from '../shared/editor-release.mjs'
+import { patchWindowsRuntime } from './ide/patch-runtime.mjs'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
 const checkout = path.join(root, 'editors/code-oss'), tools = path.join(root, 'scripts/ide')
@@ -109,6 +110,7 @@ async function packageEditor(target) {
   if (!signed && config.platform !== 'linux') console.log(config.platform === 'win32' ? 'Unsigned release: missing WIN_CSC_LINK (and WIN_CSC_KEY_PASSWORD for a certificate).' : 'Unsigned release: missing CSC_LINK / CSC_NAME (and CSC_KEY_PASSWORD for a certificate).')
   if (config.platform === 'win32') {
     const app = path.join(root, 'editors/VSCode-win32-x64')
+    await patchWindowsRuntime()
     await verifyApp(app, 'win32', release.release_id)
     if (signed) run(process.execPath, [path.join(tools, 'sign-win32.mjs'), path.join(app, `${IDE_PRODUCT_NAME}.exe`)], root, env)
     npm(['run', 'gulp', '--', 'vscode-win32-x64-inno-updater'], checkout, env)

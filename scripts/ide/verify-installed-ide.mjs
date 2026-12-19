@@ -41,6 +41,9 @@ try {
   assert.equal(palette.editor.toLowerCase(), '#0b0c0f')
   await window.screenshot({ path: path.join(evidenceDir, 'empty-window.png') })
   // Use the native command palette. No mocked workbench APIs supply About text.
+  // Wait for first-run extension activation to finish moving focus to the sidebar.
+  await window.locator('iframe.webview').first().waitFor({ state: 'attached', timeout: 30000 })
+  await window.locator('.interactive-input-part .monaco-editor').last().click()
   await window.keyboard.press('Control+Shift+P')
   const input = window.locator('.quick-input-box input')
   await input.fill('>Help: About')
@@ -53,10 +56,12 @@ try {
   assert.ok(aboutText.includes('1.139.0'))
   await window.screenshot({ path: path.join(evidenceDir, 'about.png') })
   await window.keyboard.press('Escape')
+  await about.waitFor({ state: 'hidden' })
+  await window.locator('.interactive-input-part .monaco-editor').last().click()
   await window.keyboard.press('Control+Shift+P')
   await input.fill('>MrCodevaa: Account and Settings')
   await input.press('Enter')
-  await window.locator('iframe.webview').waitFor({ timeout: 30000 })
+  await window.locator('iframe.webview').first().waitFor({ timeout: 30000 })
   await window.screenshot({ path: path.join(evidenceDir, 'sidebar.png') })
   const main = await app.evaluate(({ app }) => ({ executable: process.execPath, argv: process.argv, name: app.getName() }))
   assert.equal(path.resolve(main.executable).toLowerCase(), path.resolve(executablePath).toLowerCase())

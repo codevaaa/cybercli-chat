@@ -15,10 +15,10 @@ const { browserSignIn, accountSettingsUrl } = require('./auth.cjs');
 const { ChatClient, registerChat } = require('./chat.cjs');
 const { accountSession } = require('./session.cjs');
 const { chatPreferences } = require('./features.cjs');
+const { registerSpecs } = require('./specExplorer.cjs');
 
 function activate(context) {
 	const t = vscode.l10n.t;
-	const tokenKey = 'codeva.supabase.accessToken';
 	const controller = { stream: null, view: null, projectId: context.workspaceState.get('codeva.projectId'), after: 0 };
 	const settings = () => vscode.workspace.getConfiguration('codeva');
   const account = accountSession(context.secrets, () => settings().get('apiBaseUrl'));
@@ -57,7 +57,10 @@ function activate(context) {
 			const id = controller.projectId, signal = controller.stream?.signal;
 			const value = await client().request(`/studio/projects/${id}/dossier`, 'GET', undefined, signal);
 			if (id === controller.projectId && !signal?.aborted) {
-        controller.updateStatus?.(value.dossier); send({ type: 'dossier', value });
+        controller.updateStatus?.(value.dossier); controller.observeTask?.(id, value.dossier); send({ type: 'dossier', value });
+        if (controller.focusProject === id && controller.viewReady) {
+          send({ type: 'focusProject' }); controller.focusProject = null;
+        }
         const pending = value.dossier.editor_reviews?.find(r => r.status === 'pending');
         if (pending && controller.lastSeenReview !== pending.id) { await controller.showReview?.(pending); }
       }
@@ -68,9 +71,10 @@ function activate(context) {
 		await client().request(`/studio/projects/${id}/dossier`);
 		controller.activeReview = null; controller.lastSeenReview = null;
 		await vscode.commands.executeCommand('setContext', 'codeva.hasReview', false);
-		controller.projectId = id; controller.after = 0; await context.workspaceState.update('codeva.projectId', id); void connect();
+		controller.projectId = id; controller.focusProject = id; controller.after = 0; await context.workspaceState.update('codeva.projectId', id); void connect();
 	};
 	registerWorkbench(vscode, context, { client, controller, refresh, openProject });
+	registerSpecs(vscode, context, { chatClient, client, openProject, controller });
   registerChat(vscode, context, { client, chatClient, controller, refresh, openProject, getPreferences: () => chatPreferences(settings()) });
   if (!context.globalState.get('mrcodevaa.firstLaunch')) {
     void context.globalState.update('mrcodevaa.firstLaunch', true);
@@ -107,7 +111,14 @@ function activate(context) {
 			} finally { flow.cancel(); if (controller.signIn === flow) controller.signIn = null; }
 		} catch (error) { vscode.window.showErrorMessage(error.message); }
 	}));
-	context.subscriptions.push(vscode.commands.registerCommand('codeva.signOut', async () => { controller.signIn?.cancel(); disposeStream(); await account.clear(); controller.profile = null; await vscode.commands.executeCommand('setContext', 'codeva.signedIn', false); send({ type: 'signedOut' }); }));
+	context.subscriptions.push(vscode.commands.registerCommand('codeva.signOut', async () => {
+		controller.signIn?.cancel(); disposeStream(); await account.clear();
+		controller.profile = null; controller.activeReview = null; controller.lastSeenReview = null;
+		controller.projectId = null; controller.observeTask?.(); controller.updateStatus?.();
+		await context.workspaceState.update('codeva.projectId', undefined);
+		await vscode.commands.executeCommand('setContext', 'codeva.hasReview', false);
+		await vscode.commands.executeCommand('setContext', 'codeva.signedIn', false); send({ type: 'signedOut' });
+	}));
 	context.subscriptions.push(vscode.commands.registerCommand('codeva.openSettings', () => focusView('focusSettings')));
 	context.subscriptions.push(vscode.commands.registerCommand('codeva.openAccount', () => focusView('focusAccount')));
 	context.subscriptions.push(vscode.commands.registerCommand('codeva.manageAccount', async () => {
@@ -140,6 +151,10 @@ function activate(context) {
 					}
 					if (message.action === 'openSettings') { await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:codeva.codeva-studio'); return; }
 					if (message.action === 'openChat') { await vscode.commands.executeCommand('codeva.openChat'); return; }
+					if (['newSpec', 'openSpecs', 'steering', 'power'].includes(message.action)) {
+						await vscode.commands.executeCommand('codeva.' + message.action);
+						return;
+					}
 					if (message.action === 'manageAccount') { await vscode.commands.executeCommand('codeva.manageAccount'); return; }
 					if (message.action === 'preferences') {
 						const target = vscode.ConfigurationTarget.Global;
@@ -154,12 +169,13 @@ function activate(context) {
 						await openProject(message.id); return;
 					}
 					if (message.action === 'projects') { send({ type: 'projects', value: await client().request('/studio/projects') }); return; }
-					if (message.action === 'reviewChanges') { await vscode.commands.executeCommand('codeva.reviewChanges'); return; }
 					if (message.action === 'create') {
 						const value = await client().request('/studio/projects', 'POST', { name: message.name, prompt: message.prompt, pack: message.pack });
-						controller.projectId = value.project_id; controller.after = 0; await context.workspaceState.update('codeva.projectId', value.project_id); void connect(); return;
+						await openProject(value.project_id); return;
 					}
 					if (!controller.projectId) { throw new Error(t('Open a project first')); }
+					if (message.projectId !== controller.projectId) throw new Error('The active project changed. Wait for it to reload.');
+					if (message.action === 'reviewChanges') { await vscode.commands.executeCommand('codeva.reviewChanges'); return; }
 					const actions = { refresh: ['dossier', 'GET'], accept: [`spec/${message.id}`, 'PATCH'], edit: [`spec/${message.id}`, 'PATCH'], reject: [`spec/${message.id}`, 'PATCH'], run: ['run', 'POST'], listener: ['listener', 'POST'], fix: ['fix', 'POST'], judges: ['judges', 'GET'], preview: ['preview', 'POST'], rollback: ['rollback', 'POST'], materials: ['materials', 'POST'], materialQuestion: ['material-question', 'POST'], meter: ['meter', 'GET'], replay: ['replay', 'GET'], design: ['design', 'POST'], report: ['report', 'GET'] };
 					if (!Object.hasOwn(actions, message.action)) { throw new Error(t('Unsupported project action')); }
 					const [route, method] = actions[message.action];

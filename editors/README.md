@@ -51,13 +51,40 @@ Account/preferences controls are in the title bar. Style, Hindi/English/automati
 
 ## Checks and boundaries
 
+### Specs and workflows in Studio 0.3
+
+Open a trusted local folder and choose **MrCodevaa → Specs & Workflows → +**. Pick a feature or bugfix, specify a short folder name, then choose how to draft it. **Create a local draft** works offline. **Generate with Codeva** sends the description to the authenticated, metered `POST /api/v1/coder/spec` endpoint. **Generate with steering** additionally sends the saved `.codeva/steering.md` guidance. That option appears only after you create the file.
+
+Each specification has ordinary editable `requirements.md`, `design.md` and `tasks.md` files in `.codeva/specs/<name>/`. Expand Tasks to jump to a checklist entry. The check action updates the Markdown file. The chat action opens a draft with the task, saved requirements and design. The send icon on the spec prepares a `/plan` draft for the existing Codeva project pipeline. Review and submit it before using the existing project approval and build commands.
+
+**Start or Open Task Project** creates an owned Codeva project for one task after you confirm sending that task and the saved requirements and design. **Continue First Unfinished Task** finds the first unchecked entry in the file. Both actions reopen the same linked project when available. The key uses the workspace folder, specification name and exact task title, so use unique titles and keep them stable. The active task row shows review or testing progress from the project stream. Check the local Markdown task only after verifying the result. Pending diffs and design or specification approvals remain separate steps.
+
+The four selection workflows prepare review, test design, refactoring and explanation drafts. **Review on save** starts off and offers a file-name-only review draft. The user chooses whether to attach code or send anything. **MCP servers** opens the workbench's native server manager. Account URLs now use application settings so a project cannot set them.
+
+### Verification
+
 ```powershell
 node --test editors/studio-client/*.test.cjs
 node editors/verify.mjs
 node scripts/ide/verify-installed-ide.mjs
 node scripts/ide/verify-native-chat.mjs
+node scripts/ide/verify-specs.mjs
 ```
+
+The Windows distribution uses the release toolchain in `scripts/ide`. Install it with `npm ci --prefix scripts/ide` before running the checks below. The replay check expects the original package backup retained by the build in `artifacts/codeva-editor/runtime-*`. Choose the directory for the intended build when several exist.
+
+```powershell
+node --test scripts/package-ide.test.mjs scripts/ide/release-tools.test.mjs
+node scripts/ide/runtime-inventory.mjs
+npm audit --prefix artifacts/codeva-editor/runtime-audit --package-lock-only
+npm audit --prefix scripts/ide
+node scripts/ide/verify-runtime-patches.mjs artifacts/codeva-editor/runtime-9WYdiy
+```
+
+For an unsigned Windows Studio-only rebuild, `node scripts/ide/repackage-studio.mjs` requires a previously verified, unpacked Windows app and its matching installer and release manifest. It saves the previous installer and Studio source under the new Inno staging directory. Run `node editors/verify.mjs --packaged` to compare the generated app with canonical Studio sources without changing a shared upstream checkout.
 
 Native checks launch the installed executable with an isolated signed-out profile and assert its release ID matches the current artifact. They exercise actual title-bar controls, preferences persistence, About/branding and the bundled account-required chat response. They do not certify production login or generated-project success.
 
 Evidence and unfinished gates are recorded in `docs/installer-acceptance.md`, `docs/phase-6-9-acceptance.md` and `docs/mrcodevaa-workbench.md`. A blocked model/build stays blocked; fixture verdicts do not substitute for real acceptance.
+
+See [Studio 0.3 evidence](studio-0.3.md) for the reference inventory, scope, Windows package checks and outstanding release work.

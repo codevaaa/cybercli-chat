@@ -6,10 +6,14 @@ const secretFile = file => /(^|[\\/])(?:\.env(?:\..*)?|\.git|node_modules|creden
 class ChatClient {
   constructor({ baseUrl, getToken, fetcher = fetch }) { this.baseUrl = apiUrl(baseUrl); this.getToken = getToken; this.fetcher = fetcher; }
   async request(route, method = 'GET', body, signal) {
-    if (!/^\/(?:models|agents|ide\/complete|ide\/me|chat(?:\/[a-f0-9]{24}(?:\/messages)?)?)$/.test(route)) throw new Error('Unsupported Codeva chat action');
+    if (!/^\/(?:models|agents|coder\/spec|ide\/complete|ide\/me|chat(?:\/[a-f0-9]{24}(?:\/messages)?)?)$/.test(route)) throw new Error('Unsupported Codeva chat action');
     const token = await this.getToken(); if (!token && route !== '/models' && route !== '/agents') throw new Error('Sign in on the Codeva website first');
     const response = await this.fetcher(this.baseUrl + route, { method, redirect: 'error', signal, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    if (!response.ok) throw new Error(response.status === 401 ? 'Your Codeva session expired. Sign in again.' : `Codeva API request failed (${response.status})`);
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      const messages = { 401: 'Your Codeva session expired. Sign in again.', 402: 'No credits left for this request.', 429: 'Too many requests. Try again in a moment.' };
+      throw new Error(messages[response.status] || `Codeva API request failed (${response.status})`);
+    }
     return response;
   }
   async json(...args) { return (await this.request(...args)).json(); }
