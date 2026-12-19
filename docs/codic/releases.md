@@ -47,6 +47,16 @@ On Linux, use the AppImage on a compatible desktop with FUSE 2 support or use th
 3. Compare the file digest with the catalog. Check publisher information in your OS before opening the installer. If the signature, publisher or digest differs, discard the download and report its version and platform.
 4. If a verified replacement is available, try that installer. After reopening Codic, verify the project list, account status and a small task before resuming work. Never share sign-in links, credentials, private workspace paths or prompt text with a diagnostic report.
 
+## Live account check
+
+Run the [manual account check](../../.github/workflows/codic-production-canary.yml) on main after a server deployment, before increasing the update percentage. Configure the **codic-canary** GitHub environment for main with required reviewers. Use a dedicated verified account that supports password login, allows the automatic model and has no other traffic. Set **CODIC_CANARY_EMAIL**, **CODIC_CANARY_PASSWORD** and the matching Supabase **CODIC_CANARY_USER_ID** as environment secrets. The workflow uses the same Supabase URL and public anonymous key as the desktop build. Keep these account credentials out of Render, application bundles and repository files.
+
+Each run creates one temporary device binding, issues and redeems a one-time ticket, rotates the desktop session and requests a single short title with a 40-token output limit. The request may incur charges. The check requires exactly one additional Codic usage entry with positive input and output counts. It revokes only its own device, checks the stale access and refresh responses, then signs out the dedicated Supabase session using local scope. A revoked device can remain in account activity.
+
+A passing log contains a timestamp and token counts. A failed step exits nonzero. Hold promotion on failure and inspect any cleanup warning before retrying. No rollout setting changes automatically. This exercises production API contracts and leaves browser OAuth, verification email, updater and OS installation tests separate.
+
+To test with local fixtures only, run `node --experimental-test-module-mocks --test scripts/verify-codic-stack.test.js` in backend using Node 24. The test routes Supabase and model calls to test doubles and uses an isolated database.
+
 ## Before promoting a build
 
 Add a separate entry here with the exact source commit, signing workflow, build IDs, publisher, certificate fingerprint, platform-specific signature or notarization evidence and download hashes. Include the verified source and destination versions for the upgrade test, a link to the recovery build, observed limitations, production canary outcome and the rollout decision. Keep unsigned builds clearly marked as QA. A new build requires its own evidence.

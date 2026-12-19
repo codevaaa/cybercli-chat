@@ -316,5 +316,44 @@ test('Codic desktop, extension and editor share one protected account and accura
       assert.ok(log.body.activity.length <= 20)
       for (const entry of log.body.activity) assert.deepEqual(Object.keys(entry).sort(), ['at','device','kind'])
     })
+    await t.test('release check binds, renews, records one answer and rejects removed credentials',async()=>{
+      const {runCanary}=await import('./codic-canary.mjs')
+      const config = {SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_ANON_KEY:'fixture',CODIC_CANARY_EMAIL:'demo@example.test',CODIC_CANARY_USER_ID:'demo-user',CODIC_CANARY_PASSWORD:'private-fixture'}
+      let login, refreshed, logouts=0, failGeneration=false, revokes=0
+      const driver = async (url,init) => {
+        assert.equal(init.redirect,'error')
+        const {pathname,search,origin}=new URL(url)
+        if(origin===config.SUPABASE_URL){
+          if(pathname==='/auth/v1/token'){
+            const id=randomUUID()
+            login = deviceToken(id)
+            refreshed = deviceToken(id)
+            rotate = async () => ({access_token:refreshed, refresh_token:'next',expires_in:3600,user:{id:'demo-user'}})
+            return Response.json({access_token:login,refresh_token:'fixture',user:{id:'demo-user'}})
+          }
+          assert.equal(pathname+search,'/auth/v1/logout?scope=local')
+          logouts++
+          return new Response(null,{status:204})
+        }
+        if(pathname.endsWith('/coder/text') && failGeneration)throw Error('private-fixture')
+        const req=api[init.method.toLowerCase()](pathname+search).set(init.headers)
+        const result=await (init.body ? req.send(JSON.parse(init.body)) : req)
+        if(init.method==='DELETE' && result.status===200)revokes++
+        return Response.json(result.body,{status:result.status})
+      }
+      await assert.rejects(runCanary({},driver),/Missing dedicated/)
+      const receipt=await runCanary(config,driver)
+      assert.equal(receipt.requests,1)
+      assert.equal(receipt.inputTokens,12)
+      assert.equal(receipt.outputTokens,8)
+      assert.equal(logouts,1)
+      failGeneration=true
+      await assert.rejects(runCanary(config,driver),{message:'Codic release check failed at generation. Hold promotion.'})
+      assert.equal(revokes,2)
+      assert.equal(logouts,2)
+      await assert.rejects(runCanary({...config,CODIC_CANARY_USER_ID:'other'},driver),/failed at login/)
+      assert.equal(revokes,2)
+      assert.equal(logouts,3)
+    })
   })
 })

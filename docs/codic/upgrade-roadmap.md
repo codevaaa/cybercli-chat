@@ -142,6 +142,8 @@ Use the [Chrome service worker lifecycle](https://developer.chrome.com/docs/exte
 59. **Run a production canary after promotion.** With a dedicated test account, verify login, one small answer, usage recording, sign-out and a rejected stale session. Stop rollout on failure.
 60. **Publish a release evidence page.** Tie every advertised build to a commit, CI run, verified signatures, known issues and recovery instructions. Hide unavailable downloads and label QA packages clearly.
 
+The [manual account check](releases.md#live-account-check) runs the API flow in item 59. The local integration test covers success and cleanup after failure. A production run and enforcement by a promotion job are still required.
+
 ## Suggested sequence
 
 Start with a test account, a provider with verified access and one clean Windows VM. Collect a sanitized session timeline, a real generation receipt and an install/update log. Repeat the distribution tests on macOS and Linux. Open the private beta in small groups, then prioritize the P1 issues that block daily use. Promote only after the release owner has checked the results against the exact binaries being distributed.

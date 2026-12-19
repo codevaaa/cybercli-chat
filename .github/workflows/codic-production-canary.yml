@@ -1,0 +1,35 @@
+name: Codic production account check
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codic-production-canary
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: codic-canary
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            backend/scripts/codic-canary.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check a dedicated account against the production API
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          CODIC_CANARY_EMAIL: ${{ secrets.CODIC_CANARY_EMAIL }}
+          CODIC_CANARY_PASSWORD: ${{ secrets.CODIC_CANARY_PASSWORD }}
+          CODIC_CANARY_USER_ID: ${{ secrets.CODIC_CANARY_USER_ID }}
+        run: node backend/scripts/codic-canary.mjs --production
