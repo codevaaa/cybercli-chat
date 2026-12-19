@@ -1,5 +1,7 @@
 # Existing Codeva editor integrations
 
+See [project skills and the editor workflow comparison](kiro-workflows.md) for the current command set and verification steps.
+
 The editor is **MrCodevaa**. The website, account and normal chat product remain **Codeva**. This directory extends the live product; it does not introduce another provider router, account database or app repository.
 
 `code-oss/` is the existing pinned checkout: tag `1.139.0`, commit `2242ebbb54efeeb0129e08e919e7e8d43033cd83`. `BASE.txt` contains that tag. `prepare.mjs` refuses another HEAD and applies `phase3-workbench.mjs`, Prism M branding and bundled `studio-client/`. These canonical files reproduce the changes; the nested upstream checkout remains ignored. Upstream licenses and source notices remain.

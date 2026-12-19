@@ -4,6 +4,7 @@ const { pages, slug, specRequest, localDraft, checklist, listSpecs, pagePath, st
 const { secretFile } = require('./chat.cjs');
 const { createHandoff } = require('./taskHandoff.cjs');
 const { secretText } = require('./features.cjs');
+const { reviewSkill } = require('./skills.cjs');
 const recipes = [
   { label: 'Review selection', description: 'Correctness and edge cases', prompt: 'Review this selection for correctness, failure modes and maintainability. Rank findings by impact and show a minimal fix for each.' },
   { label: 'Design tests', description: 'Coverage and regression cases', prompt: 'Design focused tests for this selection. Cover success, invalid input, cancellation and regressions.' },
@@ -63,6 +64,7 @@ function registerSpecs(vscode, context, { chatClient, client, openProject, contr
       return rows.concat([
         action('Steering', 'compass', 'steering', 'Project guidance'),
         action('Review on save', 'bell', 'reviewHook', hookEnabled() ? 'On' : 'Off'),
+        action('Project skills', 'book', 'useSkill', 'Review before use'),
         action('Agent workflows', 'sparkle', 'power', `${recipes.length} actions`),
         { label: 'MCP servers', icon: 'server', command: { command: 'workbench.mcp.listServer', title: 'List MCP servers' } },
       ]);
@@ -192,6 +194,10 @@ function registerSpecs(vscode, context, { chatClient, client, openProject, contr
     const body = content.join('\n\n');
     if (secretText(body) || body.length > 12000) throw new Error('Remove credentials and keep the combined plan under 12,000 characters.');
     await draft('/plan ' + body);
+  });
+  handle('useSkill', async () => {
+    const root = await chooseRoot();
+    if (root) await reviewSkill({ root, rootFor, window, open, draft, state: context.workspaceState });
   });
   handle('power', async () => {
     const recipe = await window.showQuickPick(recipes, { title: 'Agent workflows', placeHolder: 'Prepare a draft with your selection' });

@@ -28,6 +28,7 @@
       { "command": "codeva.newSpec", "title": "MrCodevaa: New Specification", "icon": "$(add)" },
       { "command": "codeva.openSpecs", "title": "MrCodevaa: Open Specifications", "icon": "$(checklist)" },
       { "command": "codeva.steering", "title": "MrCodevaa: Edit Project Steering", "icon": "$(compass)" },
+      { "command": "codeva.useSkill", "title": "MrCodevaa: Review Project Skill", "icon": "$(book)" },
       { "command": "codeva.power", "title": "MrCodevaa: Choose an Agent Workflow", "icon": "$(sparkle)" },
       { "command": "codeva.reviewHook", "title": "MrCodevaa: Toggle Review on Save", "icon": "$(bell)" },
       { "command": "codeva.refreshSpecs", "title": "MrCodevaa: Refresh Specifications", "icon": "$(refresh)" },

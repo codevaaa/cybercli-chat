@@ -273,3 +273,81 @@ test('concurrent task handoff is single-flight and requires continued workspace 
   assert.equal(requests.length, 1);
   assert.deepEqual(errors, []);
 });
+
+test('skill picker prepares a partial draft only after a trusted, unchanged review', async t => {
+  const root = await temp(t);
+  const { run, actions, errors, vscode, inputs, calls, picks } = harness(root);
+  const dir = path.join(root,'.kiro','skills','review');
+  await fs.mkdir(path.join(dir,'scripts'),{recursive:true});
+  await fs.writeFile(path.join(dir,'SKILL.md'),'---\nversion: 2\nlicense: MIT\n---\nRead these requirements.');
+  const details = [];
+  vscode.window.showInformationMessage = async (_, options, accept) => { details.push(options.detail); return accept; };
+  picks.push(0,0,0,0);
+  inputs.push('Check the plan','Check twice','Review again','Changed');
+  await run('useSkill');
+  assert.deepEqual(errors,[]);
+  assert.equal(actions[0][0],'workbench.action.chat.open');
+  assert.equal(actions[0][1].isPartialQuery,true);
+  assert.match(actions[0][1].query,/Read these requirements/);
+  assert.match(details[0],/Version 2\nLicense MIT/);
+  assert.match(details[0],/Scripts will not be loaded/);
+  await run('useSkill');
+  assert.match(details[1],/Previously reviewed/);
+  await fs.writeFile(path.join(dir,'SKILL.md'),'A new workflow.');
+  await run('useSkill');
+  assert.match(details[2],/Changed since/);
+  vscode.window.showInformationMessage = async (_,options,accept) => {
+    await fs.writeFile(path.join(dir,'SKILL.md'),'Change during review');
+    return accept;
+  };
+  await run('useSkill');
+  assert.match(errors.pop(),/changed/);
+  assert.equal(actions.length,3);
+  assert.equal(calls.length,0);
+  vscode.workspace.isTrusted = false;
+  await run('useSkill');
+  assert.match(errors.pop(),/trusted/);
+});
+
+test('skills reject invalid paths, oversized files, secrets, hard links and out-of-project folders', async t => {
+  const { listSkills, readSkill } = require('./skills.cjs');
+  const root = await temp(t);
+  assert.deepEqual(await listSkills(root),[]);
+  const input = { label:'guide', source:'.codeva' };
+  const dir = path.join(root,'.codeva','skills','guide');
+  const file = path.join(dir,'SKILL.md');
+  await fs.mkdir(dir,{recursive:true});
+  await assert.rejects(readSkill(root,{...input,label:'..'}));
+  await assert.rejects(readSkill(root,{...input,source:'other'}));
+  for(const text of ['','a'.repeat(48001),'a'.repeat(12001),'abc\u202e','ctai_'+'x'.repeat(15),'sk-'+'w'.repeat(25)]) {
+    await fs.writeFile(file,text);
+    await assert.rejects(readSkill(root,input));
+  }
+  await fs.link(file,path.join(root,'private.md'));
+  assert.deepEqual(await listSkills(root),[]);
+  await assert.rejects(readSkill(root,input));
+  await fs.symlink(await temp(t),path.join(root,'.agents'),'junction');
+  await assert.rejects(listSkills(root),/without links/);
+});
+
+test('skill preview cancellation, empty task and untrusted edits never submit text', async t => {
+  const root = await temp(t);
+  const { run, actions, errors, inputs, calls, picks, vscode } = harness(root);
+  const dir = path.join(root,'.agents','skills','docs');
+  await run('useSkill');
+  await fs.mkdir(dir,{recursive:true});
+  await fs.writeFile(path.join(dir,'SKILL.md'),'Read the docs.');
+  await run('useSkill');
+  picks.push(0,0,0,0);
+  inputs.push('', 'a'.repeat(2001),'Suggest a title','Try again');
+  vscode.window.showInformationMessage = async () => undefined;
+  await run('useSkill');
+  await run('useSkill');
+  assert.match(errors.pop(),/2,000/);
+  await run('useSkill');
+  vscode.window.showInformationMessage = async (_, options, accept) => { vscode.workspace.isTrusted = false; return accept; };
+  await run('useSkill');
+  assert.match(errors.pop(),/trusted/);
+  assert.deepEqual(actions,[]);
+  assert.deepEqual(calls,[]);
+});

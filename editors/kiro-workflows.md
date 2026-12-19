@@ -1,0 +1,29 @@
+# Editor workflows and compatibility
+
+## What was checked
+
+The installed Kiro 1.6.42 Windows application was inventoried with REA's desktop application inspection. The application directory showed Electron packaging. Inspection covered 6,853 entries in that view. A separate inspection of the installed extension manifests found 97 directories with a package manifest, including the Kiro agent, authentication, remote development and dev container extensions.
+
+The local agent manifest reported version 1.1.1344, one chat participant, 156 command contributions and 20 views. Among the command families were MCP (20), session tree (18), specs (16), sandboxes (9), workflows (7), editor actions (7), memory (5) and hooks (5). Counts refer to command IDs grouped by their second segment. They are not counts of independent agents or tests of server features. No separate SKILL.md file was found in the installed agent extension tree. Embedded or server-backed instructions cannot be ruled out.
+
+The installed agent license identifies AWS-IPL. MrCodevaa implements its own commands and uses the Codeva API. This review did not redistribute the installed extension, prompts, bundled data or Kiro authentication. Related public guides cover [specs](https://kiro.dev/docs/specs/), [hooks](https://kiro.dev/docs/hooks/) and [skills](https://kiro.dev/docs/skills/).
+
+## Mapping
+
+| Workflow | Available in Studio source | Remaining work |
+| --- | --- | --- |
+| Feature and bug specifications | Create local requirements, design and checklist files or request an authenticated draft. Review an individual task before handoff. | Show a full-document diff and coordinate multiple task reviews. |
+| Skills | Review Markdown from .codeva, .agents or .kiro project skill directories. Detect changes since last use. | Explicit version pinning, side-by-side revision comparison and rollback. |
+| Steering and hooks | Project guidance and an opt-in prompt to prepare a review on save. | More lifecycle events with per-event consent and history. |
+| Agent workflows | Review, test design, refactoring and explanation on selected text. | User-defined recipes, saved runs, cancellation and resumable execution. |
+| MCP | Open the editor's MCP server list. | Per-tool controls and diagnostics. |
+| Sessions and project memory | Native chat and the studio project association. | A persistent multi-workspace tree, retention settings and inspectable memory. |
+| Review | Dossier reviews, task status, checkpoints and diff controls. | Threaded inline discussions and grouped suggested changes. |
+| Remote and sandbox execution | No Kiro cloud session or remote infrastructure is used. | A separate authenticated execution service, isolation and resource limits. |
+
+## Use a project skill
+
+1. In a trusted local folder create .codeva/skills/review/SKILL.md. Add instructions, optionally with single-line version and license fields in the Markdown frontmatter. The picker also recognizes .agents/skills and .kiro/skills inside the project.
+2. Choose **Project skills** from the specifications view or run **MrCodevaa: Review Project Skill**. The source folder distinguishes identically named skills.
+3. Read the file, enter a task, review the metadata and choose **Prepare draft**. The editor opens a partial query. Review it before sending. Cancellation, untrusted workspaces, linked files, unsaved changes or edits during review prevent insertion.
+4. Run `node --test editors/studio-client/*.test.cjs scripts/ide/release-tools.test.mjs` after installing the IDE release tools. Run `node editors/verify.mjs` against the prepared checkout. These checks do not replace launching and signing a packaged editor.
