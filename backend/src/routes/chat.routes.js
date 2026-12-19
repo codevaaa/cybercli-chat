@@ -1,3 +1,4 @@
+import { responseLanguage } from '../lib/responseLanguage.js'
 import { Router } from 'express'
 import mongoose from 'mongoose'
 import { z } from 'zod'
@@ -414,6 +415,8 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
       const UserSettings = (await import('../models/UserSettings.js')).default
       const settings = await UserSettings.findOne({ user_id: req.user.id })
       if (settings) {
+        const language = responseLanguage(settings.language)
+        if (language) extraSystemContent += '\n\nPreferred response language is ' + language + '. Follow explicit language requests in the message.'
         if (settings.custom_instructions) {
           extraSystemContent += `\n\n[USER CUSTOM INSTRUCTIONS]\nYou must follow these instructions:\n${settings.custom_instructions}`
         }

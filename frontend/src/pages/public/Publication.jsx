@@ -1,3 +1,4 @@
+import GuideDirectory from './GuideDirectory'
 import { useEffect, useState } from 'react'
 import { ArrowUp, Printer, Search } from 'lucide-react'
 import './publication.css'
@@ -30,6 +31,7 @@ export default function Publication({ title, category, updated, sections, childr
         <button onClick={()=>window.print()}><Printer size={16}/> Print or save PDF</button>
       </div>
     </header>
+    <GuideDirectory title={title} sections={sections}/>
     <div className="cv-paper-grid">
       <aside>
         <label><Search size={16}/><input type="search" aria-label="Search document sections" placeholder="Find a section" value={query} onChange={e=>setQuery(e.target.value)}/></label>

@@ -27,7 +27,6 @@ import InviteFriendsModal from '../../components/invite/InviteFriendsModal.jsx'
 import { Skeleton } from '../../components/ui/Skeleton.jsx'
 import { Tooltip } from '../../components/ui/Tooltip.jsx'
 
-const VoiceChatModal = lazy(() => import('../../components/chat/VoiceChatModal.jsx'))
 const HelpCenterPanel = lazy(() => import('../../components/chat/HelpCenterPanel.jsx'))
 const KaliKalView = lazy(() => import('../../components/chat/KaliKalView.jsx'))
 const MatrixRain = lazy(() => import('../../components/chat/MatrixRain.jsx'))
@@ -64,19 +63,7 @@ const NAV_ITEMS = [
   { id: 'customize',      label: 'Customize',       icon: Sliders       },
 ]
 
-const LANGUAGES = [
-  { name: 'English (United States)', code: 'EN' },
-  { name: 'Français (France)', code: 'FR' },
-  { name: 'Deutsch (Deutschland)', code: 'DE' },
-  { name: 'हिन्दी (भारत)', code: 'HI' },
-  { name: 'Indonesia (Indonesia)', code: 'ID' },
-  { name: 'Italiano (Italia)', code: 'IT' },
-  { name: '日本語 (日本)', code: 'JA' },
-  { name: '한국어 (대한민국)', code: 'KO' },
-  { name: 'Português (Brasil)', code: 'PT' },
-  { name: 'Español (Latinoamérica)', code: 'ES' },
-  { name: 'Español (España)', code: 'ES' }
-]
+import { LANGUAGES, languageName, speechLocale } from '../../lib/languages.js'
 
 
 
@@ -1429,7 +1416,7 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
       if (key === 'language') {
         const langCode = value.toUpperCase()
         const langName = LANGUAGES.find(l => l.code === langCode)?.name || value
-        useSettingsStore.getState().setLanguage(langCode, langName)
+        useSettingsStore.getState().setLanguage(langCode, langName, false)
       }
     } catch (e) {
       console.error(e)
@@ -1680,12 +1667,7 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
               onChange={e => patchSetting('language', e.target.value)}
               className="bg-background-tertiary text-sm text-foreground-primary border border-border-subtle rounded-xl px-3 py-2 focus:outline-none focus:border-accent"
             >
-              <option value="en">English (US)</option>
-              <option value="es">Español</option>
-              <option value="fr">Français</option>
-              <option value="de">Deutsch</option>
-              <option value="hi">हिन्दी (Hindi)</option>
-              <option value="ur">اردو (Urdu)</option>
+              {LANGUAGES.map(({code,name})=><option key={code} value={code.toLowerCase()}>{name}</option>)}
             </select>
           </Row>
           <Row label="Voice">
@@ -3614,7 +3596,11 @@ export default function ChatPage() {
     setSettingsOpen(true)
   }
   const [error, setError] = useState(null)
-  const [incognitoMode, setIncognitoMode] = useState(false)
+  const userLanguage = useSettingsStore(s=>s.language)
+  const [privateDefault,setPrivateDefault] = useState(()=>isLoggedIn())
+  const [privateChoice,setIncognitoMode] = useState(null)
+  const incognitoMode = privateChoice ?? (!threadId && privateDefault)
+  useEffect(()=>{setIncognitoMode(null)},[threadId])
   const [customInstructions, setCustomInstructions] = useState('')
   const incognitoMessagesRef = useRef([])
 
@@ -3643,10 +3629,7 @@ export default function ChatPage() {
       setUserName(value)
       localStorage.setItem('user_name', value)
     }
-    else if (key === 'language') {
-      const langMap = { en: 'EN', es: 'ES', fr: 'FR', de: 'DE', hi: 'हिं', ur: 'اُ' }
-      setUserLanguage(langMap[value] || (value || 'en').toUpperCase())
-    } else if (key === 'voice') {
+    else if (key === 'voice') {
       updateVoice(value.toLowerCase())
     } else if (key === 'voice_speed') {
       const speedMap = { slow: 0.85, normal: 1.0, fast: 1.25 }
@@ -3655,9 +3638,6 @@ export default function ChatPage() {
     }
   }
 
-  // Voice overlay state
-  const [voiceChatOpen, setVoiceChatOpen] = useState(false)
-  const voiceChatOpenRef = useRef(false)
 
   // User plan (drives voice deep-research gating: Pro/Max research before reply)
   const [userPlan, setUserPlan] = useState('free')
@@ -3706,20 +3686,7 @@ export default function ChatPage() {
       rec.continuous = true
       rec.interimResults = true
       const savedLang = localStorage.getItem('user_language') || 'EN'
-      const langMap = {
-        'EN': 'en-US',
-        'HI': 'hi-IN',
-        'FR': 'fr-FR',
-        'DE': 'de-DE',
-        'ID': 'id-ID',
-        'ES': 'es-ES',
-        'IT': 'it-IT',
-        'JA': 'ja-JP',
-        'KO': 'ko-KR',
-        'PT': 'pt-BR',
-        'UR': 'ur-PK'
-      }
-      rec.lang = langMap[savedLang.toUpperCase()] || 'en-US'
+      rec.lang = speechLocale(savedLang)
 
       rec.onstart = () => {
         setInlineSpeechListening(true)
@@ -3776,9 +3743,6 @@ export default function ChatPage() {
 
   const activeThreadId = threadId || null
 
-  useEffect(() => {
-    voiceChatOpenRef.current = voiceChatOpen
-  }, [voiceChatOpen])
 
   // ── Data loading & Dynamic Settings application ──
 
@@ -3856,10 +3820,13 @@ export default function ChatPage() {
   }, [threadId, threads])
 
   useEffect(() => {
+    let disposed = false
     const fetchCapabilities = async () => {
       if (!isLoggedIn()) return
       try {
         const { data } = await api.get('/settings')
+        if(disposed)return
+        setPrivateDefault(data.save_history===false)
         setWebSearchEnabled(data.web_search_enabled || false)
         setCodeExecutionEnabled(data.code_execution_enabled || false)
         setImageGenerationEnabled(data.image_generation_enabled || false)
@@ -3872,13 +3839,12 @@ export default function ChatPage() {
           setUserName(data.display_name)
           localStorage.setItem('user_name', data.display_name)
         }
-        const langMap = { en: 'EN', es: 'ES', fr: 'FR', de: 'DE', hi: 'हिं', ur: 'اُ' }
-        setUserLanguage(langMap[data.language] || (data.language || 'en').toUpperCase())
       } catch (err) {
-        console.error('Failed to load initial settings:', err)
+        if(!disposed) setPrivateDefault(true)
       }
     }
     fetchCapabilities()
+    return ()=>{disposed=true}
   }, [])
 
   useEffect(() => {
@@ -3898,6 +3864,7 @@ export default function ChatPage() {
   }, [messages, streamingIndex])
 
   const handleNewChat = useCallback(() => {
+    setIncognitoMode(null)
     navigate('/chat')
     setMessages([])
     setSelectedModel(model=>model==='council'?'codeva/abhimanyu':model)
@@ -4189,46 +4156,18 @@ export default function ChatPage() {
       return true
     }
 
-    // Determine active model and system prompt override if voice chat is open
+    // Use the current language for unsaved requests as well.
     let activeModel = modelOverride || selectedModel
     const extraSystemMessages = []
 
     if (userLanguage && userLanguage.toUpperCase() !== 'EN') {
-      extraSystemMessages.push({ role: 'system', content: `Please reply in ${userLanguage} language.`, _skip_inject: true })
+      extraSystemMessages.push({ role: 'system', content: `Please reply in ${languageName(userLanguage)}.`, _skip_inject: true })
     }
 
     if (customInstructions && customInstructions.trim() !== '') {
       extraSystemMessages.push({ role: 'system', content: `Custom User Instructions: ${customInstructions}`, _skip_inject: true })
     }
     
-    if (voiceChatOpenRef.current) {
-      const voice = currentVoice ? currentVoice.toLowerCase() : 'gemini_female'
-      // Plan-gated power: Pro/Max voice agents do deeper reasoning + web research
-      // before answering; Free stays fast and snappy.
-      const isPaid = userPlan === 'pro' || userPlan === 'max' || userPlan === 'enterprise'
-      const researchLine = isPaid
-        ? ' Before answering, briefly reason about the question and use any provided web/search context to give an accurate, well-grounded answer. Remember earlier turns in this conversation and stay consistent with them.'
-        : ' Remember earlier turns in this conversation and stay consistent with them.'
-
-      // Voice ids come from VoiceChatModal: gemini_female / gemini_male_1 / gemini_male_2
-      const VOICE_AGENTS_BRAINS = {
-        gemini_female: {
-          model: isPaid ? 'gemini/gemini-2.5-pro' : 'gemini/gemini-2.5-flash',
-          prompt: `You are Kushi, a highly responsive, warm, and natural conversational AI voice assistant. Act like a real human girl. Keep responses ultra-fast, brief and conversational (max 1-2 short sentences). DO NOT use markdown, lists, bullet points, asterisks, or code blocks — your text is read aloud. Speak in a warm, friendly, natural tone.${researchLine}`
-        },
-        gemini_male_1: {
-          model: isPaid ? 'gemini/gemini-2.5-pro' : 'gemini/gemini-2.5-flash',
-          prompt: `You are Rudra, a lightning-fast, warm, and highly capable male voice assistant. Act like a real human man, similar to JARVIS. Keep responses precise, logical, and concise (max 1-2 sentences). DO NOT use markdown, bold text, or lists. Speak clearly and professionally with a warm, calm male tone.${researchLine}`
-        },
-        gemini_male_2: {
-          model: isPaid ? 'mistral/mistral-large-latest' : 'groq/llama-3.1-8b',
-          prompt: `You are Sankalp, an ultra-fast, expressive male strategic advisor. Act like a real human man. Keep responses thoughtful, technical, and short (max 1-2 sentences). DO NOT use markdown, bullet points, or code blocks. Speak with confidence and a warm, expressive male tone.${researchLine}`
-        }
-      }
-      const brain = VOICE_AGENTS_BRAINS[voice] || VOICE_AGENTS_BRAINS.gemini_female
-      activeModel = brain.model
-      extraSystemMessages.push({ role: 'system', content: brain.prompt, _skip_inject: true })
-    }
 
     // Incognito path — bypass DB entirely
     if (incognitoMode) {
@@ -4244,7 +4183,6 @@ export default function ChatPage() {
       const assistantIdx = messages.length + 1
       setStreamingIndex(assistantIdx)
       let fullReply = ''
-      let spokenIndex = 0
       try {
         const token = await getFreshToken()
         const res = await fetch(`${API_BASE}/completions`, {
@@ -4288,23 +4226,6 @@ export default function ChatPage() {
                   return next
                 })
 
-                if (voiceChatOpenRef.current) {
-                  const textSegment = fullReply.slice(spokenIndex)
-                  const sentenceBoundaries = /[.!?]+(?=\s+|$)/g
-                  let sentenceMatch
-                  let lastPos = 0
-                  while ((sentenceMatch = sentenceBoundaries.exec(textSegment)) !== null) {
-                    const endPos = sentenceMatch.index + sentenceMatch[0].length
-                    const sentence = textSegment.slice(lastPos, endPos).trim()
-                    if (sentence.length > 0) {
-                      speak(sentence)
-                    }
-                    lastPos = endPos
-                  }
-                  if (lastPos > 0) {
-                    spokenIndex += lastPos
-                  }
-                }
               } else if (parsed.type === 'info') {
                 setMessages(prev => {
                   const next = [...prev]
@@ -4344,12 +4265,6 @@ export default function ChatPage() {
                 window.dispatchEvent(new CustomEvent('kali-terminal-log', { detail: parsed }))
               }
             } catch {}
-          }
-        }
-        if (voiceChatOpenRef.current) {
-          const remaining = fullReply.slice(spokenIndex).trim()
-          if (remaining.length > 0) {
-            speak(remaining)
           }
         }
       } catch (err) {
@@ -4511,23 +4426,6 @@ export default function ChatPage() {
                   return next
                 })
 
-                if (voiceChatOpenRef.current) {
-                  const textSegment = fullReply.slice(spokenIndex)
-                  const sentenceBoundaries = /[.!?]+(?=\s+|$)/g
-                  let sentenceMatch
-                  let lastPos = 0
-                  while ((sentenceMatch = sentenceBoundaries.exec(textSegment)) !== null) {
-                    const endPos = sentenceMatch.index + sentenceMatch[0].length
-                    const sentence = textSegment.slice(lastPos, endPos).trim()
-                    if (sentence.length > 0) {
-                      speak(sentence)
-                    }
-                    lastPos = endPos
-                  }
-                  if (lastPos > 0) {
-                    spokenIndex += lastPos
-                  }
-                }
               } else if (parsed.type === 'info') {
                 setMessages(prev => {
                   const next = [...prev]
@@ -4547,12 +4445,6 @@ export default function ChatPage() {
                 throw new Error(parsed.content)
               }
             } catch {}
-          }
-        }
-        if (voiceChatOpenRef.current) {
-          const remaining = fullReply.slice(spokenIndex).trim()
-          if (remaining.length > 0) {
-            speak(remaining)
           }
         }
       } catch (err) {
@@ -4695,7 +4587,6 @@ export default function ChatPage() {
     setMessages(prev => [...prev, userMsg, { role: 'assistant', content: '', model: activeModel, clientId }])
     setStreamingIndex(messages.length + 1)
     let fullReply = ''
-    let spokenIndex = 0
     const updateResponse = patch => {
       if (controller.signal.aborted) return
       setMessages(prev => prev.map(message => message.clientId === clientId ? { ...message, ...(typeof patch === 'function' ? patch(message) : patch) } : message))
@@ -4731,18 +4622,6 @@ export default function ChatPage() {
         if (parsed.type === 'token') {
           fullReply += parsed.content || ''
           updateResponse({ content: fullReply })
-          if (voiceChatOpenRef.current) {
-            const textSegment = fullReply.slice(spokenIndex)
-            const boundaries = /[.!?]+(?=\s+|$)/g
-            let match, lastPos = 0
-            while ((match = boundaries.exec(textSegment)) !== null) {
-              const endPos = match.index + match[0].length
-              const sentence = textSegment.slice(lastPos, endPos).trim()
-              if (sentence) speak(sentence)
-              lastPos = endPos
-            }
-            spokenIndex += lastPos
-          }
         } else if (parsed.type === 'info') {
           updateResponse(message => ({ thinkingContent: [message.thinkingContent, parsed.content].filter(Boolean).join('\n') }))
         } else if (parsed.type === 'council_responses') {
@@ -4754,7 +4633,6 @@ export default function ChatPage() {
         }
       }
       controller.signal.throwIfAborted()
-      if (voiceChatOpenRef.current && fullReply.slice(spokenIndex).trim()) speak(fullReply.slice(spokenIndex).trim())
       await loadMessages(currentId)
       await loadThreads()
       return true
@@ -4771,7 +4649,7 @@ export default function ChatPage() {
         setLoading(false)
       }
     }
-  }, [input, loading, activeThreadId, activeProject, activeStyle, launch, messages, selectedModel, selectedAgentId, webSearchEnabled, deepResearchEnabled, codeExecutionEnabled, imageGenerationEnabled, memoryEnabled, speak, incognitoMode, currentVoice, customInstructions, userPlan, effortLevel, thinkingEnabled])
+  }, [input, loading, activeThreadId, activeProject, activeStyle, launch, messages, selectedModel, selectedAgentId, webSearchEnabled, deepResearchEnabled, codeExecutionEnabled, imageGenerationEnabled, memoryEnabled, speak, incognitoMode, userLanguage, currentVoice, customInstructions, userPlan, effortLevel, thinkingEnabled])
 
   // ── User info (from state & localStorage) ──
   const [userName, setUserName] = useState(() => localStorage.getItem('user_name') || 'User')
@@ -4779,7 +4657,7 @@ export default function ChatPage() {
   const userInitials = useMemo(() => {
     return userName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || 'U'
   }, [userName])
-  const [userLanguage, setUserLanguage] = useState(() => localStorage.getItem('user_language') || 'EN')
+  const [languageError,setLanguageError] = useState(false)
 
   const [showProfilePopover, setShowProfilePopover] = useState(false)
   const [helpPanelOpen, setHelpPanelOpen] = useState(false)
@@ -4970,7 +4848,7 @@ export default function ChatPage() {
                     } else if (item.id === 'api_keys') {
                       navigate('/api-keys')
                     } else if (item.id === 'voice') {
-                      setVoiceChatOpen(true)
+                      navigate('/voice-chat')
                     } else if (item.id === 'search') {
                       setIsSearchModalOpen(true)
                     } else if (item.id === 'council' || item.id === 'chats') {
@@ -5117,6 +4995,8 @@ export default function ChatPage() {
 
                     <button 
                       onMouseEnter={() => setHoveredSubmenu('language')}
+                      onClick={() => setHoveredSubmenu('language')}
+                      aria-expanded={hoveredSubmenu==='language'}
                       className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm text-foreground-secondary hover:text-foreground-primary hover:bg-foreground-primary/5 transition-all text-left group"
                     >
                       <div className="flex items-center gap-2.5">
@@ -5200,24 +5080,24 @@ export default function ChatPage() {
                     transition={{ duration: 0.15 }}
                     onMouseEnter={() => handleUserBarMouseEnter('language')}
                     onMouseLeave={handleUserBarMouseLeave}
-                    className="fixed bottom-[140px] left-[285px] w-[240px] rounded-2xl border border-border-subtle shadow-2xl p-2 z-[60] flex flex-col gap-0.5"
+                    className="fixed bottom-5 left-3 sm:bottom-[120px] sm:left-[278px] w-[min(275px,90vw)] max-h-[75dvh] rounded-2xl border border-border-subtle shadow-2xl p-2 z-[60] flex flex-col gap-0.5"
                     style={{ 
                       background: 'var(--bg-elevated)', 
                       backdropFilter: 'blur(12px)',
                       boxShadow: '0 20px 40px rgba(0, 0, 0, 0.15)'
                     }}
                   >
-                    <div className="px-3 py-1.5 text-[10px] font-bold text-foreground-muted uppercase tracking-wider border-b border-border-subtle mb-1">Select Language</div>
+                    <div className="px-3 py-1.5 text-[10px] font-bold text-foreground-muted uppercase tracking-wider border-b border-border-subtle mb-1">Response language</div>{languageError && <p role="alert">Could not sync. Check your connection.</p>}
                     <div className="max-h-[300px] overflow-y-auto pr-1">
                       {LANGUAGES.map(lang => (
                         <button
                           key={lang.name}
-                          onClick={() => {
-                            setUserLanguage(lang.code)
-                            localStorage.setItem('user_language', lang.code)
-                            localStorage.setItem('user_language_name', lang.name)
-                            // Sync to global settings store
-                            useSettingsStore.getState().setLanguage(lang.code, lang.name)
+                          aria-pressed={userLanguage===lang.code}
+                          onClick={async () => {
+                            setLanguageError(false)
+                            const success=await useSettingsStore.getState().setLanguage(lang.code, lang.name)
+                            if(success===false) setLanguageError(true)
+                            else setHoveredSubmenu(null)
                           }}
                           className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs text-foreground-secondary hover:text-foreground-primary hover:bg-foreground-primary/5 transition-all text-left"
                         >
@@ -5509,7 +5389,7 @@ export default function ChatPage() {
               style={{ background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.2)', color: '#FCD34D' }}
             >
               <Ghost className="w-4 h-4 flex-shrink-0" />
-              <span>Incognito Mode — conversations are not saved to the database.</span>
+              <span>Incognito Mode · New messages stay out of your chat history.</span>
               <button onClick={() => setIncognitoMode(false)} className="ml-auto hover:text-white">
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -5578,7 +5458,7 @@ export default function ChatPage() {
                         thinkingEnabled={thinkingEnabled}
                         setThinkingEnabled={setThinkingEnabled}
                         onMicClick={toggleInlineSpeech}
-                        onWaveformClick={() => setVoiceChatOpen(true)}
+                        onWaveformClick={() => navigate('/voice-chat')}
                         webSearchEnabled={webSearchEnabled}
                         onToggleWebSearch={() => setWebSearchEnabled(v => !v)}
                         codeExecutionEnabled={codeExecutionEnabled}
@@ -5591,7 +5471,7 @@ export default function ChatPage() {
                         deepResearchEnabled={deepResearchEnabled}
                         onToggleDeepResearch={() => setDeepResearchEnabled(v => !v)}
                         incognitoMode={incognitoMode}
-                        onToggleIncognito={() => setIncognitoMode(v => !v)}
+                        onToggleIncognito={() => setIncognitoMode(!incognitoMode)}
                         showQuickActions={messages.length === 0}
                         imageUsage={imageUsage}
                       />
@@ -5672,7 +5552,7 @@ export default function ChatPage() {
                         thinkingEnabled={thinkingEnabled}
                         setThinkingEnabled={setThinkingEnabled}
                         onMicClick={toggleInlineSpeech}
-                        onWaveformClick={() => setVoiceChatOpen(true)}
+                        onWaveformClick={() => navigate('/voice-chat')}
                         webSearchEnabled={webSearchEnabled}
                         onToggleWebSearch={() => setWebSearchEnabled(v => !v)}
                         codeExecutionEnabled={codeExecutionEnabled}
@@ -5685,7 +5565,7 @@ export default function ChatPage() {
                         deepResearchEnabled={deepResearchEnabled}
                         onToggleDeepResearch={() => setDeepResearchEnabled(v => !v)}
                         incognitoMode={incognitoMode}
-                        onToggleIncognito={() => setIncognitoMode(v => !v)}
+                        onToggleIncognito={() => setIncognitoMode(!incognitoMode)}
                         showQuickActions={false}
                         imageUsage={imageUsage}
                       />
@@ -5759,30 +5639,6 @@ export default function ChatPage() {
         onClose={() => setIsSearchModalOpen(false)} 
         navigate={navigate} 
       />
-
-      {/* Voice Chat overlay modal */}
-      {voiceChatOpen && (
-        <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 text-sm text-white" role="status">Opening voice chat…</div>}>
-          <VoiceChatModal
-            isOpen={voiceChatOpen}
-            onClose={() => {
-              setVoiceChatOpen(false)
-              stop()
-            }}
-            onSendMessage={(text) => {
-              handleSend(text)
-            }}
-            isPlaying={isPlaying}
-            isProcessing={loading}
-            ttsLoading={ttsLoading}
-            speak={speak}
-            stop={stop}
-            updateProvider={updateProvider}
-            updateVoice={updateVoice}
-            assistantReply={streamingIndex !== null ? messages[streamingIndex]?.content : null}
-          />
-        </Suspense>
-      )}
 
       {/* Keyboard Shortcuts Modal */}
       <AnimatePresence>

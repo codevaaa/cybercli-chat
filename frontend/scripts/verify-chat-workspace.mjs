@@ -189,6 +189,28 @@ try {
   await page.goto(origin+'/chat',{waitUntil:'domcontentloaded', timeout:45000})
   const message=page.getByLabel('Message Codeva',{exact:true})
   await message.waitFor()
+  settings.save_history=false
+  await page.reload()
+  await message.waitFor()
+  await page.getByText(/New messages stay out of your chat history/).waitFor()
+  let savedThread=false
+  const watch=req=>{if(req.method()==='POST'&&new URL(req.url()).pathname==='/api/v1/chat')savedThread=true}
+  page.on('request',watch)
+  await page.route('**/api/v1/completions',route=>route.fulfill({contentType:'text/event-stream',body:'data: {"type":"token","content":"Private answer"}\n\ndata: {"type":"done"}\n\n'}),{times:1})
+  await message.fill('Private prompt')
+  await message.press('Enter')
+  await page.getByText('Private answer',{exact:true}).first().waitFor()
+  assert.equal(savedThread,false)
+  page.off('request',watch)
+  settings.save_history=true
+  await page.reload()
+  await message.waitFor()
+  await page.getByText(/New messages stay out of your chat history/).waitFor({state:'hidden'})
+  await page.getByTitle('Start Voice Chat',{exact:true}).first().click()
+  await page.waitForURL('**/voice-chat')
+  await page.getByRole('button',{name:/^Start voice session with /}).waitFor()
+  await page.goBack()
+  await message.waitFor()
   await page.getByLabel('Choose model, Abhimanyu').click()
   await page.getByText('More models',{exact:true}).click()
   await page.getByLabel('Find a model or provider').fill('crowllm')

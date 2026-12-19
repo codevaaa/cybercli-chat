@@ -17,10 +17,13 @@ export default function PlaygroundPage(){
 
 function Studio({owner}){
   const [mode,setMode]=useState(0)
-  const [model,setModel]=useState('auto')
+  const [model,setModel]=useState(()=>{
+    const requested=new URLSearchParams(location.search).get('model')
+    return ['codeva/madhav','codeva/ravan'].includes(requested)?requested:'auto'
+  })
   const [temperature,setTemperature]=useState(.4)
   const [system,setSystem]=useState('')
-  const [prompt,setPrompt]=useState('')
+  const [prompt,setPrompt]=useState(()=>new URLSearchParams(location.search).get('prompt')?.slice(0,4000)||'')
   const [history,setHistory]=useState([])
   const [result,setResult]=useState(null)
   const [loading,setLoading]=useState(false)
@@ -58,6 +61,7 @@ function Studio({owner}){
   async function run(event){
     event.preventDefault()
     if(!prompt.trim()||current.current)return
+    if(!image && selected.id!==model)return setError('Select an available model before sending.')
     const controller=new AbortController()
     current.current=controller
     const start=performance.now()
@@ -104,8 +108,9 @@ function Studio({owner}){
       <header>
         <button aria-label="Run history" className="pg-mobile" onClick={()=>setShowHistory(true)}><History size={18}/></button>
         <div className="pg-tabs">{modes.map((label,i)=><button disabled={loading} key={label} aria-pressed={mode===i} onClick={()=>changeMode(i)}>{label}</button>)}</div>
-        {image?<small>Image generator</small>:<select aria-label="Model" disabled={loading} value={selected.id} onChange={e=>setModel(e.target.value)}>
-          {options.map(m=><option key={m.id} disabled={m.locked} value={m.id}>{m.name}{m.tier?' · '+m.tier:''}{m.locked?' · Locked':''}</option>)}
+        {image?<small>Image generator</small>:<select aria-label="Model" disabled={loading} value={model} onChange={e=>{setModel(e.target.value);setError('')}}>
+          {selected.id!==model&&<option disabled value={model}>{model} · {models.isPending?'Checking access':'Unavailable, choose another'}</option>}
+          {options.filter(m=>m.id!==model||selected.id===model).map(m=><option key={m.id} disabled={m.locked} value={m.id}>{m.name}{m.tier?' · '+m.tier:''}{m.locked?' · Locked':''}</option>)}
         </select>}
         {!image&&<button aria-label="Parameters" aria-expanded={settings} onClick={()=>setSettings(!settings)}><SlidersHorizontal size={18}/></button>}
       </header>

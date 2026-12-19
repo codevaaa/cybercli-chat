@@ -79,20 +79,23 @@ function RelatedPages({ pathname }) {
 export default function PublicLayout({ children }) {
   const lenisRef = useRef(null)
   const rafRef = useRef(null)
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
 
   // Marketing/site pages are always Codevaa dark — ignore workspace light preference
   useEffect(() => {
     applyAppearanceTheme('dark', { forceDark: true })
   }, [pathname])
 
-  // Scroll to top on route change
+  // Apply hash navigation after the route has mounted, including redirects.
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' })
-    if (lenisRef.current) {
-      lenisRef.current.scrollTo(0, { immediate: true })
-    }
-  }, [pathname])
+    const frame=requestAnimationFrame(()=>{
+      const section=hash && document.getElementById(hash.slice(1))
+      if(section) section.scrollIntoView({block:'start',behavior:'instant'})
+      else window.scrollTo({top:0,behavior:'instant'})
+      lenisRef.current?.scrollTo(window.scrollY,{immediate:true})
+    })
+    return ()=>cancelAnimationFrame(frame)
+  }, [pathname,hash])
 
   // Initialize Lenis
   useEffect(() => {

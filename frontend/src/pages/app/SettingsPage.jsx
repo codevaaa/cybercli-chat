@@ -1,3 +1,4 @@
+import { LANGUAGES, languageName } from '../../lib/languages.js'
 import ApiKeysPage from '../public/ApiKeysPage'
 import {UsagePanel} from './UsagePage'
 import './workspaceSettings.css'
@@ -51,7 +52,7 @@ const descriptions={
   privacy:'Chat history, personalization and data exports',
   billing:'Your current plan and subscription',
   capabilities:'Tools and features for your assistant',
-  connectors:'Services connected to your workspace',
+  connectors:'Model providers, service status and developer access',
   usage:'Replies, token counts and model activity',
   'api-keys':'Create and revoke developer keys',
   extensions:'Tools for desktop, browsers and code editors',
@@ -69,10 +70,11 @@ function FieldRow({ label, hint, children }) {
   )
 }
 
-function Toggle({ checked, onChange }) {
+function Toggle({ checked, onChange, disabled = false }) {
   return (
     <button
       role="switch"
+      disabled={disabled}
       aria-label={useContext(RowLabel)}
       aria-checked={checked}
       onClick={() => onChange(!checked)}
@@ -140,7 +142,7 @@ function SpeedPills({ value, onChange }) {
   )
 }
 
-function SelectInput({ value, onChange, options, className = '' }) {
+function SelectInput({ value, onChange, options, labels, className = '' }) {
   return (
     <select
       aria-label={useContext(RowLabel)}
@@ -154,7 +156,7 @@ function SelectInput({ value, onChange, options, className = '' }) {
       }}
     >
       {options.map(opt => (
-        <option key={opt} value={opt}>{opt}</option>
+        <option key={opt} value={opt}>{labels ? languageName(opt) : opt}</option>
       ))}
     </select>
   )
@@ -163,6 +165,7 @@ function SelectInput({ value, onChange, options, className = '' }) {
 function TextInput({ value, onChange, placeholder, className = '' }) {
   return (
     <input
+      aria-label={useContext(RowLabel)}
       type="text"
       value={value}
       onChange={e => onChange(e.target.value)}
@@ -175,6 +178,7 @@ function TextInput({ value, onChange, placeholder, className = '' }) {
 function TextareaInput({ value, onChange, placeholder, rows = 4 }) {
   return (
     <textarea
+      aria-label={useContext(RowLabel)}
       value={value}
       onChange={e => onChange(e.target.value)}
       placeholder={placeholder}
@@ -304,7 +308,7 @@ function GeneralTab({ settings, onUpdate }) {
         <SelectInput
           value={settings.language || 'EN'}
           onChange={v => onUpdate('language', v)}
-          options={['EN', 'FR', 'DE', 'HI', 'ES', 'IT', 'JA', 'KO', 'PT', 'ID', 'UR']}
+          options={LANGUAGES.map(l=>l.code)} labels
         />
       </FieldRow>
 
@@ -366,7 +370,7 @@ function AccountTab({ settings, onUpdate, onChangePassword, onDeleteAccount }) {
   )
 }
 
-function PrivacyTab({ settings, onUpdate, onDownloadData }) {
+function PrivacyTab({ settings, onUpdate, onDownloadData, saving }) {
   return (
     <div>
       <SectionHeading>Privacy</SectionHeading>
@@ -376,22 +380,44 @@ function PrivacyTab({ settings, onUpdate, onDownloadData }) {
       <FieldRow label="Personalized ads" hint="Allow Codeva to show relevant promotions">
         <Toggle checked={settings.personalized_ads || false} onChange={v => onUpdate('personalized_ads', v)} />
       </FieldRow>
-      <FieldRow label="Conversation history" hint="Save your chats to improve future responses">
-        <Toggle checked={settings.save_history ?? true} onChange={v => onUpdate('save_history', v)} />
+      <FieldRow label="Save new web chats by default" hint="Turn this off to start new web chats in Incognito Mode. Existing chats stay saved.">
+        <Toggle checked={settings.save_history ?? true} disabled={saving} onChange={v => onUpdate('save_history', v)} />
       </FieldRow>
-      <FieldRow label="Export data">
+      <FieldRow label="Export settings and chat list" hint="Includes current settings and a list of unarchived chats. Messages are excluded.">
         <button
           onClick={onDownloadData}
           className="text-sm font-medium text-accent hover:text-accent-light transition-colors cursor-pointer"
         >
-          Download my data
+          Download JSON
         </button>
       </FieldRow>
     </div>
   )
 }
 
-function BillingTab({ userPlan = 'free', onUpgrade, onManageBilling }) {
+function BillingTab({ onManageBilling }) {
+  const { user } = useAuthStore()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const afterCheckout = new URLSearchParams(location.search).get('success') === 'true'
+  const { data: userPlan, isError, refetch } = useQuery({
+    queryKey: ['billing-plan', user?.id],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get('/auth/me/stats', { signal })
+      if (!data?.plan) throw new Error('Plan unavailable')
+      return String(data.plan).toLowerCase()
+    },
+    gcTime: 0,
+    retry: false,
+    refetchInterval: ({ state }) => afterCheckout && state.data === 'free' &&
+      state.dataUpdateCount + state.errorUpdateCount < 11 ? 2000 : false,
+  })
+  useEffect(() => {
+    if (afterCheckout && userPlan && userPlan !== 'free') navigate(location.pathname, { replace: true })
+  }, [afterCheckout, userPlan, location.pathname, navigate])
+
+  if (isError) return <p role="alert">Could not load your plan. <button className="text-accent" onClick={() => refetch()}>Try again</button></p>
+  if (!userPlan) return <p role="status">Loading your plan…</p>
   const planDisplay = userPlan === 'free' ? 'Free Plan' : `${userPlan.charAt(0).toUpperCase() + userPlan.slice(1)} Plan`;
   return (
     <div>
@@ -419,20 +445,13 @@ function BillingTab({ userPlan = 'free', onUpgrade, onManageBilling }) {
         </div>
       </div>
 
-      <button
-        onClick={() => onUpgrade('pro')}
-        className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-white transition-all cursor-pointer"
-        style={{ background: '#D97757' }}
-        onMouseEnter={e => e.currentTarget.style.background = '#E8A590'}
-        onMouseLeave={e => e.currentTarget.style.background = '#D97757'}
-      >
-        <Zap className="w-4 h-4" />
-        Upgrade to Pro — $12/mo
-      </button>
-
-      <p className="text-xs text-center text-foreground-muted mt-3">
-        Upgrade for 500 msg/hr, Council Mode, ElevenLabs voices & more.
-      </p>
+      {userPlan === 'free' && (afterCheckout
+        ? <p className="text-sm mt-3" role="status">Waiting for your subscription to update. <button className="text-accent" onClick={() => refetch()}>Refresh plan</button></p>
+        : <Link to="/upgrade?plan=pro" className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-accent text-white hover:bg-accent-hover">
+            <Zap className="w-4 h-4" />
+            Compare plans and pricing
+          </Link>
+      )}
 
       <button
         onClick={onManageBilling}
@@ -469,40 +488,18 @@ function CapabilitiesTab({ settings, onUpdate }) {
 }
 
 function ConnectorsTab() {
-  const connectors = [
-    { name: 'OpenRouter',   status: 'connected',    color: '#10B981' },
-    { name: 'Groq',         status: 'connected',    color: '#10B981' },
-    { name: 'Google Gemini',status: 'connected',    color: '#10B981' },
-    { name: 'Cerebras',     status: 'disconnected', color: '#6B7280' },
-    { name: 'Cloudflare AI',status: 'disconnected', color: '#6B7280' },
-    { name: 'HuggingFace',  status: 'disconnected', color: '#6B7280' },
-    { name: 'Bytez',        status: 'disconnected', color: '#6B7280' },
-    { name: 'NVIDIA NIM',   status: 'disconnected', color: '#6B7280' },
-  ]
   return (
     <div>
-      <SectionHeading>AI Connectors</SectionHeading>
-      <div className="space-y-2">
-        {connectors.map(c => (
-          <div
-            key={c.name}
-            className="flex items-center justify-between px-4 py-3 rounded-xl border border-border-subtle"
-            style={{ background: 'var(--bg-secondary)' }}
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full" style={{ background: c.color }} />
-              <span className="text-sm font-medium text-foreground-primary">{c.name}</span>
-            </div>
-            {c.status === 'connected' ? (
-              <span className="text-xs font-medium text-green-500">Connected</span>
-            ) : (
-              <button className="text-xs font-medium text-accent hover:text-accent-light transition-colors">
-                Connect
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
+      <SectionHeading>Model providers</SectionHeading>
+      <FieldRow label="Service status" hint="See which providers are configured for Codeva and check their availability.">
+        <Link className="text-accent" to="/status#providers">Provider directory →</Link>
+      </FieldRow>
+      <FieldRow label="Available models" hint="Compare models and choose one for a chat.">
+        <Link className="text-accent" to="/models">Browse models →</Link>
+      </FieldRow>
+      <FieldRow label="Developer access" hint="Manage Codeva API keys for your own integrations.">
+        <Link className="text-accent" to="/settings/api-keys">Manage keys →</Link>
+      </FieldRow>
     </div>
   )
 }
@@ -690,43 +687,12 @@ export default function SettingsPage() {
   const visibleTabs=TABS.filter(tab=>(tab.label+' '+descriptions[tab.id]).toLowerCase().includes(query.trim().toLowerCase()))
   const [activeTab, setActiveTab] = useState('general')
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
+  const [loadState, setLoadState] = useState('loading')
+  const [historyError, setHistoryError] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState(null)
   const [showInviteModal, setShowInviteModal] = useState(false)
-  const [userPlan, setUserPlan] = useState('free')
-
-  useEffect(() => {
-    // Fetch stats and plan
-    const fetchPlan = () => {
-      api.get('/auth/me/stats')
-        .then(res => {
-           if (res.data?.plan) setUserPlan(String(res.data.plan).toLowerCase())
-        })
-        .catch(err => console.error('Error fetching plan/stats', err))
-    }
-    
-    fetchPlan()
-
-    const searchParams = new URLSearchParams(location.search)
-    if (searchParams.get('success') === 'true') {
-      let attempts = 0
-      const interval = setInterval(() => {
-        attempts++
-        api.get('/auth/me/stats').then(res => {
-          if (res.data?.plan && String(res.data.plan).toLowerCase() !== 'free') {
-            setUserPlan(String(res.data.plan).toLowerCase())
-            clearInterval(interval)
-            navigate(location.pathname, { replace: true })
-          } else if (attempts >= 10) {
-            clearInterval(interval)
-          }
-        }).catch(() => {})
-      }, 2000)
-      return () => clearInterval(interval)
-    }
-  }, [location.search, navigate, location.pathname])
-
   useEffect(() => {
     const path = location.pathname
     // Map the URL's last segment → tab id. Handles every tab (account,
@@ -755,7 +721,9 @@ export default function SettingsPage() {
   }
 
   useEffect(() => {
-    fetchSettings()
+    const controller = new AbortController()
+    fetchSettings(controller.signal)
+    return () => controller.abort()
   }, [])
 
   const toBackendSettings = (frontendSettings) => {
@@ -814,7 +782,7 @@ export default function SettingsPage() {
     if (backendSettings.appearance !== undefined) {
       const v = String(backendSettings.appearance).toLowerCase()
       // Preserve 'dark' as the default, only change if explicitly set
-      mapped.theme = v === 'light' ? 'Light' : v === 'system' ? 'System' : 'Dark'
+      mapped.theme = v === 'light' || v === 'system' ? v : 'dark'
     }
     if (backendSettings.chat_font !== undefined) {
       const v = backendSettings.chat_font;
@@ -859,25 +827,21 @@ export default function SettingsPage() {
     return mapped;
   }
 
-  const fetchSettings = async () => {
+  const fetchSettings = async (signal) => {
+    setLoadState('loading')
     try {
-      const { data } = await api.get('/settings')
+      const { data } = await api.get('/settings', { signal })
+      if (signal?.aborted) return
       const frontendForm = toFrontendSettings(data)
       if (!frontendForm.full_name) delete frontendForm.full_name
       setSettings(prev => ({ ...prev, ...frontendForm }))
+      setLoadState('ready')
       if (data.display_name) {
         localStorage.setItem('user_name', data.display_name)
       }
-    } catch (err) {
-      // Use defaults — backend may not be live yet
-      const stored = {}
-      Object.keys(DEFAULT_SETTINGS).forEach(k => {
-        const v = localStorage.getItem(`setting_${k}`)
-        if (v !== null) {
-          stored[k] = v === 'true' ? true : v === 'false' ? false : v
-        }
-      })
-      setSettings(prev => ({ ...prev, ...stored }))
+    } catch {
+      // Shared browser storage can contain preferences from a previous account.
+      if (!signal?.aborted) setLoadState('failed')
     }
   }
 
@@ -890,38 +854,24 @@ export default function SettingsPage() {
   }, [user])
 
   useEffect(() => {
-    if (!settings.theme) return
-    const themeVal = (settings.theme || 'dark').toLowerCase()
-    import('@lib/theme.js').then(({ applyAppearanceTheme }) => {
-      applyAppearanceTheme(themeVal)
-    })
-    localStorage.setItem('setting_theme', themeVal)
-    // Sync to global settings store for cross-component reactivity
-    useSettingsStore.getState().setTheme(themeVal, false)
-  }, [settings.theme])
+    if (loadState === 'ready') useSettingsStore.getState().setTheme(settings.theme, false)
+  }, [settings.theme, loadState])
 
   useEffect(() => {
-    if (!settings.chat_font) return
-    const root = document.documentElement
-    const fontVal = settings.chat_font.toLowerCase()
-    root.classList.remove('font-sans', 'font-serif', 'font-mono')
-    if (fontVal === 'serif' || fontVal === 'instrument serif') {
-      root.classList.add('font-serif')
-    } else if (fontVal === 'mono' || fontVal === 'jetbrains mono') {
-      root.classList.add('font-mono')
-    } else {
-      root.classList.add('font-sans')
-    }
-    // Sync to global store
-    useSettingsStore.getState().setChatFont(settings.chat_font, false)
-  }, [settings.chat_font])
+    if (loadState === 'ready') useSettingsStore.getState().setChatFont(settings.chat_font, false)
+  }, [settings.chat_font, loadState])
 
   const pendingWrites = useRef(Promise.resolve())
   const saveTimer = useRef()
   useEffect(() => () => clearTimeout(saveTimer.current), [])
   const handleUpdate = useCallback(async (key, value) => {
-    setSettings(prev => ({ ...prev, [key]: value }))
-    localStorage.setItem(`setting_${key}`, value)
+    // A privacy preference only takes effect once the server confirms it.
+    if (key === 'save_history') {
+      setHistoryError(false)
+    } else {
+      setSettings(prev => ({ ...prev, [key]: value }))
+      localStorage.setItem(`setting_${key}`, value)
+    }
     if (key === 'full_name') {
       localStorage.setItem('user_name', value)
     }
@@ -940,8 +890,7 @@ export default function SettingsPage() {
     // Sync language changes to global store
     if (key === 'language') {
       const code = value.toUpperCase()
-      const LANG_NAMES = { EN: 'English (United States)', FR: 'Français (France)', DE: 'Deutsch (Deutschland)', HI: 'हिन्दी (भारत)', ES: 'Español (Latinoamérica)', IT: 'Italiano (Italia)', JA: '日本語 (日本)', KO: '한국어 (대한민국)', PT: 'Português (Brasil)', ID: 'Indonesia (Indonesia)', UR: 'اردو (Urdu)' }
-      useSettingsStore.getState().setLanguage(code, LANG_NAMES[code] || code, false)
+      useSettingsStore.getState().setLanguage(code, languageName(code), false)
     }
 
     clearTimeout(saveTimer.current)
@@ -957,11 +906,19 @@ export default function SettingsPage() {
     const settled = write.catch(() => {})
     pendingWrites.current = settled
     try {
-      await write
+      const response = await write
+      if (key === 'save_history') {
+        if (response.data?.save_history !== value) throw new Error('History setting not confirmed')
+        setSettings(prev => ({ ...prev, save_history: value }))
+      }
       if (pendingWrites.current !== settled) return
       setSaved(true)
       saveTimer.current = setTimeout(() => setSaved(false), 2000)
     } catch (err) {
+      if (key === 'save_history') {
+        setHistoryError(true)
+        return
+      }
       if (pendingWrites.current !== settled) return
       setError("This change is saved locally. Account sync failed. Please try again.")
     } finally {
@@ -972,9 +929,10 @@ export default function SettingsPage() {
   const handleDownloadData = async () => {
     try {
       const { data: threadData } = await api.get('/chat')
+      if (!Array.isArray(threadData?.threads)) throw new Error('Could not load the chat list.')
       const payload = {
         settings,
-        threads: threadData || [],
+        threads: threadData.threads,
         export_date: new Date().toISOString()
       }
       const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(payload, null, 2))
@@ -1006,23 +964,6 @@ export default function SettingsPage() {
 
   const handleChangePassword = () => navigate('/auth/forgot-password')
 
-  const handleUpgradeToPro = async (plan = 'pro') => {
-    try {
-      setSaving(true)
-      const { data } = await api.post('/stripe/checkout', { plan })
-      if (data?.url) {
-        window.location.href = data.url
-      } else {
-        alert('Could not start checkout. Please try again.')
-      }
-    } catch (e) {
-      const msg = e?.response?.data?.error || 'Checkout is currently unavailable. Please try again later.'
-      alert(msg)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const handleManageBilling = async () => {
     try {
       const { data } = await api.post('/stripe/portal', {})
@@ -1036,8 +977,8 @@ export default function SettingsPage() {
     usage: <UsagePanel/>,
     general:      <GeneralTab      settings={settings} onUpdate={handleUpdate} />,
     account:      <AccountTab      settings={settings} onUpdate={handleUpdate} onChangePassword={handleChangePassword} onDeleteAccount={handleDeleteAccount} />,
-    privacy:      <PrivacyTab      settings={settings} onUpdate={handleUpdate} onDownloadData={handleDownloadData} />,
-    billing:      <BillingTab      userPlan={userPlan} onUpgrade={handleUpgradeToPro} onManageBilling={handleManageBilling} />,
+    privacy:      <PrivacyTab      settings={settings} saving={saving} onUpdate={handleUpdate} onDownloadData={handleDownloadData} />,
+    billing:      <BillingTab      onManageBilling={handleManageBilling} />,
     capabilities: <CapabilitiesTab settings={settings} onUpdate={handleUpdate} />,
     connectors:   <ConnectorsTab />,
     'api-keys':   <ApiKeysPage embedded/>,
@@ -1168,7 +1109,14 @@ export default function SettingsPage() {
                   exit={{ opacity: 0, x: -10 }}
                   transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 >
-                  {tabContent[activeTab]}
+                  {activeTab === 'privacy' && historyError && (
+                    <p role="alert" className="text-red-400 mb-4">Could not confirm the history preference. Please retry before starting a new chat.</p>
+                  )}
+                  {['general', 'privacy', 'capabilities'].includes(activeTab) && loadState !== 'ready'
+                    ? loadState === 'failed'
+                      ? <p role="alert">Could not load your preferences. <button className="text-accent" onClick={() => fetchSettings()}>Try again</button></p>
+                      : <p role="status">Loading your preferences…</p>
+                    : tabContent[activeTab]}
                 </motion.div>
               </AnimatePresence>
             </div>

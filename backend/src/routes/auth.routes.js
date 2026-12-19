@@ -1,3 +1,4 @@
+import { listApplications } from './careers.routes.js'
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { refreshEditorSession } from '../services/auth/editorSession.js'
@@ -191,6 +192,8 @@ function requireAdmin(req, res, next) {
   if (!isAdmin(req)) return res.status(403).json({ error: 'Admin access required' })
   next()
 }
+
+router.get('/admin/careers', requireAuth, requireAdmin, (req,res,next) => req.user?.viaApiKey ? res.sendStatus(403) : next(), listApplications)
 
 // List users (paginated, newest first). Optional ?status= and ?q= filters.
 router.get('/admin/users', requireAuth, requireAdmin, async (req, res, next) => {

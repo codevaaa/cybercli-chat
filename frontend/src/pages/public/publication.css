@@ -68,3 +68,15 @@
 
 /* Contain animated card entrances and decorative glows within the page. */
 .cv-company{overflow-x:clip}
+
+.policy-hub{padding:24px 0 36px}
+.policy-hub nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}
+.policy-hub nav a{padding:9px 15px;border:1px solid #ffffff2b;border-radius:22px;font-size:14px}
+.policy-hub nav a:hover,.policy-hub nav [aria-current]{color:#151312;background:#ffb48f}
+.policy-tip{display:grid;grid-template-columns:2fr 1fr;gap:32px;padding:clamp(20px,4vw,44px);border-radius:22px;background:linear-gradient(125deg,#392721,#201f1d);color:#fff7ef}
+.policy-tip h2{font:normal clamp(26px,3vw,38px)/1.15 Georgia;letter-spacing:-.03em;margin:16px 0}
+.policy-tip p{line-height:1.7;color:#ded4cb}.policy-tip small{font:12px monospace;letter-spacing:.1em;text-transform:uppercase;color:#ffb48f}
+.policy-tip a{display:flex;justify-content:space-between;gap:12px;padding:16px 0;border-bottom:1px solid #ffffff24}
+.policy-tip a:hover{color:#ffb48f}
+@media(max-width:760px){.policy-tip{grid-template-columns:1fr;gap:12px}}
+@media print{.policy-hub{display:none}}

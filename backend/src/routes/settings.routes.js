@@ -1,3 +1,4 @@
+import { responseLanguage } from '../lib/responseLanguage.js'
 import { Router } from 'express'
 import { requireAuth } from '../middleware/auth.js'
 import UserSettings from '../models/UserSettings.js'
@@ -28,7 +29,8 @@ router.patch('/', requireAuth, async (req, res) => {
       if (['user_id','_id','__v','createdAt','updatedAt','two_factor'].includes(key)) return true
       const type = UserSettings.schema.paths[key]?.instance
       const value = patch[key]
-      if (key === 'memories') return !Array.isArray(value) || value.some(item => typeof item !== 'string')
+      if (key === 'language') return !responseLanguage(value)
+      if (key === 'memories') return !Array.isArray(value) || value.length > 200 || value.some(item => typeof item !== 'string' || item.length > 2048)
       if (type === 'String') return typeof value !== 'string'
       if (type === 'Boolean') return typeof value !== 'boolean'
       if (type === 'Number') return !Number.isFinite(value)

@@ -6,6 +6,14 @@ import SEOHead, { StructuredData } from '@components/seo/SEOHead'
 
 export const BLOG_POSTS = [
   {
+    slug: 'testing-agent-workflows',
+    title: 'How to tell whether an AI agent finished the job',
+    excerpt: 'A release checklist, two very different success rates and a practical way to test what changed after an agent stopped working.',
+    author: 'Codeva Editorial', date: 'December 14, 2026', readTime: '2 min read',
+    category: 'Research', categoryColor: '#e8926b', gradient: 'from-[#442a21] to-[#111]',
+    image: '/codic/terminal.webp', tags: ['agents','evaluation','research'],
+  },
+  {
     slug: 'codeva-ecosystem-security-tools',
     title: 'Advanced Cybersecurity Ecosystem: Offensive and Defensive Developer-Level Tools Powered by Codeva',
     excerpt: 'Explore the suite of secure security modules and tools created under founder Chandan Pandey. A deep dive into offensive and defensive tools, agentic penetration testing, and code analysis hubs.',

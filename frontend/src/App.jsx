@@ -53,7 +53,6 @@ const CouncilModePage = lazy(() => import('@pages/public/CouncilModePage'))
 const UpgradePage = lazy(() => import('@pages/public/UpgradePage'))
 const ApiKeysPage = lazy(() => import('@pages/public/ApiKeysPage'))
 const HelpPage = lazy(() => import('@pages/public/HelpPage'))
-const ProvidersPage = lazy(() => import('@pages/public/ProvidersPage'))
 const ChromeExtensionPage = lazy(() => import('@pages/public/ChromeExtensionPage'))
 const ExtensionDocsPage = lazy(() => import('@pages/public/ExtensionDocsPage'))
 const CliLoginPage = lazy(() => import('@pages/public/CliLoginPage'))
@@ -89,7 +88,7 @@ const PlaygroundPage = lazy(() => import('@pages/app/PlaygroundPage'))
 
 const PUBLIC_PATHS = [
   '/', '/features', '/models', '/pricing', '/contact', '/about',
-  '/careers', '/affiliate', '/blog', '/docs', '/privacy-policy', '/codic', '/downloads/codic',
+  '/vscode-extension', '/careers', '/affiliate', '/blog', '/docs', '/privacy-policy', '/codic', '/downloads/codic',
   '/terms-of-service', '/cookie-policy', '/acceptable-use', '/gdpr',
   '/changelog', '/api-reference', '/developers', '/status', '/downloads',
   '/downloads/windows', '/downloads/linux', '/downloads/mac', '/chrome-extension', '/providers', '/help',
@@ -118,7 +117,7 @@ function App() {
     const isPublic =
       PUBLIC_PATHS.includes(location.pathname) ||
       AUTH_PATHS.some((p) => location.pathname.startsWith(p)) ||
-      location.pathname.startsWith('/blog/') ||
+      (location.pathname.startsWith('/blog/') || location.pathname.startsWith('/careers/')) ||
       location.pathname.startsWith('/docs/') ||
       location.pathname.startsWith('/features/') ||
       location.pathname.startsWith('/models/')
@@ -177,7 +176,7 @@ function App() {
   const isPublicRoute = () => {
     return PUBLIC_PATHS.includes(location.pathname)
       || AUTH_PATHS.some(p => location.pathname.startsWith(p))
-      || location.pathname.startsWith('/blog/')
+      || (location.pathname.startsWith('/blog/') || location.pathname.startsWith('/careers/'))
       || location.pathname.startsWith('/docs/')
       || location.pathname.startsWith('/features/')
       || location.pathname.startsWith('/models/')
@@ -202,6 +201,7 @@ function App() {
           <Route path="/pricing" element={<PublicLayout><PricingPage /></PublicLayout>} />
           <Route path="/contact" element={<PublicLayout><ContactPage /></PublicLayout>} />
           <Route path="/about" element={<PublicLayout><AboutPage /></PublicLayout>} />
+          <Route path="/careers/:role/:step?" element={<PublicLayout><CareersPage /></PublicLayout>} />
           <Route path="/careers" element={<PublicLayout><CareersPage /></PublicLayout>} />
           <Route path="/affiliate" element={<PublicLayout><AffiliatePage /></PublicLayout>} />
           <Route path="/blog" element={<PublicLayout><BlogPage /></PublicLayout>} />
@@ -241,8 +241,9 @@ function App() {
           <Route path="/upgrade" element={<UpgradePage />} />
           <Route path="/api-keys" element={<ApiKeysPage />} />
           <Route path="/help" element={<PublicLayout><HelpPage /></PublicLayout>} />
-          <Route path="/providers" element={<PublicLayout><ProvidersPage /></PublicLayout>} />
+          <Route path="/providers" element={<Navigate to="/status#providers" replace />} />
           <Route path="/chrome-extension" element={<PublicLayout><ChromeExtensionPage /></PublicLayout>} />
+          <Route path="/vscode-extension" element={<Navigate to="/docs/vscode-extension" replace />} />
           <Route path="/docs/vscode-extension" element={<PublicLayout><ExtensionDocsPage /></PublicLayout>} />
           <Route path="/login" element={<CliLoginPage />} />
           <Route path="/subscribe" element={<CliSubscribePage />} />

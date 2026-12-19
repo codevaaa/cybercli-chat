@@ -15,7 +15,7 @@ export default function ResponseActivity({ active, hasContent, details }) {
     <div className="mb-4 text-sm text-foreground-muted not-italic">
       {active && (
         <div role="status" aria-live="polite" className="flex items-center gap-2.5 py-1 text-accent">
-          <span className="response-activity-dots" aria-hidden="true"><i /><i /><i /></span>
+          <span className={hasContent ? 'response-writing' : 'response-activity-dots'} aria-hidden="true"><i /><i /><i /></span>
           <span>{hasContent ? 'Writing response' : 'Thinking'}</span>
           <span aria-hidden="true" className="text-xs tabular-nums text-foreground-muted">{seconds}s</span>
         </div>

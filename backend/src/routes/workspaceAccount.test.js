@@ -30,7 +30,7 @@ test('workspace preferences, profile changes and account cleanup stay scoped to 
     assert.equal(defaults.body.language,'en')
     const patch = {language:'hi',appearance:'system',display_name:'River',memories:['Short answers'],save_history:false}
     await client.patch('/settings').send(patch).expect(200)
-    for(const invalid of [{user_id:'other'},{appearance:'none'},{language:[]},{two_factor:true},{save_history:'false'},{memories:[1]},{}]){
+    for(const invalid of [{user_id:'other'},{appearance:'none'},{language:[]},{language:'xx'},{memories:['x'.repeat(2049)]},{two_factor:true},{save_history:'false'},{memories:[1]},{}]){
       await client.patch('/settings').send(invalid).expect(400)
     }
     const {body} = await client.get('/settings').expect(200)

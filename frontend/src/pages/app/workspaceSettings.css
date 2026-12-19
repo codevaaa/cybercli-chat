@@ -62,3 +62,12 @@
  .cv-setting-row>div:last-child>.flex{width:fit-content}
  .cv-settings-panel h2{font-size:32px}
 }
+
+.cv-settings-panel .cv-setting-row select,.cv-settings-menu>select{
+  min-height:42px;cursor:pointer;border:1px solid var(--border-medium);
+  background-color:var(--bg-tertiary);color:var(--text-primary);text-overflow:ellipsis
+}
+.cv-settings-panel select option,.cv-settings-menu select option{background:var(--bg-primary);color:var(--text-primary)}
+.cv-settings-panel .cv-setting-row select:focus-visible,.cv-settings-menu>select:focus-visible{outline:2px solid #d97757;outline-offset:3px}
+.cv-settings-panel .cv-setting-row:focus-within{background:color-mix(in srgb,#d97757 6%,transparent)}
+@media(max-width:720px){.cv-settings-panel .cv-setting-row select{width:100%;font-size:16px}}

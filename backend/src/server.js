@@ -19,6 +19,7 @@ import { fileURLToPath } from 'url'
 import authRoutes from './routes/auth.routes.js'
 import chatRoutes from './routes/chat.routes.js'
 import completionsRoutes from './routes/completions.routes.js'
+import careersRoutes from './routes/careers.routes.js'
 import modelsRoutes from './routes/models.routes.js'
 import settingsRoutes from './routes/settings.routes.js'
 import personasRoutes from './routes/personas.routes.js'
@@ -205,6 +206,7 @@ app.get('/', (req, res) => {
 app.use('/api/v1/auth', authRoutes)
 app.use('/api/v1/chat', chatRoutes)
 app.use('/api/v1/completions', completionsRoutes)
+app.use('/api/v1/careers', careersRoutes)
 app.use('/api/v1/models', modelsRoutes)
 app.use('/api/v1/settings', settingsRoutes)
 app.use('/api/v1/personas', personasRoutes)

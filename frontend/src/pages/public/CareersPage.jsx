@@ -1,155 +1,54 @@
-import CompanyHeader from './CompanyHeader'
-import { motion } from 'framer-motion'
-import { MapPin, Clock, DollarSign, Briefcase, ArrowRight, Users, Zap, Heart } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import ScrollReveal from '@components/ui/ScrollReveal'
-import SEOHead from '@components/seo/SEOHead'
-import { Tooltip } from '@components/ui/Tooltip'
+import {useState} from 'react'
+import {Link,useParams} from 'react-router-dom'
+import {useQuery} from '@tanstack/react-query'
+import api from '../../lib/api'
+import {Atlas,Group,Paths} from './Atlas'
 
-const OPEN_ROLES = [
-  {
-    title: 'Senior Frontend Engineer',
-    team: 'Engineering',
-    type: 'Full-time',
-    location: 'Remote',
-    salary: '$80K–$120K',
-    color: '#D97757',
-    desc: 'Lead the development of Codeva\'s React/Vite frontend. Expertise in Framer Motion, TailwindCSS, and SSE streaming required.',
-    skills: ['React', 'TypeScript', 'Framer Motion', 'TailwindCSS'],
-  },
-  {
-    title: 'AI/ML Engineer',
-    team: 'AI Gateway',
-    type: 'Full-time',
-    location: 'Remote',
-    salary: '$100K–$150K',
-    color: '#D97757',
-    desc: 'Design and optimize our multi-provider LLM routing system. Work on Council Mode inference, embedding pipelines, and fine-tuning.',
-    skills: ['Python', 'LangChain', 'Node.js', 'Vector DBs'],
-  },
-  {
-    title: 'Cybersecurity Researcher',
-    team: 'Security',
-    type: 'Contract/Full-time',
-    location: 'Remote',
-    salary: '$70K–$110K',
-    color: '#06B6D4',
-    desc: 'Conduct security research, write technical blog content, develop internal security tooling, and help shape our threat intelligence capabilities.',
-    skills: ['Penetration Testing', 'OSINT', 'Python', 'CVE Research'],
-  },
-  {
-    title: 'DevOps & Infrastructure Engineer',
-    team: 'Infrastructure',
-    type: 'Full-time',
-    location: 'Remote',
-    salary: '$90K–$130K',
-    color: '#10B981',
-    desc: 'Own our Render + Vercel deployment pipeline, MongoDB Atlas operations, Supabase administration, and CI/CD automation.',
-    skills: ['Docker', 'GitHub Actions', 'MongoDB', 'Redis'],
-  },
-]
-
-const BENEFITS = [
-  { icon: DollarSign, title: 'Competitive Pay', desc: 'Market-rate salaries with equity available for full-time roles' },
-  { icon: Heart, title: 'Health & Wellness', desc: 'Health coverage and mental wellness stipend' },
-  { icon: Users, title: 'Remote-First', desc: 'Work from anywhere. No mandatory office hours ever.' },
-  { icon: Zap, title: 'Equipment Allowance', desc: '$1,500 annual equipment and software allowance' },
-]
-
-export default function CareersPage() {
-  return (
-    <div className="cv-company">
-      {/* Header */}
-      <SEOHead title="Careers at Codeva" path="/careers"/>
-      <CompanyHeader page="careers"/>
-
-      {/* Benefits */}
-      <div className="section-padding mb-20">
-        <div className="container-custom">
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {BENEFITS.map((benefit, i) => (
-              <ScrollReveal key={benefit.title} delay={i * 0.08}>
-                <div className="card-glass p-6">
-                  <div className="w-10 h-10 rounded-xl bg-accent/15 flex items-center justify-center mb-4">
-                    <benefit.icon className="w-5 h-5 text-accent" />
-                  </div>
-                  <h3 className="text-sm font-semibold text-foreground-primary mb-1">{benefit.title}</h3>
-                  <p className="text-xs text-foreground-muted leading-relaxed">{benefit.desc}</p>
-                </div>
-              </ScrollReveal>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Open Roles */}
-      <div className="section-padding">
-        <div className="container-custom">
-          <ScrollReveal>
-            <h2 id="topic-0" className="text-3xl font-serif font-light text-foreground-primary mb-10">Open Positions</h2>
-          </ScrollReveal>
-          <div className="space-y-5">
-            {OPEN_ROLES.map((role, i) => (
-              <ScrollReveal key={role.title} delay={i * 0.08}>
-                <motion.div
-                  className="card-glass p-7 group"
-                  whileHover={{ y: -3, borderColor: `${role.color}30` }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-3 mb-3 flex-wrap">
-                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full border"
-                          style={{ color: role.color, borderColor: `${role.color}40`, background: `${role.color}12` }}>
-                          {role.team}
-                        </span>
-                        <span className="text-xs text-foreground-muted flex items-center gap-1">
-                          <Clock className="w-3 h-3" />{role.type}
-                        </span>
-                        <span className="text-xs text-foreground-muted flex items-center gap-1">
-                          <MapPin className="w-3 h-3" />{role.location}
-                        </span>
-                        <span className="text-xs text-foreground-muted flex items-center gap-1">
-                          <DollarSign className="w-3 h-3" />{role.salary}
-                        </span>
-                      </div>
-                      <h3 className="text-xl font-semibold text-foreground-primary mb-2 group-hover:text-accent transition-colors">{role.title}</h3>
-                      <p className="text-sm text-foreground-muted leading-relaxed mb-4">{role.desc}</p>
-                      <div className="flex flex-wrap gap-2">
-                        {role.skills.map(skill => (
-                          <span key={skill} className="text-xs px-2.5 py-1 rounded-md bg-background-secondary border border-border-subtle text-foreground-muted">
-                            {skill}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    <Tooltip content={`Apply for ${role.title}`} position="top">
-                      <Link
-                        to="/contact"
-                        className="btn-secondary text-sm whitespace-nowrap flex items-center gap-2 flex-shrink-0"
-                      >
-                        Apply now <ArrowRight className="w-4 h-4" />
-                      </Link>
-                    </Tooltip>
-                  </div>
-                </motion.div>
-              </ScrollReveal>
-            ))}
-          </div>
-
-          <ScrollReveal delay={0.2}>
-            <div className="mt-12 text-center card-glass p-10 max-w-2xl mx-auto">
-              <h3 className="text-xl font-semibold text-foreground-primary mb-2">Don't see your role?</h3>
-              <p className="text-sm text-foreground-muted mb-6">We're always looking for exceptional people. Send us a note about what you'd love to work on.</p>
-              <Tooltip content="Contact us">
-                <Link to="/contact" className="btn-primary inline-flex">
-                  Get in touch <ArrowRight className="w-4 h-4" />
-                </Link>
-              </Tooltip>
-            </div>
-          </ScrollReveal>
-        </div>
-      </div>
-    </div>
-  )
+function Application({role}){
+  const [state,setState]=useState('')
+  async function submit(e){
+    e.preventDefault()
+    if(state==='sending')return
+    const fields=Object.fromEntries(new FormData(e.currentTarget))
+    setState('sending')
+    try{
+      const {data}=await api.post('/careers',{...fields,role:role.slug,consent:fields.consent==='on'})
+      if(!data?.received)throw new Error()
+      setState('received')
+    }catch(error){setState(error.response?.data?.error||'Could not send your application. Please retry.')}
+  }
+  return <Group title={state==='received'?'Application received':'Your application'}>
+    {state==='received'?<p role="status">We keep the first submission for this email and role. For corrections, <Link className="at-note" to="/contact">contact us</Link>.</p>:
+    <form className="at-form" onSubmit={submit}>
+      <label>Full name<input autoComplete="name" name="name" required maxLength={100}/></label>
+      <label>Email<input type="email" autoComplete="email" name="email" required maxLength={254}/></label>
+      <label>Portfolio or résumé link (optional)<input type="url" name="portfolio" pattern="https://.*" placeholder="https://" maxLength={512}/></label>
+      <label>Describe a project and your contribution<textarea rows={6} name="note" minLength={30} maxLength={2000} required/></label>
+      <p>Use 30–2,000 characters. Leave out confidential work and sensitive personal information. Only your first application per email and role is saved.</p>
+      <label style={{display:'block'}}><input type="checkbox" name="consent" required/> I agree to Codeva storing my application and contacting me about recruitment. <Link className="at-note" to="/privacy-policy">Privacy policy</Link></label>
+      <button disabled={state==='sending'}>{state==='sending'?'Submitting…':'Submit application'}</button>
+      {state&&state!=='sending'&&<p role="alert">{state}</p>}
+    </form>}
+  </Group>
+}
+export default function CareersPage(){
+  const {role,step}=useParams()
+  const jobs=useQuery({queryKey:['careers'],queryFn:async({signal})=>(await api.get('/careers',{signal})).data.roles,retry:1})
+  const selected=jobs.data?.find(r=>r.slug===role)
+  const positions=jobs.data?.filter(r=>r.slug!=='general')||[]
+  const apply=step==='apply'
+  return <Atlas title={selected?.title||'Careers at Codeva'} category="Company / Careers" art="brain" path={role?'/careers/'+role:'/careers'}
+    summary={selected?.description||'Explore the work behind Codeva, from the first words in a chat to the tools developers use in their editor.'}
+    actions={role?[['All roles','/careers']]:[['Meet the team','/about']]}>
+    {jobs.isPending?<p role="status">Loading roles…</p>:jobs.isError?<button onClick={()=>jobs.refetch()}>Listings unavailable · Retry</button>:
+      !role?<><Group title="Open roles">
+        {!positions.length&&<p>There are no published vacancies right now. You can still tell us about your work.</p>}
+        {jobs.data.map(r=><Link className="at-row" key={r.slug} to={'/careers/'+r.slug}><strong>{r.title}</strong><span>{[r.type,r.location].filter(Boolean).join(' · ')||'Future opportunities'}</span><span className="at-note">View details ↗</span></Link>)}
+      </Group><Group title="Get to know the work"><Paths items={[['Model routing','Explore the choices a developer makes before sending a request.','/models'],['Desktop tools','See how local repositories fit into Codic.','/codic'],['Research','Read about evaluating AI work.','/blog']]}/></Group></>:
+      !selected||step&&!apply?<p role="alert">This page is unavailable. Check the current list of roles.</p>:
+      apply?<Application key={role} role={selected}/>:<Group title={[selected.type,selected.location].filter(Boolean).join(' · ')||'Expressions of interest'}>
+        <p>Pick one example of your work. Describe the problem, the decision you made and how you checked the result. You can include a public link.</p>
+        <div className="at-actions"><Link to={'/careers/'+role+'/apply'}>Start application</Link></div>
+      </Group>}
+  </Atlas>
 }

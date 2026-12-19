@@ -1,3 +1,4 @@
+import { LANGUAGES, speechLocale } from '../../lib/languages.js'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Settings, Mic, MicOff, PhoneOff, Check, Download, AudioLines } from 'lucide-react'
@@ -237,7 +238,7 @@ export default function VoiceChatPage() {
         },
         body: JSON.stringify({
           messages: [
-            { role: 'system', content: brain.prompt, _skip_inject: true },
+            { role: 'system', content: brain.prompt + '\nPreferred response language is ' + (LANGUAGES.find(l=>l.code===localStorage.getItem('user_language'))?.name || 'the language of the speaker') + '.', _skip_inject: true },
             ...messagesRef.current.map(m => ({ role: m.role, content: m.content })),
           ],
           model: 'auto',
@@ -312,18 +313,7 @@ export default function VoiceChatPage() {
 
     // Language detection
     const savedLang = localStorage.getItem('user_language') || 'EN'
-    const langMap = { EN: 'en-US', HI: 'hi-IN', FR: 'fr-FR', DE: 'de-DE', ID: 'id-ID', ES: 'es-ES', IT: 'it-IT', JA: 'ja-JP', KO: 'ko-KR', PT: 'pt-BR', UR: 'ur-PK' }
-    let lang = langMap[savedLang.toUpperCase()] || 'en-US'
-    // Auto-detect Indian English users
-    if (savedLang.toUpperCase() === 'EN') {
-      const navLang = (navigator.language || '').toLowerCase()
-      if (navLang.startsWith('hi') || navLang.startsWith('ur')) {
-        lang = 'hi-IN'
-      } else if (navLang.includes('in') || navLang.includes('-in')) {
-        lang = 'en-IN'
-      }
-    }
-    rec.lang = lang
+    rec.lang = speechLocale(savedLang)
 
     const current = () => recognitionRef.current === rec && stepRef.current === 'active'
     rec.onstart = () => {

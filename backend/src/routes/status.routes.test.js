@@ -51,7 +51,10 @@ app.use('/status', statusRouter)
 
 test('public status distinguishes provider configuration from completion availability', async () => {
   const originalFetch = globalThis.fetch
-  globalThis.fetch = async input => {
+  let fetches = 0
+  globalThis.fetch = async (input,options) => {
+    assert.equal(options.redirect,'error')
+    fetches++
     const url = String(input)
     if (url.includes('openrouter.ai')) return new Response('{}', { status: 200 })
     if (url.includes('100milionseek.top')) return new Response('{}', { status: 200 })
@@ -62,7 +65,9 @@ test('public status distinguishes provider configuration from completion availab
   }
 
   try {
-    const response = await request(app).get('/status').expect(200)
+    const [response,second] = await Promise.all([1,2].map(()=>request(app).get('/status').expect(200)))
+    assert.deepEqual(second.body,response.body)
+    assert.equal(fetches,5)
     assert.equal(response.body.overall, 'unknown')
     assert.equal(response.body.availability, 'unverified')
     assert.deepEqual(response.body.verification, {

@@ -1,3 +1,4 @@
+import { languageName } from '../lib/languages.js'
 /**
  * settingsStore — Global Zustand store for user settings (theme, language, font).
  * Replaces scattered localStorage reads with a single reactive source of truth.
@@ -43,7 +44,7 @@ const useSettingsStore = create(
         localStorage.setItem('user_language_name', name || code)
         set({ language: code, languageName: name || code })
         // Sync to backend
-        if (sync) api.patch('/settings', { language: code.toLowerCase() }).catch(() => {})
+        if (sync) return api.patch('/settings', { language: code.toLowerCase() }).then(()=>true,()=>false)
       },
 
       /**
@@ -107,6 +108,8 @@ const useSettingsStore = create(
           if (data.language) {
             const code = data.language.toUpperCase()
             updates.language = code
+            updates.languageName = languageName(code)
+            localStorage.setItem('user_language_name',updates.languageName)
             localStorage.setItem('user_language', code)
           }
           if (data.chat_font) {

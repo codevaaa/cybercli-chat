@@ -1,33 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import Terminal from '../public/codic/Terminal'
+import '../public/codic/launch.css'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Pause, Play, ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import { MotionConfig } from 'framer-motion'
 import { CodevaMark } from '../../components/ui/CodevaLogo'
 import { authFlowQuery } from '../../lib/authFlow.js'
 import './authScene.css'
-
-// Keep the sign-in controls independent of the WebGL bundle and GPU support.
-function Sculpture() {
-  const host = useRef(null)
-  const [paused, setPaused] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true)
-  const pausedRef = useRef(paused)
-  useEffect(() => { pausedRef.current = paused }, [paused])
-  useEffect(() => {
-    if (!window.WebGL2RenderingContext) return
-    const element = host.current
-    let stopped = false, cleanup
-    import('./authSculpture.js').then(({ createSculpture }) => {
-      if (!stopped) cleanup = createSculpture(element, pausedRef)
-    }).catch(() => { /* CSS artwork remains visible when WebGL is unavailable. */ })
-    return () => { stopped = true; cleanup?.() }
-  }, [])
-  return <div className="auth-piece" ref={host}>
-    <div className="auth-wire" aria-hidden="true">{Array.from({length:22},(_,i)=><i key={i} style={{transform:'rotate(' + i*8 + 'deg) rotateX(52deg)'}} />)}</div>
-    <button type="button" aria-label={paused?'Play animation':'Pause animation'} onClick={()=>setPaused(p=>!p)}>
-      {paused ? <Play size={14}/> : <Pause size={14}/>}
-    </button>
-  </div>
-}
 
 export default function AuthScene({ children, legacy = false }) {
   const [params] = useSearchParams()
@@ -42,7 +20,7 @@ export default function AuthScene({ children, legacy = false }) {
     <main className={'auth-scene'+(legacy?' auth-legacy':'')}>
       <aside className="auth-art">
         <Link to="/" className="auth-wordmark" aria-label="Codeva home"><CodevaMark size={34}/>Codeva</Link>
-        <Sculpture/>
+        <div className="auth-computer"><Terminal/></div>
         <div className="auth-caption">
           <strong>{label==='Codic' ? <>From browser<br/>to <em>desktop.</em></> : <>Pick up where<br/>you <em>left off.</em></>}</strong>
           <p>{label==='Codic' ? 'Sign in here, then open Codic on this device.' : 'One account for chat, projects and Codic.'}</p>
