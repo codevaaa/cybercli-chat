@@ -70,6 +70,25 @@ it('revokes access when the settings page closes', async () => {
   expect(api.apply).not.toHaveBeenCalled()
 })
 
+it('keeps a proposed command separate from choosing and applying a window action', async () => {
+  const input = host.querySelector('input')!
+  const type = (text: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,text)
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  await type('maximize and minimize')
+  await click('Choose window')
+  expect(api.choose).not.toHaveBeenCalled()
+  await type('window bada karo')
+  expect(api.choose).not.toHaveBeenCalled()
+  await click('Choose window')
+  expect(host.textContent).toContain('Maximize · Paint')
+  await tick(); await tick(); await tick()
+  expect(api.apply).not.toHaveBeenCalled()
+  await click('Stop')
+  expect(host.querySelector('input')!.value).toBe('')
+})
+
 it('revokes pending access from the global shortcut and allows clearing activity', async () => {
   await click('Choose window')
   await click('Continue')
