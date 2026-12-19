@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { matchesUpdateManifest, mayRestartWhenIdle, isNewStableVersion, startUpdateSchedule, updateFailureMessage } from './updateFeed.js'
+import { updateRecovery, acceptsDownload, matchesUpdateManifest, mayRestartWhenIdle, isNewStableVersion, startUpdateSchedule, updateFailureMessage } from './updateFeed.js'
 import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, inspectCodicUpdateCatalog } from './updateFeed.js'
 
 const sha512 = Buffer.alloc(64, 7).toString('base64')
@@ -84,5 +84,32 @@ describe('Codic update feed readiness', () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ windows: { available: false, signed: false } }))
     await expect(fetchCodicUpdateFeedReadiness('https://api.example.test/catalog', fetcher))
       .resolves.toEqual({ ready: false, version: null, sha512: null })
+  })
+})
+
+describe('download recovery', () => {
+  it.each([
+    ['ERR_UPDATER_INVALID_SIGNATURE', /publisher/],
+    ['ERR_CHECKSUM_MISMATCH', /integrity/],
+    ['ERR_CODIC_RELEASE_CHANGED', /catalog/],
+    ['ENOSPC', /disk space/],
+  ] as const)('shows safe recovery for %s', (code, message) => {
+    const hint = updateRecovery({code, message:'https://private.invalid/?token=private'})
+    expect(hint).toMatch(message)
+    expect(hint).not.toContain('private')
+  })
+  it('recognizes wrapped disk and digest errors without reflecting their details', () => {
+    expect(updateRecovery(new Error('ENOSPC: writing private file'))).toContain('disk space')
+    expect(updateRecovery(new Error('sha512 checksum mismatch: private'))).toContain('integrity')
+    expect(updateRecovery({code:'ECONNRESET'})).toBeNull()
+    expect(updateRecovery(null)).toBeNull()
+  })
+  it('rejects a late completion after an interruption, an unsigned client and changed versions', () => {
+    const state = { canAutoUpdate:true, phase:'downloading' as const, latestVersion:'1.0.1' }
+    expect(acceptsDownload(state, true, '1.0.1')).toBe(true)
+    expect(acceptsDownload({...state,phase:'error'}, true, '1.0.1')).toBe(false)
+    expect(acceptsDownload({...state,canAutoUpdate:false}, true, '1.0.1')).toBe(false)
+    expect(acceptsDownload(state, false, '1.0.1')).toBe(false)
+    expect(acceptsDownload(state, true, '1.0.2')).toBe(false)
   })
 })

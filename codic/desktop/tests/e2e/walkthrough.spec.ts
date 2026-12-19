@@ -480,6 +480,7 @@ test('packaged workbench sends voice and selected project context, reviews and a
   await expect(page.locator('.cx-turn-preview')).toBeVisible()
   await page.screenshot({path:path.join(shots,'timeline.png')})
   page.setDefaultTimeout(7000)
+  let partialRequests = 0
   const local=createServer(async(req,res)=>{
     if(req.headers.authorization!=='Bearer local-fixture') {res.writeHead(401);res.end();return}
     if(req.url==='/v1/models'){res.end(JSON.stringify({data:[{id:'fixture-model',context_length:65536}]}));return}
@@ -487,6 +488,12 @@ test('packaged workbench sends voice and selected project context, reviews and a
     for await(const part of req) body+=part
     const request=JSON.parse(body)
     if(req.url!=='/v1/chat/completions'||request.model!=='fixture-model'){res.writeHead(400);res.end();return}
+    if (JSON.stringify(request.messages).includes('Exercise interrupted stream')) {
+      partialRequests++
+      res.writeHead(200,{'Content-Type':'text/event-stream'})
+      res.end('data: '+JSON.stringify({choices:[{delta:{content:'First fragment only'}}]})+'\n\n')
+      return
+    }
     if(!JSON.stringify(request.messages).includes('Reading fixture 27.')){res.writeHead(422);res.end();return}
     const result=request.messages.find((m:any)=>m.tool_call_id==='read-demo')
     const choice=result?{delta:{content:result.content.includes('Checked by Codic')?'Local provider read review.txt':'Unexpected file'},finish_reason:'stop'}:
@@ -582,6 +589,14 @@ test('packaged workbench sends voice and selected project context, reviews and a
       return (await response.json()).totals
     }).toEqual({requests:2,inputTokens:24,outputTokens:8})
     await page.screenshot({path:path.join(shots,'endpoint-chat.png')})
+    await message.fill('Exercise interrupted stream')
+    await composer.getByRole('button',{name:'Submit message'}).click()
+    await expect(chat.getByRole('alert').filter({hasText:'partial reply'})).toBeVisible()
+    await expect(chat.getByText('First fragment only',{exact:true})).toHaveCount(1)
+    await chat.getByRole('button',{name:'Draft a follow-up'}).click()
+    await expect(message).toHaveValue(/Continue from the last complete point/)
+    expect(partialRequests).toBe(1)
+    await message.fill('')
   } finally {page.setDefaultTimeout(0);local.closeAllConnections();local.close()}
   await page.locator('.cx-sidebar .cx-account-chip').click()
   await page.screenshot({ path: path.join(shots, 'profile-menu.png') })

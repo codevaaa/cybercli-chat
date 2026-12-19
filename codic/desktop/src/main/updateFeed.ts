@@ -1,5 +1,20 @@
 import type { CodicUpdateCheck } from '../shared/contracts.js'
 
+export function updateRecovery(error: unknown) {
+  const { code, message } = error && typeof error === 'object'
+    ? error as { code?: unknown; message?: unknown } : {}
+  const details = typeof message === 'string' ? message : ''
+  if (code === 'ERR_UPDATER_INVALID_SIGNATURE') return 'Codic could not verify the installer publisher. Keep your current version and contact support.'
+  if (code === 'ERR_CHECKSUM_MISMATCH' || /checksum mismatch/i.test(details)) return 'The download failed its integrity check. Keep your current version and check for updates again in Settings.'
+  if (code === 'ENOSPC' || /\bENOSPC\b|no space left on device/i.test(details)) return 'There is not enough disk space for the update. Free some space, then check for updates again in Settings.'
+  if (code === 'ERR_CODIC_RELEASE_CHANGED') return 'The downloaded release does not match the catalog. Keep your current version and check for updates again in Settings.'
+  return null
+}
+
+export function acceptsDownload(state: Pick<CodicUpdateCheck, 'canAutoUpdate' | 'phase' | 'latestVersion'>, verified: boolean, version: string) {
+  return verified && state.canAutoUpdate && state.phase === 'downloading' && !!version && version === state.latestVersion
+}
+
 // Updater errors can include the download URL and response body. Keep those out of notifications.
 export function updateFailureMessage(phase: CodicUpdateCheck['phase'], retryIn: number | null) {
   const failure = phase === 'downloading' ? 'The update download failed.'

@@ -42,6 +42,7 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
   const [goalDraft, setGoalDraft] = useState('')
   const [budgetDraft, setBudgetDraft] = useState<number | ''>('')
   const [checkpoints, setCheckpoints] = useState<Array<{ seq: number; label: string; turnId: string }>>([])
+  const recoveryComposer = useRef<{ suggest(text: string): void }>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const thread = state.threads[threadId]
   const turns = threadItems(state, threadId)
@@ -249,7 +250,17 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
                 </div>
               )}
               {status === 'interrupted' && <div className="cx-banner">Turn interrupted.</div>}
-              {status === 'failed' && <div className="cx-banner cx-error" role="alert">Turn failed{error ? `: ${error}` : '.'}</div>}
+              {status === 'failed' && <div className="cx-banner cx-error" role="alert">
+                <span>Turn failed. {error}</span>{' '}
+                {error?.startsWith('Custom provider returned HTTP') &&
+                  <a className="cx-link" href="#/settings/gateways">Review provider</a>}
+                {error?.startsWith('Sign in to your Codeva account') &&
+                  <a className="cx-link" href="#/login">Sign in</a>}
+                {!activeTurn && turn.id === turns.at(-1)?.turn.id && items.some(item => item.type === 'agentMessage' && item.text.trim()) &&
+                  <button className="cx-link" type="button" onClick={() => recoveryComposer.current?.suggest('Continue from the last complete point in the partial reply. Check any previous actions before repeating them.')}>
+                    Draft a follow-up
+                  </button>}
+              </div>}
             </section>
           ))}
           {activeTurn && <div className="cx-working" aria-live="polite">Working...</div>}
@@ -269,7 +280,7 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
         </div>)}
       </div>}
       <ProviderStatusBanner />
-      <Composer browserPreview={browserPreview} onRemovePreview={onRemovePreview} onGoal={openGoal} draftKey={threadId} threadModel={thread?.model} cwd={thread?.cwd ?? null} running={!!activeTurn} onSubmit={onSubmit} onSlash={onSlash} onStop={() => void interrupt(threadId).catch((e) => setNotice(String(e.message)))}
+      <Composer composerRef={recoveryComposer} browserPreview={browserPreview} onRemovePreview={onRemovePreview} onGoal={openGoal} draftKey={threadId} threadModel={thread?.model} cwd={thread?.cwd ?? null} running={!!activeTurn} onSubmit={onSubmit} onSlash={onSlash} onStop={() => void interrupt(threadId).catch((e) => setNotice(String(e.message)))}
         contextUsage={usage ? { used: usage.totalTokens, window: usage.contextWindow } : null} />
     </div>
   )

@@ -142,6 +142,20 @@ describe('LocalEngine turns', () => {
     expect(last).toMatchObject({ type: 'plan', text: '1. do it' })
   })
 
+  it('keeps partial output once without retry and carries it into a user-initiated follow-up', async () => {
+    const h = setup()
+    const { thread } = await h.engine.request('thread/start', { cwd: CWD }) as any
+    await h.engine.request('turn/start', { threadId: thread.id, input: text('question') })
+    h.feed(h.started[0].taskId, agent({ type: 'text', text: 'Partial output' }),
+      { type: 'run_finished', runId: 'r', reason: 'error', error: 'incomplete reply' })
+    const turn = threadItems(h.state(), thread.id)[0]
+    expect(turn.status).toBe('failed')
+    expect(turn.items.filter(item => item.type === 'agentMessage')).toMatchObject([{ text: 'Partial output' }])
+    expect(h.started).toHaveLength(1)
+    await h.engine.request('turn/start', { threadId: thread.id, input: text('continue') })
+    expect(h.started[1].messages.filter((m: { role:string }) => m.role === 'assistant')).toEqual([{ role:'assistant', content:'Partial output' }])
+  })
+
   it('reports failures with a provider-unavailable message', async () => {
     const h = setup()
     const { thread } = await h.engine.request('thread/start', { cwd: CWD }) as any
@@ -306,6 +320,9 @@ describe('helpers', () => {
   })
   it('explains run errors', () => {
     expect(describeRunError('HTTP 503 upstream')).toMatch(/unavailable/)
+    expect(describeRunError('Endpoint returned HTTP 401. Details from provider')).toMatch(/Settings → Providers/)
+    expect(describeRunError('Endpoint returned HTTP 429. Details from provider')).toMatch(/provider quota/)
+    expect(describeRunError('Endpoint returned HTTP 402. Details from provider')).toMatch(/billing/)
     expect(describeRunError('401 Unauthorized')).toMatch(/Sign in/)
     expect(describeRunError('429 rate limit')).toMatch(/usage limit/)
     expect(describeRunError('')).toBe('The task stopped before it finished.')

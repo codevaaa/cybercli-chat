@@ -86,10 +86,11 @@ const unsupported = (what: string) => new Error(`${what} is not available in thi
 /** Turns a raw gateway or network failure into text the user can act on. */
 export function describeRunError(message: string | undefined): string {
   const raw = (message ?? '').trim()
-  const endpoint = raw.match(/^Endpoint returned HTTP (\d{3})\.?$/)
+  const endpoint = raw.match(/^Endpoint returned HTTP (\d{3})(?:\.|$)/)
   if (endpoint) {
     const code = Number(endpoint[1])
     const detail = [401,403].includes(code) ? 'Check its API key and model permissions in Settings → Providers.'
+      : code === 402 ? 'Check billing or the balance on your provider account.'
       : code === 404 ? 'Check the base URL and full model ID in Settings → Providers.'
       : code === 429 ? 'Check the provider quota or try again later.'
       : 'Check model availability and tool support, or try another model.'

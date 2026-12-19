@@ -23,7 +23,7 @@ import { MIN_WINDOW } from '../shared/layout.js'
 import { findCodicAuthCallback, parseCodicAuthCallback } from '../shared/authHandoff.js'
 import { listThreadSummaries, loadThreadHistory } from './history.js'
 import { toCodicApiPlatform } from './device-platform.js'
-import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule, updateFailureMessage } from './updateFeed.js'
+import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule, updateFailureMessage, updateRecovery, acceptsDownload } from './updateFeed.js'
 import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses, countSpawnFailure, workspaceActivity, cancelQueuedCommands } from './workspace-tools.js'
 import { listProjectFiles, resolveInsideProject, searchProject } from './projectFiles.js'
 import { EDITORS, FILE_MANAGER_ID, isShellSafePath, probeEditors, editorLauncher } from './editors.js'
@@ -174,7 +174,9 @@ const scheduleUpdateRetry = (error: unknown) => {
 const handleUpdateError = (error: unknown) => {
   // electron-updater can both emit an error and reject the same operation.
   if (codicUpdateState.phase === 'error') return codicUpdateState
-  if (codicUpdateState.phase === 'checking' && isUnpublishedUpdateError(error)) {
+  verifiedUpdate = false
+  const recovery = updateRecovery(error)
+  if (!recovery && codicUpdateState.phase === 'checking' && isUnpublishedUpdateError(error)) {
     clearUpdateRetry(true)
     return emitUpdateState({
       phase: 'not-available', available: false, latestVersion: app.getVersion(), percent: null,
@@ -182,10 +184,10 @@ const handleUpdateError = (error: unknown) => {
       message: 'No update has been published for this Codic build yet.',
     })
   }
-  const retryIn = scheduleUpdateRetry(error)
+  const retryIn = recovery ? null : scheduleUpdateRetry(error)
   return emitUpdateState({
     phase: 'error', available: false, percent: null, transferredBytes: null, totalBytes: null, bytesPerSecond: null,
-    message: updateFailureMessage(codicUpdateState.phase, retryIn),
+    message: recovery ?? updateFailureMessage(codicUpdateState.phase, retryIn),
   })
 }
 
@@ -215,16 +217,25 @@ const configureAutoUpdater = () => {
       bytesPerSecond: null, message: `Codic ${app.getVersion()} is up to date.`,
     })
   })
-  autoUpdater.on('download-progress', (progress) => emitUpdateState({
-    phase: 'downloading', available: true, percent: Math.max(0, Math.min(100, progress.percent)),
-    transferredBytes: progress.transferred, totalBytes: progress.total, bytesPerSecond: progress.bytesPerSecond,
-    message: `Downloading Codic ${codicUpdateState.latestVersion || ''}… ${Math.round(progress.percent)}%`,
-  }))
-  autoUpdater.on('update-downloaded', (info) => emitUpdateState({
-    phase: 'downloaded', available: true, latestVersion: info.version, percent: 100,
-    transferredBytes: codicUpdateState.totalBytes, bytesPerSecond: 0,
-    message: `Codic ${info.version} is downloaded and ready to install.`,
-  }))
+  autoUpdater.on('download-progress', (progress) => {
+    if (!verifiedUpdate || codicUpdateState.phase !== 'downloading') return
+    emitUpdateState({
+      phase: 'downloading', available: true, percent: Math.max(0, Math.min(100, progress.percent)),
+      transferredBytes: progress.transferred, totalBytes: progress.total, bytesPerSecond: progress.bytesPerSecond,
+      message: `Downloading Codic ${codicUpdateState.latestVersion || ''}… ${Math.round(progress.percent)}%`,
+    })
+  })
+  autoUpdater.on('update-downloaded', (info) => {
+    if (!acceptsDownload(codicUpdateState, verifiedUpdate, info.version)) {
+      if (codicUpdateState.phase === 'downloading') handleUpdateError({ code:'ERR_CODIC_RELEASE_CHANGED' })
+      return
+    }
+    emitUpdateState({
+      phase: 'downloaded', available: true, latestVersion: info.version, percent: 100,
+      transferredBytes: codicUpdateState.totalBytes, bytesPerSecond: 0,
+      message: `Codic ${info.version} is downloaded and ready to install.`,
+    })
+  })
   autoUpdater.on('error', handleUpdateError)
 }
 

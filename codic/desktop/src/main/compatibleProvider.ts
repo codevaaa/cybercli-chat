@@ -202,7 +202,7 @@ export class CompatibleProvider implements LLMProvider {
     } catch(e) {
       // Provider errors may echo prompts or secrets. Only return our local diagnostics.
       const status=e instanceof EndpointFailure ? e.message : ''
-      yield {type:'done',reason:'error',error:signal.aborted?'Endpoint timed out or was cancelled.':status||'The endpoint did not return a complete Chat Completions response. Check the model and its tool support.'}
+      yield {type:'done',reason:'error',error:hasText?'The provider stopped before the reply was complete. Review the partial reply before continuing.':signal.aborted?'Endpoint timed out or was cancelled.':status||'The endpoint did not return a complete Chat Completions response. Check the model and its tool support.'}
     }
   }
 }

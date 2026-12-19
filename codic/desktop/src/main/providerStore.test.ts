@@ -233,3 +233,16 @@ it.each([
   expect(JSON.stringify(result.value)).not.toContain('secret data')
   expect(request).toHaveBeenCalledTimes(1)
 })
+
+it('preserves partial text without replaying an incomplete stream or dispatching its pending tool',async()=>{
+  const store=setup()
+  await store.change('save',input)
+  const provider=store.resolve('endpoint:local:b').provider
+  const delta={content:'Partial output',tool_calls:[{index:0,function:{name:'read_file',arguments:'{}'}}]}
+  const fetcher=vi.fn(async()=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\n'))
+  vi.stubGlobal('fetch',fetcher)
+  const chunks=[]
+  for await (const chunk of provider.chat({model:'b',messages:[]})) chunks.push(chunk)
+  expect(chunks).toEqual([{type:'text',text:'Partial output'},{type:'done',reason:'error',error:expect.stringContaining('partial reply')}])
+  expect(fetcher).toHaveBeenCalledOnce()
+})
