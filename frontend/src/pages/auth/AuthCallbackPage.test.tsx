@@ -9,18 +9,28 @@ const auth = vi.hoisted(() => ({
   session: { access_token: 'test-fixture', refresh_token: 'test-refresh' },
 }))
 vi.mock('../../stores/authStore.js', () => ({ useAuthStore: Object.assign(() => auth, { getState: () => auth }) }))
-const transfer = vi.hoisted(() => ({missingProof:false,clear:vi.fn()}))
+const transfer = vi.hoisted(() => ({missingProof:false,clear:vi.fn(),takeRelayKey:vi.fn()}))
 vi.mock('../../lib/desktopAuthStorage.js',()=>({transfer}))
 vi.mock('../../lib/supabase.js', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { ...auth.session } } }) } } }))
 let root: Root, host: HTMLDivElement
 const challenge = 'b'.repeat(43)
+const launch = vi.fn()
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  // jsdom's Location is non-configurable and cannot open an OS protocol.
+  launch.mockReset()
+  vi.stubGlobal('window', new Proxy(window, {
+    get(target, key) {
+      if (key !== 'location') return Reflect.get(target, key)
+      return { ...target.location, assign: launch }
+    },
+  }))
   window.history.replaceState(null, '', '/auth/callback?redirect=codic&challenge=' + challenge)
   auth.session.access_token = 'test-fixture'
   auth.initialize.mockReset()
   transfer.missingProof=false
+  transfer.takeRelayKey.mockReset()
   vi.stubGlobal('fetch', vi.fn())
   host = document.createElement('div')
   document.body.append(host)
@@ -39,6 +49,124 @@ async function mount() {
   await act(async () => root.render(<MemoryRouter><AuthCallbackPage /></MemoryRouter>))
 }
 
+const relayKey = '_'.repeat(43)
+const ticket = 'z'.repeat(43)
+const connect = async () => {
+  const button = [...host.querySelectorAll('button')].find(b => b.textContent === 'Connect this computer')!
+  await act(async () => button.click())
+}
+const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+async function blockedLoopback(expiresIn = 120) {
+  vi.useFakeTimers()
+  window.history.replaceState(null, '', window.location.href + '&port=45555')
+  transfer.takeRelayKey.mockReturnValueOnce(relayKey)
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ticket, expiresIn })).mockRejectedValueOnce(Error('blocked'))
+  await mount()
+}
+
+it('requires a code match before sending and waits for desktop confirmation without copying', async () => {
+  await blockedLoopback()
+  expect(transfer.takeRelayKey).toHaveBeenCalledWith(challenge)
+  expect(host.querySelector('code')?.textContent).toBe(challenge.slice(0, 8))
+  expect(host.textContent).not.toContain(relayKey)
+  expect(host.textContent).not.toContain('Open Codic')
+  await tick(2500)
+  expect(fetch).toHaveBeenCalledTimes(2)
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({ saved: true }))
+  await connect()
+  const options = {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
+  }
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringMatching(/\/codic\/auth-handoffs\/relay$/), expect.objectContaining({
+    ...options, body: JSON.stringify({ challenge, ticket, relayKey }),
+  }))
+  expect(host.textContent).toContain('Waiting for Codic')
+  expect(host.textContent).toContain('Open Codic')
+  expect(host.textContent).not.toContain('Copy sign-in link')
+  await tick(1999)
+  expect(fetch).toHaveBeenCalledTimes(3)
+  await tick(1)
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringMatching(/\/codic\/auth-handoffs\/status$/), expect.objectContaining({
+    ...options, body: JSON.stringify({ ticket }),
+  }))
+  expect(host.textContent).not.toContain('Codic is connected')
+  await tick(2000)
+  expect(host.textContent).toContain('Codic is connected')
+  expect(host.textContent).not.toContain('Open Codic')
+  await tick(120_000)
+  expect(fetch).toHaveBeenCalledTimes(5)
+  expect(launch).not.toHaveBeenCalled()
+  expect(host.textContent).toContain('Codic is connected')
+})
+
+it('retains the old return path when the server has no relay', async () => {
+  await blockedLoopback()
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 }))
+  await connect()
+  expect(host.textContent).toContain('Open Codic')
+  expect(host.textContent).toContain('Copy sign-in link')
+  await tick(4000)
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(launch).toHaveBeenCalledExactlyOnceWith('codic://auth/callback?ticket=' + ticket)
+})
+
+it('does not launch a consumed or cancelled ticket', async () => {
+  await blockedLoopback()
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 410 }))
+  await connect()
+  expect(host.textContent).toContain('This Codic link expired')
+  expect(launch).not.toHaveBeenCalled()
+  expect(host.textContent).not.toContain('Open Codic')
+  expect(host.textContent).not.toContain('Copy sign-in link')
+})
+
+it('uses the same confirmation without a loopback port and retries transient status failures', async () => {
+  vi.useFakeTimers()
+  transfer.takeRelayKey.mockReturnValueOnce(relayKey)
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ticket }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ saved: 'true' }))
+    .mockResolvedValueOnce(Response.json({ saved: true }))
+  await mount()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  await connect()
+  await tick(4000)
+  expect(host.textContent).toContain('Waiting for Codic')
+  await tick(2000)
+  expect(host.textContent).toContain('Codic is connected')
+})
+
+it('does not relay after the account changes', async () => {
+  await blockedLoopback()
+  auth.session.access_token = 'another-account'
+  await connect()
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(host.textContent).toContain('your account changed')
+})
+
+it.each(['expiry', 'unmount'])('aborts pending status requests on %s', async reason => {
+  await blockedLoopback(3)
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockImplementationOnce(async (_url, options) =>
+      new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('Stopped')))))
+  await connect()
+  await tick(2000)
+  const signal = vi.mocked(fetch).mock.calls[3][1].signal
+  expect(signal.aborted).toBe(false)
+  if (reason === 'unmount') await act(async () => root.render(null))
+  else {
+    await tick(1000)
+    expect(host.textContent).toContain('This Codic link expired')
+  }
+  expect(signal.aborted).toBe(true)
+  await tick(4000)
+  expect(fetch).toHaveBeenCalledTimes(4)
+})
+
 it('explains phone verification without sending an unrelated desktop a ticket', async () => {
   transfer.missingProof=true
   window.history.replaceState(null,'',window.location.href+'&code=test')
@@ -54,6 +182,7 @@ it.each([
   [202, 'Check the desktop app'],
   [409, 'Start a new sign-in'],
 ] as const)('handles desktop receipt %s without replaying the handoff', async (status, message) => {
+  transfer.takeRelayKey.mockReturnValueOnce(relayKey)
   const ticket = 'z'.repeat(43)
   window.history.replaceState(null, '', window.location.href+'&port=45555')
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ticket})).mockResolvedValueOnce(new Response(null,{status}))

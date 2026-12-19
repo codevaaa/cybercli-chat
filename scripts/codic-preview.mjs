@@ -28,7 +28,9 @@ assert.equal(sums.length,5)
 await writeFile('preview/SHA256SUMS.txt', sums.join('\n') + '\n')
 await writeFile('preview-notes.md', `Codic ${version} updates desktop sign-in, first-run setup and keyboard navigation in chat and project menus.
 
-Start login or signup in the desktop app. After browser sign-in, wait for **Codic is connected**. If the browser blocks the local connection, use **Open Codic** or copy the one-time sign-in link and paste it in the waiting app on the same computer.
+Start login or signup in the desktop app. After browser sign-in, wait for **Codic is connected**. If local return is blocked, compare all eight characters on both screens before choosing **Connect this computer**. If your browser offers no code, use **Open Codic** or paste the private one-time link into the waiting app on this computer.
+
+The public version sequence starts at 0.0.1. Older 0.2.x test builds have higher version numbers and will not automatically switch to this release. Back up your workspace and use the manual installer.
 
 **Preview only. These builds are unsigned and the Mac images are not notarized.** Your operating system may block installation. Keep security protections enabled. If your device requires a verified publisher, wait for a signed release. Compare the file with SHA256SUMS.txt before opening. A checksum verifies the file contents, not publisher identity.
 

@@ -2,13 +2,23 @@ import { transfer } from '../../lib/desktopAuthStorage.js'
 import { requireApiResponse } from '../../lib/apiResponse.js'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Loader2, ShieldCheck, AlertCircle } from 'lucide-react'
+import { Loader2, ShieldCheck, AlertCircle, MonitorCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabase.js'
 import { useAuthStore } from '../../stores/authStore.js'
 import AuthScene from './AuthScene'
 import { authDestination, authFlowQuery, authPagePath, authErrorMessage, resolveAuthSession, codicAuthCallbackUrl } from '../../lib/authFlow.js'
 import { returnToEditor } from '../../lib/editorAuth.js'
 import { authApiBase } from '../../lib/authSession.js'
+
+async function postHandoff(path, payload, signal) {
+  try {
+    return await fetch(`${authApiBase()}/codic/auth-handoffs/${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+      body: JSON.stringify(payload), signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    })
+  } catch { return null }
+}
 
 export default function AuthCallbackPage() {
   return <AuthScene><AuthCallbackContent /></AuthScene>
@@ -39,15 +49,62 @@ function AuthCallbackContent() {
       setSeconds(Math.ceil((ticket.until-Date.now())/1000))
     }
     const timer = setInterval(check, 1000)
+    const deadline = setTimeout(check, Math.max(0, ticket.until - Date.now()))
     const unsubscribe = useAuthStore.subscribe?.(check)
     document.addEventListener('visibilitychange', check)
     check()
     return () => {
       unsubscribe?.()
       clearInterval(timer)
+      clearTimeout(deadline)
       document.removeEventListener('visibilitychange', check)
     }
   }, [ticket])
+  useEffect(() => {
+    if (!ticket || !['sending', 'waiting'].includes(delivery)) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const active = () => {
+      if (signal.aborted) return false
+      if (ticketAvailable()) return true
+      expireTicket()
+      return false
+    }
+    let timer
+    const poll = async () => {
+      if (!active()) return
+      const response = await postHandoff('status', { ticket: ticket.id }, signal)
+      const result = response?.status === 200 ? await response.json().catch(() => null) : null
+      if (!active()) return
+      if (result?.saved === true) {
+        setTicket(null)
+        setDelivery('saved')
+        return
+      }
+      // A transient outage must not open a second return path after acceptance.
+      timer = setTimeout(poll, 2000)
+    }
+    const send = async () => {
+      if (!active()) return
+      const response = await postHandoff('relay', {
+        challenge: ticket.challenge, ticket: ticket.id, relayKey: ticket.relayKey,
+      }, signal)
+      if (!active()) return
+      if (response?.status === 204) {
+        setDelivery('waiting')
+        return
+      }
+      if (response?.status === 410 || response?.status === 409) {
+        expireTicket()
+        return
+      }
+      setDelivery('manual')
+      try { window.location.assign(ticket.url) } catch { /* Manual copy remains available. */ }
+    }
+    if (delivery === 'sending') void send()
+    else timer = setTimeout(poll, 2000)
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [ticket, delivery])
   const [copyMessage, setCopyMessage] = useState('')
   const returnToLogin = () => {
     try { navigate(authPagePath('login', window.location.search)) } catch { navigate('/auth/login') }
@@ -111,6 +168,8 @@ function AuthCallbackContent() {
             throw new Error(message)
           }
           const callbackUrl = codicAuthCallbackUrl(body.ticket)
+          const challenge = params.get('challenge')
+          const relayKey = transfer?.takeRelayKey(challenge)
           // The desktop now owns refresh. Do not revoke the token by signing out.
           transfer?.clear()
           const ttl = Number.isInteger(body.expiresIn) ? Math.min(body.expiresIn,120) : 120
@@ -137,9 +196,12 @@ function AuthCallbackContent() {
               throw new Error('This request expired or your account changed. Start sign-in again from Codic.')
             }
           }
-          setDelivery('manual')
-          setTicket({ url:callbackUrl, until, owner:session.access_token })
-          try { window.location.assign(callbackUrl) } catch { /* Manual copy remains available. */ }
+          setTicket({ url:callbackUrl, until, owner:session.access_token, id:body.ticket, challenge, relayKey })
+          if (relayKey) setDelivery('confirm')
+          else {
+            setDelivery('manual')
+            try { window.location.assign(callbackUrl) } catch { /* Manual copy remains available. */ }
+          }
         }
         else if (target === 'cli') window.location.href = `http://127.0.0.1:${params.get('port')}/callback?token=${encodeURIComponent(session.access_token)}&refresh=${encodeURIComponent(session.refresh_token || '')}`
         else if (target === 'desktop') window.location.href = `codeva://auth?token=${encodeURIComponent(session.access_token)}&refresh=${encodeURIComponent(session.refresh_token || '')}`
@@ -155,11 +217,15 @@ function AuthCallbackContent() {
     return () => { cancelled = true; handoff.abort(); clearTimeout(redirectTimer) }
   }, [navigate, initialize])
 
+  const relaying = delivery === 'sending' || delivery === 'waiting'
+  const title = status === 'processing' ? 'Signing you in' : status === 'error' ? 'Sign-in interrupted'
+    : delivery === 'confirm' ? 'Check your desktop code' : relaying ? 'Waiting for Codic'
+    : delivery === 'saved' ? 'Codic is connected' : delivery ? 'Finish in Codic' : 'Signed in'
   return (
     <>
         <div className="auth-head">
           <h1 className="text-3xl font-semibold text-foreground-primary tracking-tight font-serif mt-6">
-            {status === 'processing' ? 'Signing you in' : status === 'error' ? 'Sign-in interrupted' : delivery === 'saved' ? 'Codic is connected' : delivery ? 'Finish in Codic' : 'Signed in'}
+            {title}
           </h1>
         </div>
 
@@ -184,6 +250,18 @@ function AuthCallbackContent() {
 
           {status === 'success' && (
             <div className="flex flex-col items-center">
+              {delivery === 'confirm' && ticket ? <>
+                <MonitorCheck aria-hidden="true" className="w-9 h-9 text-accent mb-3" />
+                <p className="text-foreground-primary font-medium">Only continue if you started sign-in from Codic on this computer and the code in the desktop app matches.</p>
+                <code className="my-5 text-3xl tracking-widest font-semibold select-all" dir="ltr">{ticket.challenge.slice(0, 8)}</code>
+                <button type="button" className="bg-accent px-6 text-sm font-semibold"
+                  onClick={() => ticketAvailable() ? setDelivery('sending') : expireTicket()}>Connect this computer</button>
+                <p className="text-xs text-foreground-muted mt-3">If the codes differ, close this tab and start again from Codic.</p>
+              </> : relaying ? <>
+                <Loader2 aria-hidden="true" className="w-10 h-10 text-accent animate-spin mb-4" />
+                <p className="text-foreground-primary font-medium" role="status">{delivery === 'waiting' ? 'Waiting for the desktop app to save your session.' : 'Connecting to the desktop app…'}</p>
+                <p className="text-xs text-foreground-muted mt-2">Keep Codic and this tab open until the connection is confirmed.</p>
+              </> : <>
               <div className="w-16 h-16 rounded-full bg-green-500/10 border border-green-500/20 flex items-center justify-center mb-4">
                 <ShieldCheck className="w-8 h-8 text-green-500" />
               </div>
@@ -193,8 +271,10 @@ function AuthCallbackContent() {
                  delivery === 'pending' ? 'Codic received the request. Check the desktop app for confirmation or start sign-in there again.' :
                  redirectTarget === 'ide' ? 'Returning to MrCodevaa. You can close this tab after the editor confirms sign-in.' : redirectTarget === 'codic' ? 'Returning to Codic securely. If Codic did not open, use the button below.' : redirectTarget === 'desktop' ? 'Opening Codeva Desktop...' : redirectTarget === 'cli' ? 'Returning to the CLI...' : 'Redirecting you to Codeva...'}
               </p>
+              </>}
               {redirectTarget === 'codic' && ticket && (
                 <>
+                {(delivery === 'manual' || delivery === 'waiting') && (
                 <button
                   type="button"
                   onClick={() => ticketAvailable() ? window.location.assign(ticket.url) : expireTicket()}
@@ -202,6 +282,8 @@ function AuthCallbackContent() {
                 >
                   Open Codic
                 </button>
+                )}
+                {delivery === 'manual' && <>
                 <button type="button" className="mt-4 text-sm underline" onClick={async () => {
                   try {
                     if (!ticketAvailable()) { expireTicket(); return }
@@ -210,6 +292,7 @@ function AuthCallbackContent() {
                   } catch { setCopyMessage('Clipboard access failed. Use Open Codic or allow clipboard access and try again.') }
                 }}>Copy sign-in link</button>
                 <p role="status" className="mt-2 text-xs text-foreground-muted">{copyMessage || 'If the app does not open, copy the link and paste it in Codic on this device.'}</p>
+                </>}
                 <small className="mt-3 tabular-nums" aria-live="off">Link expires in {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</small>
                 </>
               )}

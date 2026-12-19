@@ -15,6 +15,49 @@ function harness() {
 }
 const session={access_token:'test-a',refresh_token:'test-b'}
 
+it('polls only with the desktop verifier, retries offline and acknowledges after save',async()=>{
+  vi.useFakeTimers()
+  try {
+    const flow=harness()
+    const link=new URL(flow.login())
+    const verifier=flow.store.read()!.verifier
+    expect(link.hash).toBe('#codic_relay='+createHash('sha256').update('codic-relay-v1:'+verifier).digest('base64url'))
+    expect(link.search).not.toContain('relay')
+    const receive=vi.fn()
+    flow.request.mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce(new Response(null,{status:204}))
+      .mockResolvedValueOnce(Response.json({ticket})).mockResolvedValueOnce(Response.json({session}))
+      .mockResolvedValueOnce(Response.json({banned:false})).mockResolvedValueOnce(new Response(null,{status:204}))
+    const stop=flow.watch(receive)
+    await vi.advanceTimersByTimeAsync(18000)
+    expect(receive).toHaveBeenCalledWith(ticket)
+    expect(JSON.parse(String(flow.request.mock.calls[0][1]?.body))).toEqual({verifier})
+    const ack=flow.receipt(ticket)
+    await flow.redeem(ticket)
+    expect(flow.request).toHaveBeenCalledTimes(5)
+    await ack()
+    expect(flow.request.mock.calls[5][0]).toMatch(/\/ack$/)
+    expect(JSON.parse(String(flow.request.mock.calls[5][1]?.body))).toEqual({verifier,ticket})
+    stop()
+  } finally {vi.useRealTimers()}
+})
+
+it('ignores pickup responses after cancellation and stops polling unsupported APIs',async()=>{
+  vi.useFakeTimers()
+  try {
+    const flow=harness(),receive=vi.fn()
+    flow.login()
+    flow.request.mockImplementationOnce(async()=>{flow.cancel();return Response.json({ticket})})
+    flow.watch(receive)
+    await vi.advanceTimersByTimeAsync(11000)
+    flow.login()
+    flow.request.mockResolvedValueOnce(new Response(null,{status:404}))
+    flow.watch(receive)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(receive).not.toHaveBeenCalled()
+    expect(flow.request).toHaveBeenCalledTimes(2)
+  } finally {vi.useRealTimers()}
+})
+
 it('binds the desktop to the redemption request without disclosing the device in browser URLs', async () => {
   const flow = harness()
   const device = { deviceId: 'installation', platform: 'linux', appVersion: '1.0.0', displayName: 'Laptop' }
@@ -91,7 +134,7 @@ it('restores signup intent after restart and limits renderer data to intent and 
   const flow=harness()
   flow.login('signup')
   const resumed=createSignIn(flow.store,'https://api.example.test',flow.request)
-  expect(resumed.details()).toEqual({intent:'signup',expiresAt:flow.store.read()!.created+900000})
+  expect(resumed.details()).toEqual({intent:'signup',expiresAt:flow.store.read()!.created+900000,code:expect.stringMatching(/^[a-zA-Z0-9_-]{8}$/)})
   flow.store.read()!.created-=900001
   expect(resumed.details()).toBeNull()
   expect(flow.store.read()).toBeNull()

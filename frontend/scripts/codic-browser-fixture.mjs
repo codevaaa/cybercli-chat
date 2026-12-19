@@ -23,7 +23,7 @@ export async function startBrowserFixture(api,token='demo-session'){
     await server.close()
     throw error
   }
-  async function issue(target,{direct=false}={}){
+  async function issue(target,{direct=false,relay=false}={}){
     const flow=target.pathname.split('/').at(-1)
     assert.ok(['login','signup','forgot-password'].includes(flow))
     const challenge=target.searchParams.get('challenge'),ticket='t'.repeat(43)
@@ -68,11 +68,11 @@ export async function startBrowserFixture(api,token='demo-session'){
         if(api)return route.continue()
         return route.fulfill({json:{ticket,expiresIn:120}})
       }
-      if(api && url.pathname==='/api/v1/auth/sync')return route.continue()
+      if(api && (url.pathname==='/api/v1/auth/sync' || ['/api/v1/codic/auth-handoffs/relay','/api/v1/codic/auth-handoffs/status'].includes(url.pathname)))return route.continue()
       if(url.pathname.startsWith('/api/'))return route.fulfill({json:{ready:true,banned:false}})
       return route.continue()
     })
-    await page.goto(origin+target.pathname+target.search)
+    await page.goto(origin+target.pathname+target.search+(relay?target.hash:''))
     await page.locator('input[type=email]').first().fill('demo@example.test')
     const password='Example-Only-123!'
     if(flow==='signup'){
@@ -93,7 +93,14 @@ export async function startBrowserFixture(api,token='demo-session'){
         await page.locator('a[href^="/auth/login"]').first().click()
       }
     }
-    if(direct){
+    if(relay){
+      const confirm=page.getByRole('button',{name:'Connect this computer',exact:true})
+      await confirm.waitFor()
+      assert.ok((await page.locator('body').innerText()).includes(challenge.slice(0,8)))
+      assert.equal(new URL(page.url()).hash,'')
+      await confirm.click()
+    }
+    if(direct || relay){
       await page.getByRole('heading',{name:'Codic is connected'}).waitFor({timeout:20000})
       assert.equal(await page.evaluate(()=>sessionStorage.dispatch),undefined)
       assert.equal(await page.getByText('Copy sign-in link').count(),0)

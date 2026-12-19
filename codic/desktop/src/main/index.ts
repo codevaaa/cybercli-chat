@@ -610,9 +610,12 @@ const redactHistoryValue = (value: unknown, depth = 0): unknown => {
 let browserReturn: Awaited<ReturnType<typeof listenForBrowser>> | undefined
 let browserAttempt = 0
 const signInDigest = (value: string) => createHash('sha256').update(value).digest('hex')
-let awaitingSave: { sender: number; digest: string } | undefined
+let stopPickup: (()=>void) | undefined
+let awaitingSave: { sender: number; digest: string; ack: ()=>Promise<void> } | undefined
 const stopBrowserReturn = (status = 410) => {
   browserAttempt++
+  stopPickup?.()
+  stopPickup = undefined
   browserReturn?.close(status)
   browserReturn = undefined
   awaitingSave = undefined
@@ -656,6 +659,11 @@ if (!protocolLock) {
 
   const startupCallback = findCodicAuthCallback(process.argv)
   if (startupCallback) handleDeepLink(startupCallback)
+
+  function watchForSignIn() {
+    stopPickup?.()
+    stopPickup = signIn.watch(ticket => handleDeepLink('codic://auth/callback?ticket=' + ticket))
+  }
 
   const createWindow = async (initialThread?: { workspacePath: string; threadId: string }, options: { makeMain?: boolean; empty?: boolean; chat?:string } = {}) => {
     const iconPath = app.isPackaged
@@ -719,6 +727,9 @@ if (!protocolLock) {
     window.on('unmaximize', sendWindowState)
     window.webContents.on('did-finish-load', () => {
       sendWindowState()
+      if (!pendingAuthCallback && !stopPickup && window === mainWindow) {
+        try { watchForSignIn() } catch { /* The sign-in screen reports secure storage failures. */ }
+      }
       if (pendingAuthCallback && window === (signInWindow ?? mainWindow) && !window.isDestroyed() && !window.webContents.isDestroyed()) {
         window.webContents.send('codic:auth-callback', pendingAuthCallback)
         pendingAuthCallback = null
@@ -1470,6 +1481,7 @@ if (!protocolLock) {
       if (typeof value !== 'string') throw new Error('Invalid secure-storage value.')
       storeAuthValue(key, value)
       if (awaitingSave?.sender === event.sender.id && signInDigest(readAccessToken() ?? '') === awaitingSave.digest) {
+        void awaitingSave.ack()
         browserReturn?.saved()
         stopBrowserReturn()
       }
@@ -1563,6 +1575,7 @@ if (!protocolLock) {
       if (attempt !== browserAttempt) { result?.close(); return }
       browserReturn = result
       if (result) url.searchParams.set('port', String(result.port))
+      watchForSignIn()
       await shell.openExternal(url.href)
     })
     ipcMain.handle('codic:auth-paste-link', async (event) => {
@@ -1576,9 +1589,10 @@ if (!protocolLock) {
       assertTrustedSender(event)
       const attempt = browserAttempt
       try {
+        const ack = signIn.receipt(ticket)
         const session = await signIn.redeem(ticket)
         if (attempt !== browserAttempt) throw new Error('This sign-in was replaced. Start again.')
-        if (browserReturn) awaitingSave = { sender: event.sender.id, digest: signInDigest(session.access_token) }
+        awaitingSave = { sender: event.sender.id, digest: signInDigest(session.access_token), ack }
         signInWindow = null
         return session
       } catch (error) {

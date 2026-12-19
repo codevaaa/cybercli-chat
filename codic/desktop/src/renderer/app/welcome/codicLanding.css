@@ -42,6 +42,106 @@ html[data-cx-theme='light'] .cx-landing {
 .cx-landing .cx-browser-signin .cx-button, .cx-landing .cx-form > .cx-actions > .primary { width: 100%; }
 .cx-landing .cx-welcome-card > .cx-actions { justify-content: space-between; }
 .cx-landing .cx-welcome-card .cx-button { min-height: 42px; font-weight: 550; }
+.cx-landing .cx-browser-signin .cx-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.cx-landing .cx-browser-signin .cx-signin-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 6px;
+}
+.cx-landing .cx-signin-options .cx-button { padding-inline: 8px; }
+.cx-landing .cx-signin-options .cx-cancel-login { color: var(--cx-fg); }
+.cx-signin-progress {
+  padding: 16px;
+  border: 1px solid var(--cx-border);
+  border-radius: 16px;
+  text-align: left;
+  background: color-mix(in srgb, var(--cx-accent) 4%, var(--cx-bg));
+}
+.cx-signin-status, .cx-signin-fallback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.cx-signin-status {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--cx-border);
+  padding-bottom: 12px;
+  font-size: .92em;
+}
+.cx-signin-status > span { color: var(--cx-accent); font-weight: 600; }
+.cx-signin-status time { font-variant-numeric: tabular-nums; color: var(--cx-muted); }
+.cx-signin-progress ol { margin: 14px 0 0; list-style: none; padding: 0; }
+.cx-signin-progress li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding-bottom: 15px;
+  line-height: 24px;
+  font-weight: 550;
+}
+.cx-signin-progress li:first-child { color: var(--cx-muted); font-weight: 400; }
+.cx-signin-progress li:last-child { padding-bottom: 0; }
+.cx-signin-progress li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset: 27px auto 3px 12px;
+  width: 1px;
+  background: var(--cx-border);
+}
+.cx-signin-progress .cx-step-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--cx-border);
+  font-size: .88em;
+  color: var(--cx-muted);
+}
+.cx-signin-progress li:first-child .cx-step-mark { color: var(--cx-accent); }
+.cx-signin-progress [aria-current] .cx-step-mark {
+  border-color: transparent;
+  background: var(--cx-accent);
+  color: var(--cx-accent-fg);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--cx-accent) 14%, transparent);
+}
+.cx-landing .cx-signin-progress p, .cx-landing .cx-signin-fallback {
+  color: var(--cx-muted);
+  font-size: .9em;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.cx-signin-progress code {
+  display: block;
+  width: fit-content;
+  margin-top: 8px;
+  padding: 4px 10px;
+  color: var(--cx-fg);
+  font: 600 1.22em / 1.4 var(--cx-font-code, monospace);
+  letter-spacing: .09em;
+  border-radius: 7px;
+  border: 1px solid var(--cx-border);
+  background: var(--cx-bg);
+}
+.cx-signin-fallback { justify-content: center; }
+.cx-landing .cx-signin-fallback .cx-link { min-height: 28px; }
+.cx-landing .cx-signin-error {
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--cx-diff-del) 8%, var(--cx-bg));
+  border-left: 3px solid var(--cx-diff-del);
+  border-radius: 5px 10px 10px 5px;
+  font-size: .93em;
+  text-align: left;
+  line-height: 1.45;
+}
 .cx-landing .cx-button.primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--cx-accent) 90%, var(--cx-fg));
 }

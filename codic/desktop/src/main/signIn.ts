@@ -31,6 +31,7 @@ export function createSignIn(store: SignInStore, apiBase: string, request = fetc
     const url = new URL('/auth/' + intent, website)
     url.searchParams.set('redirect', 'codic')
     url.searchParams.set('challenge', createHash('sha256').update(verifier).digest('base64url'))
+    url.hash = 'codic_relay=' + createHash('sha256').update('codic-relay-v1:' + verifier).digest('base64url')
     return url.href
   }
   const redeem = async (ticket: unknown) => {
@@ -63,7 +64,58 @@ export function createSignIn(store: SignInStore, apiBase: string, request = fetc
   // Expose only display metadata through IPC, never the verifier.
   const details = () => {
     const record = current()
-    return record ? {intent:record.intent ?? 'login', expiresAt:record.created + verifierLifetime} : null
+    return record ? {intent:record.intent ?? 'login', expiresAt:record.created + verifierLifetime,
+      code:createHash('sha256').update(record.verifier).digest('base64url').slice(0,8)} : null
   }
-  return { login, redeem, details, pending: () => current() !== null, cancel: () => store.clear() }
+
+  const post = (path: string, body: object, signal: AbortSignal) =>
+    request(apiBase + '/codic/auth-handoffs/' + path, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+      cache:'no-store', redirect:'error', signal,
+    })
+
+  // The verifier never reaches the renderer. Stop when the attempt changes,
+  // when an older API doesn't offer pickup, or when the request has expired.
+  function watch(receive: (ticket:string) => void) {
+    const verifier = current()?.verifier
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      if (!verifier || abort.signal.aborted) return
+      let delay = 4000
+      try {
+        if (current()?.verifier !== verifier) return
+        const response = await post('pickup',{verifier},AbortSignal.any([abort.signal,AbortSignal.timeout(8000)]))
+        if ([404,405,410].includes(response.status)) return
+        if (response.status === 200) {
+          const {ticket} = await response.json() as {ticket?:string}
+          if (typeof ticket === 'string' && opaque.test(ticket) && !abort.signal.aborted && current()?.verifier === verifier) {
+            receive(ticket)
+            return
+          }
+        } else if (response.status === 429) delay = 30000
+        else if (!response.ok) delay = 10000
+      } catch { delay = 10000 }
+      if (!abort.signal.aborted) timer = setTimeout(poll, delay)
+    }
+    if (verifier) timer = setTimeout(poll, 3500)
+    return () => { clearTimeout(timer); abort.abort() }
+  }
+
+  // Capture the verifier before one-use redemption. Only call this closure
+  // after the matching account has been read back from encrypted storage.
+  function receipt(ticket:unknown) {
+    const verifier = current()?.verifier
+    return async () => {
+      if (!verifier || typeof ticket !== 'string' || !opaque.test(ticket)) return
+      for (let i=0;i<3;i++) {
+        try {
+          const response = await post('ack',{verifier,ticket},AbortSignal.timeout(5000))
+          if (response.status < 500) return
+        } catch { /* The desktop session is already saved. */ }
+        if (i<2) await new Promise(resolve=>setTimeout(resolve,1000*(i+1)))
+      }
+    }
+  }
+  return { login, redeem, details, watch, receipt, pending: () => current() !== null, cancel: () => store.clear() }
 }

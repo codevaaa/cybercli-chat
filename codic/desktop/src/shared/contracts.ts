@@ -309,7 +309,7 @@ export interface CodicBridge {
     setItem(key: string, value: string): Promise<void>
     removeItem(key: string): Promise<void>
     beginCodevaSignIn(intent?: 'login' | 'signup'): Promise<void>
-    pendingSignInDetails(): Promise<{intent:'login'|'signup'; expiresAt:number} | null>
+    pendingSignInDetails(): Promise<{intent:'login'|'signup'; expiresAt:number; code?:string} | null>
     hasPendingSignIn(): Promise<boolean>
     cancelSignIn(): Promise<void>
     pasteSignInLink(): Promise<void>
