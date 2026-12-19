@@ -142,6 +142,8 @@ const authLimiter = rateLimit({
 const RATE_WINDOW_MS = 15 * 60 * 1000
 const limiter = rateLimit({
   windowMs: RATE_WINDOW_MS,
+  // Desktop and browser polls have independent shared MongoDB limits in codic.routes.
+  skip: req => req.method === 'POST' && /^\/api\/v1\/codic\/auth-handoffs\/(pickup|status)\/?$/i.test(req.path),
   max: (req) => {
     const planId = req.user?.plan || 'free'
     const plan = PLANS[planId] || PLANS.free

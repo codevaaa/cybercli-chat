@@ -43,7 +43,10 @@ const codicHandoffRedeemLimiter = rateLimit({
   },
 })
 
-
+router.use('/auth-handoffs', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  next()
+})
 
 const deviceSchema = z.object({
   deviceId: z.string().uuid(),
@@ -52,16 +55,17 @@ const deviceSchema = z.object({
   displayName: z.string().trim().max(80).optional().default(''),
 }).strict()
 
+const handoffValue = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 const handoffIssueSchema = z.object({
-  challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  challenge: handoffValue,
   // Supabase owns the refresh-token format and does not promise a fixed
   // minimum length. Require a nonblank bounded string; redemption validates it.
   refreshToken: z.string().trim().min(1).max(8_192),
 }).strict()
 
 const handoffRedeemSchema = z.object({
-  ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  ticket: handoffValue,
+  verifier: handoffValue,
   device: deviceSchema.optional(),
 }).strict()
 
@@ -95,6 +99,81 @@ const decryptHandoffSession = (payload, key) => {
 }
 
 const sha256Hex = value => createHash('sha256').update(value).digest('hex')
+const sha256Url = value => createHash('sha256').update(value).digest('base64url')
+const pendingHandoff = () => ({ redeemed_at: null, expires_at: { $gt: new Date() } })
+const ticketKey = () => createHmac('sha256', codicHandoffKey()).update('codic:relay-ticket:v1').digest()
+
+function handoffAction(name, fields, max, handler) {
+  const schema = z.object(fields).strict()
+  router.post('/auth-handoffs/' + name, rateLimit({
+    windowMs: 60_000, max, standardHeaders: true, legacyHeaders: false,
+    store: new CodicRateLimitStore({ prefix: 'codic-handoff-' + name }), passOnStoreError: false,
+  }), async (req, res) => {
+    const parsed = schema.safeParse(req.body)
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid Codic handoff request.' })
+    try {
+      return await handler(parsed.data, res)
+    } catch {
+      return res.status(503).json({ error: 'Codic sign-in is temporarily unavailable.' })
+    }
+  })
+}
+
+const gone = res => res.status(410).json({ error: 'This Codic sign-in request is no longer available.' })
+
+// Publish only on a live ticket. A retry with the same key is harmless, and
+// neither a retry nor a pickup can recreate a cancelled or consumed handoff.
+handoffAction('relay', { challenge: handoffValue, ticket: handoffValue, relayKey: handoffValue }, 30,
+  async ({ challenge, ticket, relayKey }, res) => {
+    const relayHash = sha256Hex(relayKey)
+    const result = await CodicAuthHandoff.updateOne({
+      ...pendingHandoff(), ticket_hash: sha256Hex(ticket), challenge,
+      relay_key_hash: { $in: [null, relayHash] },
+    }, { $set: {
+      relay_key_hash: relayHash,
+      encrypted_ticket: encryptHandoffSession({ ticket }, ticketKey()),
+    } })
+    if (!result.matchedCount) return gone(res)
+    return res.sendStatus(204)
+  })
+
+handoffAction('pickup', { verifier: handoffValue }, 120, async ({ verifier }, res) => {
+  const pending = await CodicAuthHandoff.findOne({
+    ...pendingHandoff(), challenge: sha256Url(verifier),
+    relay_key_hash: sha256Hex(sha256Url('codic-relay-v1:' + verifier)),
+  }).sort({ expires_at: -1 }).select('ticket_hash encrypted_ticket').lean()
+  if (!pending) return res.sendStatus(204)
+  const { ticket } = decryptHandoffSession(pending.encrypted_ticket, ticketKey())
+  if (sha256Hex(ticket) !== pending.ticket_hash) return gone(res)
+  return res.json({ ticket })
+})
+
+// A browser cannot claim persistence. Only a verifier holder with a still
+// active device binding can acknowledge a consumed ticket.
+async function liveReceipt(ticket, conditions) {
+  const receipt = await CodicAuthHandoff.findOne({
+    ticket_hash: sha256Hex(ticket), expires_at: { $gt: new Date() },
+    redeemed_at: { $ne: null }, active_session: { $ne: null }, ...conditions,
+  }).select('user_id device_id active_session').lean()
+  if (!receipt) return null
+  const { user_id, device_id, active_session } = receipt
+  return await CodicDevice.exists({ user_id, device_id, active_session, revoked_at: null }) ? receipt : null
+}
+
+handoffAction('ack', { verifier: handoffValue, ticket: handoffValue }, 30, async ({ verifier, ticket }, res) => {
+  const receipt = await liveReceipt(ticket, { challenge: sha256Url(verifier), saved_at: null })
+  if (!receipt) return gone(res)
+  const result = await CodicAuthHandoff.updateOne({
+    _id: receipt._id, saved_at: null, expires_at: { $gt: new Date() },
+  }, { $set: { saved_at: new Date() } })
+  if (!result.matchedCount) return gone(res)
+  return res.sendStatus(204)
+})
+
+handoffAction('status', { ticket: handoffValue }, 120, async ({ ticket }, res) => {
+  const receipt = await liveReceipt(ticket, { saved_at: { $ne: null } })
+  return receipt ? res.json({ saved: true }) : res.sendStatus(204)
+})
 
 const refreshPrefix = 'codic1.'
 const refreshKey = () => createHmac('sha256', codicHandoffKey()).update('codic:device-refresh:v1').digest()
@@ -156,23 +235,33 @@ router.post('/auth-handoffs/redeem', codicHandoffRedeemLimiter, async (req, res,
   try {
     const { ticket, verifier } = parsed.data
     const ticketHash = sha256Hex(ticket)
-    const record = await CodicAuthHandoff.findOne({ ticket_hash: ticketHash, expires_at: { $gt: new Date() } }).lean()
+    const record = await CodicAuthHandoff.findOne({ ticket_hash: ticketHash, ...pendingHandoff() }).lean()
     if (!record) return res.status(410).json({ error: 'This Codic sign-in link has expired or was already used. Start sign-in again.' })
-    const actualChallenge = createHash('sha256').update(verifier).digest('base64url')
+    const actualChallenge = sha256Url(verifier)
     const actual = Buffer.from(actualChallenge)
     const expected = Buffer.from(record.challenge)
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return res.status(400).json({ error: 'This sign-in link belongs to another Codic request.' })
-    const consumed = await CodicAuthHandoff.findOneAndDelete({ _id: record._id, ticket_hash: ticketHash, challenge: record.challenge, expires_at: { $gt: new Date() } }).lean()
+    const device = parsed.data.device
+    const selector = { _id: record._id, ticket_hash: ticketHash, challenge: record.challenge, ...pendingHandoff() }
+    const consumed = device
+      ? await CodicAuthHandoff.findOneAndUpdate(selector, {
+          $set: { redeemed_at: new Date() },
+          $unset: { encrypted_session: 1, encrypted_ticket: 1, relay_key_hash: 1 },
+        }, { returnDocument: 'before' }).lean()
+      : await CodicAuthHandoff.findOneAndDelete(selector).lean()
     if (!consumed) return res.status(410).json({ error: 'This Codic sign-in link has already been used. Start sign-in again.' })
     const session = decryptHandoffSession(consumed.encrypted_session, codicHandoffKey())
     if (typeof session.access_token !== 'string' || typeof session.refresh_token !== 'string') throw new Error('Invalid handoff session.')
     const sessionId = verifiedSessionId(session.access_token, consumed.user_id)
-    const device = parsed.data.device
     if (device) {
       if (!sessionId || !await bindDevice(consumed.user_id, sessionId, device, true)) return denyDeviceSession(res)
       session.refresh_token = sealRefresh({
         user_id: consumed.user_id, device_id: device.deviceId, active_session: sessionId,
       }, session.refresh_token)
+      const receipt = await CodicAuthHandoff.updateOne({
+        _id: consumed._id, expires_at: { $gt: new Date() },
+      }, { $set: { device_id: device.deviceId, active_session: sessionId } })
+      if (!receipt.matchedCount) return gone(res)
     } else if (sessionId && await isRevokedSession(consumed.user_id, sessionId)) {
       // A previously issued legacy ticket cannot restore a removed device.
       return denyDeviceSession(res)
@@ -225,14 +314,14 @@ router.route('/auth-handoffs')
   .get(async (req, res, next) => {
     if (req.user.viaApiKey) return res.sendStatus(403)
     try {
-      const pending = await CodicAuthHandoff.countDocuments({ user_id: req.user.id, expires_at: { $gt: new Date() } })
+      const pending = await CodicAuthHandoff.countDocuments({ user_id: req.user.id, ...pendingHandoff() })
       return res.set('Cache-Control','private, no-store').json({ pending })
     } catch (error) { return next(error) }
   })
   .delete(async (req, res, next) => {
     if (req.user.viaApiKey) return res.sendStatus(403)
     try {
-      const result = await CodicAuthHandoff.deleteMany({ user_id: req.user.id, expires_at: { $gt: new Date() } })
+      const result = await CodicAuthHandoff.deleteMany({ user_id: req.user.id, ...pendingHandoff() })
       return res.set('Cache-Control','private, no-store').json({ cancelled: result.deletedCount })
     } catch (error) { return next(error) }
   })
