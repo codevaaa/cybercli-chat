@@ -5,10 +5,12 @@ const verifierLifetime = 15 * 60_000
 const opaque = /^[A-Za-z0-9_-]{43}$/
 
 type Intent = 'login' | 'signup'
+export type CodicDeviceInfo = { deviceId: string; platform: string; appVersion: string; displayName: string }
 export interface SignInStore {
   read(): { verifier: string; created: number; intent?: Intent } | null
   write(verifier: string, intent: Intent): void
   clear(): void
+  device?(): CodicDeviceInfo
 }
 
 /** Keep the verifier off the website and out of the renderer. A late callback
@@ -37,7 +39,7 @@ export function createSignIn(store: SignInStore, apiBase: string, request = fetc
     if (!verifier) throw new Error('Your sign-in request expired. Start sign-in again from Codic.')
     const response = await request(apiBase + '/codic/auth-handoffs/redeem', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ticket, verifier }), signal: AbortSignal.timeout(30_000),
+      body: JSON.stringify({ ticket, verifier, device: store.device?.() }), signal: AbortSignal.timeout(30_000),
       cache: 'no-store', redirect: 'error',
     })
     if (response.status === 404) throw new Error('This server does not have Codic sign-in enabled yet.')

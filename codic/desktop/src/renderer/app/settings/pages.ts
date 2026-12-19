@@ -22,6 +22,7 @@ export interface SettingField {
 export interface FieldSection { title?: string; fields: SettingField[] }
 
 export type SpecialPageId =
+  | 'computer-use'
   | 'configuration' | 'personalization' | 'keyboard-shortcuts' | 'mcp' | 'skills' | 'hooks' | 'providers'
   | 'worktrees' | 'environments' | 'archived-chats' | 'storage' | 'account' | 'usage' | 'debug' | 'about'
   | 'appearance' | 'mini-pets' | 'project' | 'snapshots' | 'integrations' | 'plugins' | 'scheduled-tasks' | 'connections'
@@ -113,6 +114,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { slug: 'hooks-settings', label: 'Hooks', group: 'Coding', kind: 'special', id: 'hooks', search: ['Hook', 'Lifecycle command'] },
 
   { slug: 'integrations', label: 'Integrations', group: 'Integrations', kind: 'special', id: 'integrations', search: ['Browser', 'Devices', 'In-app browser', 'Open links'] },
+  { slug: 'computer-use', label: 'Computer use', group: 'Integrations', kind: 'special', id: 'computer-use', search: ['Window control', 'Minimize', 'Maximize', 'Restore window', 'Windows apps'] },
   { slug: 'plugins-settings', label: 'Plugins', group: 'Integrations', kind: 'special', id: 'plugins', search: ['Plugin', 'MCP', 'Skills', 'Extensions'] },
   { slug: 'mcp-settings', label: 'MCP servers', group: 'Integrations', kind: 'special', id: 'mcp', search: ['MCP', 'Server', 'Tools'] },
   { slug: 'skills-settings', label: 'Skills', group: 'Integrations', kind: 'special', id: 'skills', search: ['Skill', 'SKILL.md'] },

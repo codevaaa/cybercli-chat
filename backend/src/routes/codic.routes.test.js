@@ -7,6 +7,9 @@ import { createHash, randomBytes } from 'node:crypto'
 const providerCalls = []
 const usageCalls = []
 const deviceRows = new Map()
+const deviceToken = 'fixture.' + Buffer.from(JSON.stringify({
+  sub: 'user-codic-test', session_id: '4d592802-0bd3-467f-aa6e-35668bd0ea52',
+})).toString('base64url') + '.fixture'
 const handoffRows = new Map()
 let plan = 'pro'
 let quota = { monthly_token_limit: 500_000, tokens_used_this_month: 0, resets_at: null }
@@ -16,6 +19,7 @@ let providerClosed = false
 const auth = (req, res, next) => {
   const users = {
     'Bearer codic-test': 'user-codic-test',
+    ['Bearer ' + deviceToken]: 'user-codic-test',
     'Bearer other-user': 'user-other',
     'Bearer codic-rate-test': 'user-codic-rate-test',
   }
@@ -213,9 +217,9 @@ test('Codic device listing requires authentication', async () => {
 
 test('Codic devices register idempotently and can only be revoked by their owner', async () => {
   const deviceId = '8ecfdac0-7589-4dc1-9d14-2df3a0f82d7a'
-  const registered = await authorized(request(app).post('/codic/devices').send({
+  const registered = await request(app).post('/codic/devices').set('Authorization', 'Bearer ' + deviceToken).send({
     deviceId, platform: 'windows', appVersion: '0.1.0', displayName: 'Development PC',
-  })).expect(200)
+  }).expect(200)
   assert.equal(registered.body.device.device_id, deviceId)
   assert.equal(registered.body.device.platform, 'windows')
   assert.equal(registered.body.device.token, undefined)

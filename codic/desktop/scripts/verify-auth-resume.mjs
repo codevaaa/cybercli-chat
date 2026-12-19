@@ -18,7 +18,7 @@ const executablePath=process.platform==='win32'?path.join(runtime,packaged?'Codi
 if(packaged&&!executablePath)throw Error('The packaged test requires Windows.')
 const user={id:'demo-user',email:'demo@example.test',user_metadata:{},app_metadata:{},aud:'authenticated'}
 const part=data=>Buffer.from(JSON.stringify(data)).toString('base64url')
-const token=[part({alg:'HS256'}),part({sub:user.id,exp:Math.floor(Date.now()/1000)+3600}),part(randomUUID())].join('.')
+const token=[part({alg:'HS256'}),part({sub:user.id,session_id:randomUUID(),exp:Math.floor(Date.now()/1000)+3600}),part(randomUUID())].join('.')
 let app,page,web,api,renderer,fixture
 let browser
 async function start(...args){
@@ -109,14 +109,15 @@ try{
   assert.equal(await page.evaluate(()=>window.codic.auth.hasPendingSignIn()),false)
   await expect.poll(()=>page.evaluate(()=>location.hash)).toBe('#/new')
   // Force expiry while running and exercise the real main-process rotation
-  // and encrypted storage. Only Supabase is stubbed for this step.
+  // and encrypted storage. Stub the refresh endpoint for this step.
   await app.evaluate((_, {token,user})=>{
     const request = globalThis.fetch
     globalThis.refreshCalls = 0
     globalThis.fetch = async (url, init) => {
-      if (!String(url).endsWith('/auth/v1/token?grant_type=refresh_token')) return request(url, init)
+      if (!String(url).endsWith('/codic/session/refresh')) return request(url, init)
       globalThis.refreshCalls++
-      if (!JSON.parse(init.body).refresh_token) return Response.json({}, {status:400})
+      const { device, refresh_token } = JSON.parse(init.body)
+      if (!device?.deviceId || !refresh_token?.startsWith('codic1.')) return Response.json({}, {status:400})
       return Response.json({access_token:token, refresh_token:'demo-refresh-next', expires_in:3600,user})
     }
   }, {token,user})

@@ -3,6 +3,7 @@ import supabase from '../config/supabase.js'
 import ApiKey from '../models/ApiKey.js'
 import CLISession from '../models/CLISession.js'
 import User from '../models/User.js'
+import { checkDeviceSession } from '../services/auth/codicSession.js'
 
 // Short-lived in-memory cache of user_id -> plan to avoid a Supabase lookup on
 // every API-key request. Entries expire after 60s so plan upgrades take effect
@@ -131,6 +132,7 @@ export const requireAuth = async (req, res, next) => {
   }
 
   // Global ban gate — a suspended account cannot use the API at all.
+  if (!await checkDeviceSession(token, user.id, res)) return
   if (await isUserBanned(user.id)) {
     return res.status(403).json({ error: 'Account suspended', banned: true })
   }
@@ -189,6 +191,7 @@ export const optionalAuth = async (req, res, next) => {
     const { user, unavailable } = await verifyJWT(token)
     if (unavailable) return res.status(503).json({ error: 'The account sign-in service is temporarily unavailable. Please try again shortly.', code: 'AUTH_PROJECT_UNAVAILABLE' })
     if (user) {
+      if (!await checkDeviceSession(token, user.id, res)) return
       if (await isUserBanned(user.id)) return res.status(403).json({ error: 'Account suspended', banned: true })
       req.user = {
         id: user.id,

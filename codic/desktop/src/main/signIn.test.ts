@@ -15,6 +15,16 @@ function harness() {
 }
 const session={access_token:'test-a',refresh_token:'test-b'}
 
+it('binds the desktop to the redemption request without disclosing the device in browser URLs', async () => {
+  const flow = harness()
+  const device = { deviceId: 'installation', platform: 'linux', appVersion: '1.0.0', displayName: 'Laptop' }
+  const signIn = createSignIn({ ...flow.store, device: () => device }, 'https://api.example.test', flow.request)
+  expect(signIn.login()).not.toContain(device.deviceId)
+  flow.request.mockResolvedValueOnce(Response.json({ session })).mockResolvedValueOnce(Response.json({ banned: false }))
+  await signIn.redeem(ticket)
+  expect(JSON.parse(String(flow.request.mock.calls[0][1]?.body))).toMatchObject({ ticket, device })
+})
+
 it('uses a challenge in the browser, verifies the account and consumes the handoff once',async()=>{
   const flow=harness()
   const url=new URL(flow.login())

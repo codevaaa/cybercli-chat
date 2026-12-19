@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState } from 'react'
+import { windowActions, type WindowAction, type WindowSelection } from '../../../shared/computerUse'
+import { Row, Section } from './SpecialPages'
+
+function problem(error: unknown) {
+  return error instanceof Error ? error.message.split('Error: ').at(-1) : 'Could not control the window.'
+}
+
+export function ComputerUsePage() {
+  const available = window.codic.app.getPlatform() === 'win32'
+  const [selection, setSelection] = useState<WindowSelection>()
+  const [action, setAction] = useState<WindowAction>('minimize')
+  const [stage, setStage] = useState<'off' | 'choosing' | 'review' | 'pending' | 'approving'>('off')
+  const [notice, setNotice] = useState<string>()
+  const [seconds, setSeconds] = useState(0)
+  const generation = useRef(0)
+  const active = stage !== 'off'
+
+  function stop(message = 'Stopped. Choose a window to start again.') {
+    generation.current++
+    setSelection(undefined)
+    setStage('off')
+    setNotice(message)
+    void window.codic.computerUse.stop().catch(() => {})
+  }
+
+  useEffect(() => () => {
+    generation.current++
+    void window.codic.computerUse.stop().catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    if (!selection || stage === 'approving') return
+    const timer = setTimeout(() => stop('Selection expired. Choose a window again.'), selection.expires - Date.now())
+    return () => clearTimeout(timer)
+  }, [stage, selection])
+
+  async function choose() {
+    const attempt = ++generation.current
+    setStage('choosing')
+    setNotice(undefined)
+    try {
+      const target = await window.codic.computerUse.choose()
+      if (attempt !== generation.current) return
+      setSelection(target)
+      setStage('review')
+    } catch (error) {
+      if (attempt === generation.current) { setStage('off'); setNotice(problem(error)) }
+    }
+  }
+
+  useEffect(() => {
+    if (stage !== 'pending' || !selection) return
+    const attempt = generation.current
+    const timer = setTimeout(async () => {
+      if (attempt !== generation.current) return
+      if (seconds > 1) { setSeconds(seconds - 1); return }
+      setStage('approving')
+      try {
+        const result = await window.codic.computerUse.apply(selection.id, action)
+        if (attempt !== generation.current) return
+        setNotice(result === 'verified' ? `${selection.app} · ${windowActions[action]} confirmed by Windows.`
+          : result === 'cancelled' ? 'Cancelled. No action was sent.' : 'Request sent. Check the window because Windows did not confirm its state.')
+      } catch (error) {
+        if (attempt === generation.current) setNotice(problem(error))
+      } finally {
+        if (attempt === generation.current) { setSelection(undefined); setStage('off') }
+      }
+    }, 1000)
+    return () => clearTimeout(timer)
+  }, [action, selection, stage, seconds])
+
+  return <>
+    <p className="cx-muted">Change the size of one app window on this computer. Codic asks for approval every time.</p>
+    <Section title="Window access">
+      <Row label="Selected window" desc={selection ? 'Permission expires after one minute or one action.' : 'No ongoing access. Leaving this page stops the selection.'}>
+        <strong>{selection?.app ?? 'None'}</strong>
+      </Row>
+      <Row label="Choose a window" desc={!available ? 'Available on Windows x64 only.' : stage === 'choosing'
+        ? 'Switch to the app and press Ctrl + Alt + Shift + W within 30 seconds. Then return here to review.'
+        : 'Select an open window with a temporary keyboard shortcut.'}>
+        {active
+          ? <button type="button" className="cx-button danger" disabled={stage === 'approving'} onClick={() => stop()}>Stop</button>
+          : <button type="button" className="cx-button primary" disabled={!available} onClick={() => void choose()}>Choose window</button>}
+      </Row>
+    </Section>
+    {selection && <Section title="Review action">
+      <Row label={selection.app} desc="Only the selected window will change. Other windows in this app stay as they are.">
+        <select className="cx-select" aria-label="Window action" disabled={stage !== 'review'} value={action} onChange={e => setAction(e.target.value as WindowAction)}>
+          {Object.entries(windowActions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </Row>
+      <Row label={`${windowActions[action]} · ${selection.app}`} desc="Confirm in the Windows dialog. Cancel is selected by default.">
+        <button className="cx-button primary" type="button" disabled={stage !== 'review'} onClick={() => { setSeconds(3); setStage('pending') }}>
+          {stage === 'pending' ? `Review in ${seconds}s` : stage === 'approving' ? 'Waiting for Windows' : 'Continue'}
+        </button>
+      </Row>
+    </Section>}
+    <div role="status" className="cx-muted">{stage === 'choosing' ? 'Waiting for Ctrl + Alt + Shift + W…' : notice}</div>
+    <Section title="Scope">
+      <Row label="Supported apps" desc="Notepad, Paint, Visual Studio Code, Chrome, Edge, Firefox, Brave, Word, Excel, PowerPoint and Notepad++.">
+        <span className="cx-muted">Windows x64</span>
+      </Row>
+      <Row label="Local only" desc="Codic checks the app name and window state. Screen contents, documents and clipboard data stay private.">
+        <span className="cx-muted">No model call</span>
+      </Row>
+    </Section>
+  </>
+}

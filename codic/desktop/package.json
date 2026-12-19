@@ -176,5 +176,8 @@
   },
   "allowScripts": {
     "@homebridge/node-pty-prebuilt-multiarch@0.15.0": true
+  },
+  "optionalDependencies": {
+    "koffi": "3.5.1"
   }
 }

@@ -6,11 +6,22 @@ import express from 'express'
 import request from 'supertest'
 import mongoose from 'mongoose'
 import { MongoMemoryServer } from 'mongodb-memory-server'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+
+const verified = new Set(['demo-session'])
+function deviceToken(session_id = randomUUID()) {
+  const token = 'fixture.' + Buffer.from(JSON.stringify({ sub: 'demo-user', session_id, nonce: randomUUID() })).toString('base64url') + '.fixture'
+  verified.add(token)
+  return token
+}
+let rotate
+mock.module('../src/services/auth/codicProvider.js', { exports: {
+  rotateCodicProviderSession: token => rotate(token),
+} })
 
 mock.module('../src/config/supabase.js', { exports: {
   default: { from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { plan: 'pro' } }) }) }) }) },
-  verifyJWT: async token => token === 'demo-session' ? { user: { id: 'demo-user', email:'demo@example.test' } } : { user: null },
+  verifyJWT: async token => verified.has(token) ? { user: { id: 'demo-user', email:'demo@example.test' } } : { user: null },
 } })
 mock.module('../src/services/llm/gateway.js', { exports: {
   TOOL_CAPABLE_PROVIDERS: new Set(),
@@ -116,7 +127,9 @@ test('Codic desktop, extension and editor share one protected account and accura
     const list = () => auth(api.get(path)).expect('Cache-Control', 'private, no-store').expect(200)
     await api.get(path).expect(401)
     const first = { deviceId: randomUUID(), platform: 'linux', appVersion: '0.1.0', displayName: 'Laptop' }
-    await auth(api.post(path)).send(first).expect(200)
+    const token = deviceToken()
+    const register = () => api.post(path).set('Authorization', 'Bearer ' + token).send(first)
+    await register().expect(200)
     const { devices } = (await list()).body
     assert.deepEqual(devices, [{
       device_id: first.deviceId, platform: 'linux', display_name: 'Laptop',
@@ -125,11 +138,12 @@ test('Codic desktop, extension and editor share one protected account and accura
     const rename = (id, displayName) => auth(api.put(path + '/' + id)).send({displayName})
     await rename(first.deviceId, '   ').expect(400)
     await rename(first.deviceId, 'Desk').expect(200)
-    await auth(api.post(path)).send(first).expect(200)
+    await register().expect(200)
     assert.equal((await list()).body.devices[0].display_name, 'Desk')
     const foreign = await Device.create({ user_id:'other-user',device_id:randomUUID(),platform:'macos',app_version:'0.1.0' })
     await rename(foreign.device_id, 'Other').expect(404)
     await auth(api.delete(path + '/' + first.deviceId)).expect(200)
+    await register().expect(401)
     await rename(first.deviceId, 'Old').expect(404)
     assert.deepEqual((await list()).body, { devices: [] })
     const rows = Array.from({ length: 52 }, (_, index) => ({
@@ -219,5 +233,76 @@ test('Codic desktop, extension and editor share one protected account and accura
     assert.deepEqual(await flow.redeem(ticket),{access_token:'demo-session',refresh_token:'fixture-refresh'})
     assert.equal(pending,null)
     assert.ok((await User.findOne({supabase_id:'demo-user'})).platforms.includes('codic'))
+
+    await t.test('removed sessions stay blocked across refresh, replacement login and device ID changes', async () => {
+      const { default: Device } = await import('../src/models/CodicDevice.js')
+      await Device.init()
+      const base = '/api/v1/codic'
+      const device = { deviceId: randomUUID(), platform: 'windows', appVersion: '0.2.9' }
+      const other = { ...device, deviceId: randomUUID() }
+      const sessionId = randomUUID()
+      const old = deviceToken(sessionId)
+      const refreshed = deviceToken(sessionId)
+      const otherToken = deviceToken()
+      const authorized = (req, token) => req.set('Authorization', 'Bearer ' + token)
+      const register = (token, info = device) => authorized(api.post(base + '/devices'), token).send(info)
+      const models = token => authorized(api.get(base + '/models'), token)
+      const remove = () => authorized(api.delete(base + '/devices/' + device.deviceId), otherToken).expect(200)
+      const renew = (refresh_token, info = device) => api.post(base + '/session/refresh').send({ refresh_token, device: info })
+      const login = async token => {
+        const verifier = randomBytes(32).toString('base64url')
+        const challenge = createHash('sha256').update(verifier).digest('base64url')
+        const { body: { ticket } } = await authorized(api.post(route), token).send({ challenge, refreshToken: 'provider-secret' }).expect(201)
+        return () => api.post(route + '/redeem').send({ ticket, verifier, device })
+      }
+      await register(otherToken, other).expect(200)
+      const initial = await (await login(old))().expect(200)
+      const grant = initial.body.session.refresh_token
+      assert.match(grant, /^codic1\./)
+      assert.equal(JSON.stringify(initial.body).includes('provider-secret'), false)
+      await register(old).expect(200)
+      await register(old, { ...device, deviceId: randomUUID() }).expect(401)
+      const pending = await login(old)
+      let calls = 0
+      const rotated = { access_token: refreshed, refresh_token: 'provider-next', expires_in: 3600, user: { id: 'demo-user' } }
+      rotate = async () => { calls++; return rotated }
+      await renew(grant, other).expect(401)
+      await renew('codic1.invalid').expect(401)
+      assert.equal(calls, 0)
+      const renewed = await renew(grant).expect('Cache-Control', 'no-store').expect(200)
+      assert.equal(renewed.body.access_token, refreshed)
+      assert.match(renewed.body.refresh_token, /^codic1\./)
+      assert.equal(JSON.stringify(renewed.body).includes('provider-next'), false)
+      await models(refreshed).expect(200)
+      // Delete while the provider call is in flight. The second guarded write must lose.
+      rotate = async () => { calls++; await remove(); return rotated }
+      const denied = await renew(renewed.body.refresh_token).expect(401)
+      assert.equal(denied.body.error_code, 'codic_device_revoked')
+      await renew(grant).expect(401)
+      assert.equal(calls, 2)
+      await pending().expect(401)
+      await register(old).expect(401)
+      await models(refreshed).expect(401)
+      await authorized(api.post('/api/v1/auth/sync'), refreshed).send({ platform: 'codic' }).expect(401)
+      await models(otherToken).expect(200)
+      const replacement = deviceToken()
+      await register(replacement).expect(401)
+      await (await login(replacement))().expect(200)
+      await register(replacement).expect(200)
+      await models(old).expect(401)
+      await renew(grant).expect(401)
+      await models(replacement).expect(200)
+      const migrated = { ...device, deviceId: randomUUID() }
+      const legacy = deviceToken()
+      await Device.create({ user_id: 'demo-user', device_id: migrated.deviceId, platform: 'windows', app_version: '0.2.1' })
+      rotate = async () => ({ ...rotated, access_token: legacy })
+      const migratedSession = await renew('legacy-provider-token', migrated).expect(200)
+      assert.match(migratedSession.body.refresh_token, /^codic1\./)
+      await register(legacy, migrated).expect(200)
+      await renew(migratedSession.body.refresh_token, migrated).expect(200)
+      rotate = async () => { throw new Error('provider down') }
+      await renew(migratedSession.body.refresh_token, migrated).expect(503)
+      await models(legacy).expect(200)
+    })
   })
 })

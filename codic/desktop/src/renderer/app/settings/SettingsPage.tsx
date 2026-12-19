@@ -19,9 +19,11 @@ import {
 } from './SpecialPages'
 import { AppearancePage } from './AppearancePage'
 import { PetsPage } from './PetsPage'
+import { ComputerUsePage } from './ComputerUsePage'
 import { ConnectionsPage, IntegrationsPage, PluginsPage, ProjectPage, ScheduledTasksPage, SnapshotsPage } from './ParityPages'
 
 export const SPECIAL: Record<string, ComponentType> = {
+  'computer-use': ComputerUsePage,
   'mini-pets': PetsPage,
   appearance: AppearancePage, configuration: ConfigurationPage, personalization: PersonalizationPage, 'keyboard-shortcuts': KeyboardShortcutsPage,
   mcp: McpPage, skills: SkillsPage, hooks: HooksPage, providers: ProvidersPage, worktrees: WorktreesPage,
@@ -80,8 +82,8 @@ export function PageBody({ page }: { page: PageDef }) {
   return Special ? <Special /> : null
 }
 
-const primaryPages = ['project','general-settings','appearance','mini-pets','keyboard-shortcuts','snapshots','gateways','integrations','plugins-settings','skills-settings','scheduled-tasks','git-settings','storage','connections','archived-chats']
-const icons = ['folder','settings','sun','pet','keyboard','window','chat','panel','activity','spark','calendar','branch','archive','globe','archive']
+const primaryPages = ['project','general-settings','appearance','mini-pets','keyboard-shortcuts','snapshots','gateways','integrations','computer-use','plugins-settings','skills-settings','scheduled-tasks','git-settings','storage','connections','archived-chats']
+const icons = ['folder','settings','sun','pet','keyboard','window','chat','panel','window','activity','spark','calendar','branch','archive','globe','archive']
 
 export function SettingsPage({ slug, onBack }: { slug: string; onBack(): void }) {
   const width = useWindowWidth()

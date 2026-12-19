@@ -50,7 +50,7 @@ export function Devices() {
       <div className="cx-row-text">
         <span className="cx-row-label">{d.display_name || d.platform}</span>
         <span className="cx-row-desc">{d.platform} · v{d.app_version} · Last seen {new Date(d.last_seen_at).toLocaleString()}</span>
-        {confirm === d.device_id && <span className="cx-row-desc">Remove this registration? This does not sign out the device.</span>}
+        {confirm === d.device_id && <span className="cx-row-desc">Remove this device? It will need to sign in again to access Codeva.</span>}
       </div>
       {d.current ? <span className="cx-badge">This device</span> : confirm === d.device_id
         ? <div className="cx-row-control">

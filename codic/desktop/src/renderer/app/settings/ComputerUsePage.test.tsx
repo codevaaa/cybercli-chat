@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ComputerUsePage } from './ComputerUsePage'
+
+let root: Root
+let host: HTMLDivElement
+const api = {
+  choose: vi.fn(async () => ({ app: 'Paint', id: 'window', expires: Date.now() + 60_000 })),
+  apply: vi.fn(async () => 'verified'),
+  stop: vi.fn(async () => {}),
+}
+const click = (label: string) => act(async () => {
+  const button = [...host.querySelectorAll('button')].find(button => button.textContent === label)
+  expect(button).toBeTruthy()
+  button!.click()
+})
+const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+
+beforeEach(async () => {
+  vi.useFakeTimers()
+  vi.clearAllMocks()
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  Object.assign(window, { codic: { app: { getPlatform: () => 'win32' }, computerUse: api } })
+  host = document.createElement('div')
+  root = createRoot(host)
+  await act(async () => root.render(<ComputerUsePage/>))
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  vi.useRealTimers()
+  Reflect.deleteProperty(window, 'codic')
+})
+
+it('waits for a selection and review and lets Stop prevent the confirmation request', async () => {
+  expect(api.choose).not.toHaveBeenCalled()
+  await click('Choose window')
+  expect(host.textContent).toContain('Minimize · Paint')
+  await click('Continue')
+  await tick()
+  await click('Stop')
+  await tick(); await tick()
+  expect(api.stop).toHaveBeenCalledOnce()
+  expect(api.apply).not.toHaveBeenCalled()
+})
+
+it('passes only the reviewed action and selection ID after the countdown', async () => {
+  await click('Choose window')
+  await act(async () => {
+    const select = host.querySelector('select')!
+    select.value = 'maximize'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(host.textContent).toContain('Maximize · Paint')
+  await click('Continue')
+  await tick(); await tick(); await tick()
+  expect(api.apply).toHaveBeenCalledExactlyOnceWith('window', 'maximize')
+  expect(host.textContent).toContain('confirmed by Windows')
+})
+
+it('revokes access when the settings page closes', async () => {
+  await click('Choose window')
+  await click('Continue')
+  await act(async () => root.render(null))
+  await tick(); await tick(); await tick()
+  expect(api.stop).toHaveBeenCalledOnce()
+  expect(api.apply).not.toHaveBeenCalled()
+})

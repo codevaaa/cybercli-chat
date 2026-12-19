@@ -3,6 +3,7 @@ import { installBrowserTabs } from './browserTabs'
 import { ProviderStore } from './providerStore.js'
 import { DEFAULT_HELPERS, explicitSwarmQuestion, MAX_HELPERS } from '../shared/swarm.js'
 import { globalShortcut, powerMonitor } from 'electron'
+import { registerComputerUse } from './computerUse.js'
 import { defaultLibrary, validateLibrary } from '../shared/pets.js'
 import { app, BrowserWindow, clipboard, contentTracing, dialog, ipcMain, safeStorage, screen, shell, type WebContents } from 'electron'
 import electronUpdater from 'electron-updater'
@@ -399,8 +400,7 @@ const freshAccessToken = createSessionRefresh({
   read: readSession,
   write: session => storeAuthValue('codic-auth', JSON.stringify(session)),
   invalidate: () => clearSession(),
-  url: process.env.VITE_SUPABASE_URL || '',
-  publicKey: process.env.VITE_SUPABASE_ANON_KEY || '',
+  apiBase, device: () => deviceInfo(),
 })
 
 const requireFreshToken = async () => {
@@ -410,6 +410,7 @@ const requireFreshToken = async () => {
 }
 
 const signIn = createSignIn({
+  device: () => deviceInfo(),
   read() {
     const file = handoffVerifierPath()
     if (!existsSync(file)) return null
@@ -458,7 +459,7 @@ const isTaskWindowOwner = (event: Electron.IpcMainInvokeEvent, taskId: string) =
 const requestJson = async <T>(pathName: string, method: 'GET' | 'POST' | 'DELETE' | 'PUT', body?: unknown): Promise<T> => {
   const token = await requireFreshToken()
   const response = await fetch(`${apiBase}/${pathName}`, {
-    method,
+    method, redirect: 'error',
     headers: {
       Authorization: `Bearer ${token}`,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -468,6 +469,9 @@ const requestJson = async <T>(pathName: string, method: 'GET' | 'POST' | 'DELETE
   })
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {
+    if (response.status === 401 && payload?.error_code === 'codic_device_revoked' && readAccessToken() === token) {
+      clearSession()
+    }
     const message = typeof payload.error === 'string' ? payload.error : `Codeva returned HTTP ${response.status}.`
     throw new Error(message)
   }
@@ -516,20 +520,32 @@ const getDeviceId = () => {
   return id
 }
 
-const registerDevice = async () => {
+const deviceInfo = () => {
   const deviceId = getDeviceId()
   const platform = toCodicApiPlatform(process.platform)
-  await requestJson('codic/devices', 'POST', {
+  return {
     deviceId,
     platform,
     appVersion: app.getVersion(),
     displayName: `${app.getName()} on ${platform}`,
-  })
+  }
+}
+
+const registerDevice = async () => {
+  await requestJson('codic/devices', 'POST', deviceInfo())
 }
 
 const revokeDevice = async () => {
   const deviceId = getDeviceId()
-  await requestJson(`codic/devices/${encodeURIComponent(deviceId)}`, 'DELETE')
+  const token = await requireFreshToken()
+  const response = await fetch(`${apiBase}/codic/devices/${encodeURIComponent(deviceId)}`, {
+    method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(15_000),
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok && !(response.status === 401 && (await response.json().catch(() => null))?.error_code === 'codic_device_revoked')) {
+    throw new Error('Could not remove this device. Please try again.')
+  }
+  if (readAccessToken() === token) clearSession()
 }
 
 const emitRuntimeEvent = (event: CodicRuntimeEvent, taskId: string) => {
@@ -938,6 +954,7 @@ if (!protocolLock) {
       },
     })
 
+    registerComputerUse(assertSignedInSender)
     ipcMain.handle('codic:app-info', (event) => {
       assertTrustedSender(event)
       return { version: app.getVersion(), platform: process.platform }

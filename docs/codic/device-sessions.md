@@ -1,0 +1,18 @@
+# Codic device sessions
+
+## Rollout
+
+1. Deploy the API before the desktop client. Keep the handoff key stable across all API instances. Configure CODEVA_CODIC_HANDOFF_KEY as a server-only Base64 value encoding 32 bytes. Changing the effective key invalidates outstanding tickets and sealed refresh credentials.
+2. Ensure the CodicDevice collection has the unique indexes declared in backend/src/models/CodicDevice.js. The partial index on user_id and session_ids prevents moving a session between devices. Existing records with no binding migrate on authenticated registration or refresh. An already revoked record requires a fresh browser sign-in.
+3. Verify the new POST /api/v1/codic/session/refresh route rejects an empty body with 400. Check that the response is not cached. An HTML page or 404 indicates the API is not ready.
+4. Exercise a separate account on two machines. Remove one from the website, try to resume that machine and confirm the second machine retains access. Complete a new browser handoff before retrying the removed machine. A browser used for the handoff should retain its independent website session.
+
+## What changes
+
+The website starts a separate Supabase login for desktop. The server binds the verified session ID to the desktop installation when redeeming the single-use ticket. The desktop receives a sealed refresh credential. A legacy token can migrate once the provider proves the account and session. A provider outage keeps the existing credential available for a retry.
+
+The main process shares refresh across windows and checks for account changes before storing the response. Removal denies subsequent authenticated API calls and refresh for the bound session. This is a Codeva API control. It does not erase offline files, interrupt an already running local task or revoke an independent login with another provider. A legacy session that has never been bound cannot be identified from a historical device name.
+
+## Regression checks
+
+Run the Codic stack integration test under backend, the session refresh tests under codic/desktop, then build Codic and run node scripts/verify-auth-resume.mjs there. The local fixtures simulate the identity provider. Repeat real account verification before promoting installers.

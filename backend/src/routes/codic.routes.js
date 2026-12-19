@@ -5,6 +5,9 @@ import { z } from 'zod'
 import rateLimit from 'express-rate-limit'
 import CodicDevice from '../models/CodicDevice.js'
 import CodicAuthHandoff from '../models/CodicAuthHandoff.js'
+import User from '../models/User.js'
+import { bindDevice, denyDeviceSession, isRevokedSession, verifiedSessionId } from '../services/auth/codicSession.js'
+import { rotateCodicProviderSession } from '../services/auth/codicProvider.js'
 import UsageAnalytics from '../models/UsageAnalytics.js'
 import { requireAuth } from '../middleware/auth.js'
 import { serveTurn, codicTurnLimiter } from '../services/coder/chatTurn.js'
@@ -59,6 +62,7 @@ const handoffIssueSchema = z.object({
 const handoffRedeemSchema = z.object({
   ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  device: deviceSchema.optional(),
 }).strict()
 
 const codicHandoffKey = () => {
@@ -92,7 +96,56 @@ const decryptHandoffSession = (payload, key) => {
 
 const sha256Hex = value => createHash('sha256').update(value).digest('hex')
 
+const refreshPrefix = 'codic1.'
+const refreshKey = () => createHmac('sha256', codicHandoffKey()).update('codic:device-refresh:v1').digest()
+const sealRefresh = (binding, token) => refreshPrefix + encryptHandoffSession({ ...binding, token }, refreshKey())
+const refreshSchema = z.object({
+  device: deviceSchema,
+  refresh_token: z.string().min(1).max(16_384).regex(/^\S+$/),
+}).strict()
 
+router.post('/session/refresh', rateLimit({
+  windowMs: 60_000, max: 30, standardHeaders: true, legacyHeaders: false,
+  store: new CodicRateLimitStore({ prefix: 'codic-refresh' }), passOnStoreError: false,
+}), async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  const parsed = refreshSchema.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json({ error: 'A Codic device and refresh credential are required.' })
+  const { device, refresh_token: credential } = parsed.data
+  const { deviceId } = device
+  try {
+    const key = refreshKey()
+    let grant
+    if (credential.startsWith(refreshPrefix)) {
+      try { grant = decryptHandoffSession(credential.slice(refreshPrefix.length), key) }
+      catch { return denyDeviceSession(res) }
+      if (grant.device_id !== deviceId || !await CodicDevice.exists({
+        user_id: grant.user_id, device_id: deviceId, active_session: grant.active_session, revoked_at: null,
+      })) return denyDeviceSession(res)
+    }
+    const session = await rotateCodicProviderSession(grant ? grant.token : credential)
+    if (!session) return denyDeviceSession(res)
+    const userId = session.user?.id
+    const sessionId = verifiedSessionId(session.access_token, userId)
+    if (!userId || !sessionId || !session.refresh_token || !Number.isSafeInteger(session.expires_in) || session.expires_in <= 0) {
+      throw new Error('Incomplete session.')
+    }
+    if (grant && (grant.user_id !== userId || grant.active_session !== sessionId)) return denyDeviceSession(res)
+    const account = await User.findOne({ supabase_id: userId }).select('status').lean()
+    if (!account || ['banned', 'suspended'].includes(account.status)) return denyDeviceSession(res)
+    // Older installs send their existing provider token once. The provider
+    // authenticates its owner and session before any migration can occur.
+    // Repeat the active-session guard after the network call to catch removals.
+    if (!await bindDevice(userId, sessionId, device)) return denyDeviceSession(res)
+    const binding = { user_id: userId, device_id: deviceId, active_session: sessionId }
+    return res.json({
+      access_token: session.access_token, refresh_token: sealRefresh(binding, session.refresh_token),
+      expires_in: session.expires_in, user: { id: userId },
+    })
+  } catch {
+    return res.status(503).json({ error: 'Could not renew this Codic session. Try again shortly.' })
+  }
+})
 
 // Public only to the extent that the opaque, one-use ticket is. The desktop
 // proves possession of its verifier before these encrypted session tokens are
@@ -113,6 +166,17 @@ router.post('/auth-handoffs/redeem', codicHandoffRedeemLimiter, async (req, res,
     if (!consumed) return res.status(410).json({ error: 'This Codic sign-in link has already been used. Start sign-in again.' })
     const session = decryptHandoffSession(consumed.encrypted_session, codicHandoffKey())
     if (typeof session.access_token !== 'string' || typeof session.refresh_token !== 'string') throw new Error('Invalid handoff session.')
+    const sessionId = verifiedSessionId(session.access_token, consumed.user_id)
+    const device = parsed.data.device
+    if (device) {
+      if (!sessionId || !await bindDevice(consumed.user_id, sessionId, device, true)) return denyDeviceSession(res)
+      session.refresh_token = sealRefresh({
+        user_id: consumed.user_id, device_id: device.deviceId, active_session: sessionId,
+      }, session.refresh_token)
+    } else if (sessionId && await isRevokedSession(consumed.user_id, sessionId)) {
+      // A previously issued legacy ticket cannot restore a removed device.
+      return denyDeviceSession(res)
+    }
     res.set('Cache-Control', 'no-store')
     return res.json({ session })
   } catch (error) {
@@ -193,6 +257,7 @@ router.put('/devices/:deviceId', async (req, res, next) => {
 })
 
 router.get('/devices', async (req, res, next) => {
+  if (req.user.viaApiKey) return res.sendStatus(403)
   try {
     const devices = await CodicDevice.find({ user_id: req.user.id, revoked_at: null })
       .select('device_id platform display_name alias app_version last_seen_at -_id')
@@ -208,20 +273,15 @@ router.get('/devices', async (req, res, next) => {
 })
 
 router.post('/devices', async (req, res, next) => {
+  if (req.user.viaApiKey) return res.sendStatus(403)
   const parsed = deviceSchema.safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ error: 'Provide a valid device ID, platform, app version, and optional display name.' })
 
   try {
-    const { deviceId, platform, appVersion, displayName } = parsed.data
-    const device = await CodicDevice.findOneAndUpdate(
-      { user_id: req.user.id, device_id: deviceId },
-      {
-        $set: { platform, app_version: appVersion, display_name: displayName, last_seen_at: new Date(), revoked_at: null },
-        $setOnInsert: { user_id: req.user.id, device_id: deviceId },
-      },
-      { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
-    ).select('device_id platform app_version display_name created_at last_seen_at revoked_at').lean()
-
+    const sessionId = verifiedSessionId(req.headers.authorization?.split(' ')[1], req.user.id)
+    if (!sessionId) return denyDeviceSession(res)
+    const device = await bindDevice(req.user.id, sessionId, parsed.data)
+    if (!device) return denyDeviceSession(res)
     return res.status(200).json({ device })
   } catch (error) {
     return next(error)
@@ -229,6 +289,7 @@ router.post('/devices', async (req, res, next) => {
 })
 
 router.delete('/devices/:deviceId', async (req, res, next) => {
+  if (req.user.viaApiKey) return res.sendStatus(403)
   if (!z.string().uuid().safeParse(req.params.deviceId).success) return res.status(400).json({ error: 'Provide a valid device ID.' })
   try {
     const result = await CodicDevice.updateOne(

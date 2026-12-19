@@ -2,6 +2,15 @@ import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 
 let identity, apiKeyUser, databasePlan = 'free', banned = false
+let sessionStatus = 'active'
+mock.module('../models/CodicDevice.js', { exports: { default: {
+  exists: async filter => {
+    assert.equal(filter.user_id, 'desktop-user')
+    assert.equal(filter.session_ids, '4b017988-2c07-4f9f-a745-ed3e87049c7f')
+    if (sessionStatus === 'offline') throw new Error('Database unavailable')
+    return sessionStatus === 'revoked'
+  },
+} } })
 mock.module('../config/supabase.js', {
   defaultExport: { from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { plan: databasePlan } }) }) }) }) },
   namedExports: { verifyJWT: async () => ({ user: identity }) },
@@ -16,8 +25,25 @@ mock.module('../models/User.js', { defaultExport: { findOne: () => ({ select: ()
 const { optionalAuth, authenticateCLI, requireAuth } = await import('./auth.js')
 
 function response() {
-  return { code: 200, status(code) { this.code = code; return this }, json(body) { this.body = body; return this } }
+  return { code: 200, set() { return this }, status(code) { this.code = code; return this }, json(body) { this.body = body; return this } }
 }
+
+test('both bearer paths reject removed sessions and distinguish database outages', async () => {
+  identity = { id: 'desktop-user' }
+  const claims = { sub: identity.id, session_id: '4b017988-2c07-4f9f-a745-ed3e87049c7f' }
+  const authorization = 'Bearer test.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.token'
+  for (const auth of [requireAuth, optionalAuth]) {
+    for (const [status, code] of [['active', 200], ['offline', 503], ['revoked', 401]]) {
+      sessionStatus = status
+      const res = response()
+      let continued = false
+      await auth({ headers: { authorization } }, res, () => { continued = true })
+      assert.equal(continued, code === 200)
+      assert.equal(res.code, code)
+      if (code === 401) assert.equal(res.body.error_code, 'codic_device_revoked')
+    }
+  }
+})
 
 test('optional JWT authentication uses the database plan, ignoring editable user metadata', async () => {
   identity = { id: 'jwt-plan-user', email: 'test@example.test', user_metadata: { plan_tier: 'max' } }

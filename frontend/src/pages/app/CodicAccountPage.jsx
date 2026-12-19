@@ -205,7 +205,7 @@ function DeviceRow({ session, device, refetch }) {
       </div> : <form onSubmit={submit} onKeyDown={e=>{if(e.key==='Escape' && !busy) open('')}}>
         {mode==='rename' ? <input aria-label="Device name" value={name} maxLength={80} required autoFocus disabled={busy}
           onChange={e=>{setName(e.target.value);setError('')}}/> :
-          <p>Remove this registration? The desktop stays signed in and can register again.</p>}
+          <p>Remove this device? It will need to sign in again to access Codeva.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="cd-row-actions">
           <button type="button" disabled={busy} onClick={()=>open('')}>Cancel</button>

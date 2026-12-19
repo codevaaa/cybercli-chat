@@ -22,6 +22,9 @@ const codicDeviceSchema = new mongoose.Schema({
   alias: { type: String, trim: true, maxlength: 80 },
   last_seen_at: { type: Date, default: Date.now },
   revoked_at: { type: Date, default: null },
+  // Preserve past bindings when a new browser login replaces the active session.
+  active_session: { type: String, select: false },
+  session_ids: { type: [String], default: undefined, select: false },
 }, {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
   minimize: true,
@@ -29,5 +32,8 @@ const codicDeviceSchema = new mongoose.Schema({
 
 codicDeviceSchema.index({ user_id: 1, device_id: 1 }, { unique: true })
 codicDeviceSchema.index({ user_id: 1, revoked_at: 1, last_seen_at: -1, device_id: 1 })
+codicDeviceSchema.index({ user_id: 1, session_ids: 1 }, {
+  unique: true, partialFilterExpression: { session_ids: { $exists: true } },
+})
 
 export default mongoose.model('CodicDevice', codicDeviceSchema)

@@ -35,6 +35,11 @@ ipcRenderer.on('codic:companion-prompt', (_event, prompt: string) => {
 })
 
 const bridge: CodicBridge = {
+  computerUse: {
+    choose: () => ipcRenderer.invoke('codic:window-choose'),
+    apply: (id, action) => ipcRenderer.invoke('codic:window-apply', id, action),
+    stop: () => ipcRenderer.invoke('codic:window-stop'),
+  },
   companion: {
     getState: () => ipcRenderer.invoke('codic:companion-get-state') as Promise<CompanionState>,
     configure: library => ipcRenderer.invoke('codic:companion-configure',library),

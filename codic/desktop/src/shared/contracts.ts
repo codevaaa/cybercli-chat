@@ -215,6 +215,7 @@ export interface CodicEditorInfo { id: string; label: string }
 export interface CodicSearchHit { file: string; line: number; text: string }
 export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/codic/account' | '/community' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
 export interface CodicBridge {
+  computerUse: import('./computerUse').ComputerUse
   companion: {
     getState(): Promise<CompanionState>
     configure(library: PetLibrary): Promise<CompanionState>

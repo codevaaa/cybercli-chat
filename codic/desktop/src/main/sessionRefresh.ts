@@ -1,10 +1,12 @@
+import type { CodicDeviceInfo } from './signIn.js'
+
 type Stored = Record<string, unknown>
 type SessionStore = {
   read(): Stored | null
   write(session: Stored): void
   invalidate(): void
-  url: string
-  publicKey: string
+  apiBase: string
+  device(): CodicDeviceInfo
 }
 
 const unavailable = 'Cannot renew your Codeva session right now. Check your connection and retry.'
@@ -16,11 +18,10 @@ export function createSessionRefresh(store: SessionStore) {
   let pending: { token: string; result: Promise<string> } | undefined
 
   async function rotate(session: Stored, token: string) {
-    if (!store.url || !store.publicKey) throw new Error(unavailable)
-    const response = await fetch(store.url.replace(/\/+$/, '') + '/auth/v1/token?grant_type=refresh_token', {
+    const response = await fetch(store.apiBase.replace(/\/+$/, '') + '/codic/session/refresh', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-      headers: { apikey: store.publicKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: token }),
+      headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+      body: JSON.stringify({ device: store.device(), refresh_token: token }),
     }).catch(() => null)
     const body = await response?.json().catch(() => null)
     const current = store.read()
@@ -29,7 +30,7 @@ export function createSessionRefresh(store: SessionStore) {
     }
     if (!response?.ok) {
       if (response && [400, 401, 403].includes(response.status) &&
-        ['refresh_token_not_found', 'refresh_token_already_used', 'session_not_found', 'session_expired', 'user_banned', 'user_not_found'].includes(body?.error_code)) {
+        ['codic_device_revoked', 'refresh_token_not_found', 'refresh_token_already_used', 'session_not_found', 'session_expired', 'user_banned', 'user_not_found'].includes(body?.error_code)) {
         store.invalidate()
         throw new Error(expired)
       }
@@ -40,7 +41,8 @@ export function createSessionRefresh(store: SessionStore) {
     if (typeof body?.access_token !== 'string' || !body.access_token || typeof body.refresh_token !== 'string' ||
       !body.refresh_token || !Number.isSafeInteger(body.expires_in) || body.expires_in <= 0 ||
       !user?.id || body.user?.id !== user.id) throw new Error(unavailable)
-    store.write({ ...session, ...body, expires_at: Math.floor(Date.now()/1000) + body.expires_in })
+    store.write({ ...session, access_token: body.access_token, refresh_token: body.refresh_token,
+      expires_in: body.expires_in, expires_at: Math.floor(Date.now()/1000) + body.expires_in })
     return body.access_token as string
   }
 

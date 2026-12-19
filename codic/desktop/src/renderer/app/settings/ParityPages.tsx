@@ -211,9 +211,9 @@ export function IntegrationsPage() {
         <Row label="In-app browser" desc="Open a new browser tab inside Codic."><button type="button" className="cx-button" onClick={() => { window.location.hash = '#/new-tab' }}>Open new tab</button></Row>
       </Section>
       <Section title="Devices" hint="View computers registered to your Codic account.">
-        <Row label="This device" desc="Register or remove this device.">
+        <Row label="This device" desc="Removing this device signs you out of Codic.">
           <button type="button" className="cx-button" onClick={() => void device(() => window.codic.api.registerDevice(), 'This device is registered.')}>Register device</button>
-          <button type="button" className="cx-button" onClick={() => void device(() => window.codic.api.revokeDevice(), 'Registration removed.')}>Remove registration</button>
+          <button type="button" className="cx-button" onClick={() => void device(() => window.codic.api.revokeDevice(), 'Device removed.')}>Remove and sign out</button>
         </Row>
         <Devices key={msg}/>
       </Section>
