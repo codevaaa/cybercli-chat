@@ -52,6 +52,7 @@ mobile/
 
 # The Chrome extension lockfile is required for reproducible installs.
 !chrome-extension/package-lock.json
+!scripts/ide/package-lock.json
 
 # Noise files
 *.mp3
@@ -103,3 +104,7 @@ models/brahma/reports/*.json
 models/brahma/reports/*.jsonl
 models/brahma/reports/*.log
 models/brahma/builder/workspaces/
+
+# local reverse-engineering dumps (third-party material, not for the repo)
+docs/codex-re/_raw/
+.agents/tasks/codex-clone/
