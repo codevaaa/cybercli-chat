@@ -8,7 +8,7 @@ import CodicTerminal from './codic/Terminal'
 import Tour from './codic/Tour'
 import './codic/launch.css'
 
-const downloadPlatforms = [
+const defaultPlatforms = [
   { id: 'windows', label: 'Windows', detail: 'Windows · x64', icon: MonitorDown },
   { id: 'macos', label: 'macOS', detail: 'macOS · universal', icon: Apple },
   { id: 'linux', label: 'Linux', detail: 'Linux · x64', icon: Terminal },
@@ -197,6 +197,14 @@ export default function DownloadCodicPage() {
     return () => controller.abort()
   }, [refreshKey])
 
+  const splitMac = !!(catalog?.['macos-arm64']?.available || catalog?.['macos-x64']?.available)
+  const downloadPlatforms = splitMac ? [
+    defaultPlatforms[0],
+    { id: 'macos-arm64', label: 'Mac · Apple silicon', detail: 'macOS · arm64', icon: Apple },
+    { id: 'macos-x64', label: 'Mac · Intel', detail: 'macOS · x64', icon: Apple },
+    ...(catalog.macos?.available ? [defaultPlatforms[1]] : []),
+    defaultPlatforms[2],
+  ] : defaultPlatforms
   const listedCount = downloadPlatforms.filter(({ id }) => catalog?.[id]?.available === true).length
   const availableCount = downloadPlatforms.filter(({ id }) => Boolean(safeDownloadUrl(id, catalog?.[id]))).length
   const catalogSummary = catalogState === 'loading'
@@ -205,6 +213,7 @@ export default function DownloadCodicPage() {
       ? 'Release availability could not be checked.'
       : listedCount > availableCount
         ? 'A catalog entry needs a valid Codic download link before it can be offered.'
+        : splitMac ? availableCount + " published installers. Choose the build for your processor."
         : availableCount > 0
         ? `${availableCount} platform${availableCount === 1 ? '' : 's'} currently ${availableCount === 1 ? 'has' : 'have'} a published installer.`
         : 'No Codic installers are currently published.'
@@ -249,7 +258,7 @@ export default function DownloadCodicPage() {
             {catalogSummary}
           </p>
           {catalogState === 'error' && <p className="mt-1 text-xs text-[#d0a18a]" role="alert">{catalogNotice || 'Downloads are disabled until the catalog responds.'}</p>}
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
+          <div className={'mt-6 grid gap-3 sm:grid-cols-2 sm:gap-4 ' + (splitMac ? 'xl:grid-cols-4' : 'lg:grid-cols-3')}>
             {downloadPlatforms.map((platform) => <PlatformDownloadCard key={platform.id + refreshKey} platform={platform} catalogState={catalogState} artifact={catalog?.[platform.id]} />)}
           </div>
         </section>

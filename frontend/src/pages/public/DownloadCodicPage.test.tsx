@@ -208,3 +208,12 @@ it('keeps downloads disabled on a verification page and retries the JSON catalog
   expect(host.textContent).toContain('No Codic installers are currently published.')
   expect(host.textContent).not.toContain('web page instead of the release list')
 })
+
+it('keeps Intel and Apple silicon downloads distinct', async () => {
+  const item = (arch: string) => ({ available:true, signed:true, notarized:true, arch, url:'/api/v1/downloads/codic/macos-' + arch })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({'macos-arm64':item('arm64'),'macos-x64':item('x64')})))
+  await render()
+  expect(host.textContent).toContain('Apple silicon')
+  expect(host.textContent).toContain('Intel')
+  expect(host.querySelectorAll('#codic-downloads a[href*="/codic/macos-"]')).toHaveLength(2)
+})

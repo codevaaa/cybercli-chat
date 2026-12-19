@@ -9,7 +9,6 @@ const PLATFORM_RELEASES = {
     sizeEnv: 'CODEVA_CODIC_WINDOWS_SIZE',
     urlEnv: 'CODEVA_CODIC_WINDOWS_URL',
     signedEnv: 'CODEVA_CODIC_WINDOWS_SIGNED',
-    defaultFilename: 'Codic Setup 0.1.12.exe',
     arch: 'x64',
   },
   macos: {
@@ -20,7 +19,6 @@ const PLATFORM_RELEASES = {
     urlEnv: 'CODEVA_CODIC_MACOS_URL',
     signedEnv: 'CODEVA_CODIC_MACOS_SIGNED',
     notarizedEnv: 'CODEVA_CODIC_MACOS_NOTARIZED',
-    defaultFilename: 'Codic-0.1.12-universal.dmg',
     arch: 'universal',
   },
   linux: {
@@ -30,16 +28,25 @@ const PLATFORM_RELEASES = {
     sizeEnv: 'CODEVA_CODIC_LINUX_SIZE',
     urlEnv: 'CODEVA_CODIC_LINUX_URL',
     signedEnv: 'CODEVA_CODIC_LINUX_SIGNED',
-    defaultFilename: 'Codic-0.1.12-x64.AppImage',
     arch: 'x64',
   },
+}
+
+for (const arch of ['x64', 'arm64']) {
+  const prefix = 'CODEVA_CODIC_MACOS_' + arch.toUpperCase() + '_'
+  PLATFORM_RELEASES['macos-' + arch] = {
+    arch,
+    filenameEnv: prefix + 'FILENAME', versionEnv: prefix + 'VERSION',
+    sizeEnv: prefix + 'SIZE', sha256Env: prefix + 'SHA256', urlEnv: prefix + 'URL',
+    signedEnv: prefix + 'SIGNED', notarizedEnv: prefix + 'NOTARIZED',
+  }
 }
 
 const releaseVersionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 const releaseSha512Pattern = /^[A-Za-z0-9+/]{86}==$/
 
 function releaseFilename(platform, config) {
-  const filename = process.env[config.filenameEnv] || config.defaultFilename
+  const filename = process.env[config.filenameEnv]?.trim() || ''
   if (!/^[A-Za-z0-9._ -]{1,160}$/.test(filename) || filename.includes('..')) {
     return null
   }
@@ -69,21 +76,30 @@ function releaseUrl(platform, config) {
 
 export async function codicPlatformArtifact(platform) {
   const config = PLATFORM_RELEASES[platform]
-  if (!config || process.env.CODEVA_CODIC_PUBLIC_RELEASE !== 'true') return null
+  if (!Object.hasOwn(PLATFORM_RELEASES, platform) || process.env.CODEVA_CODIC_PUBLIC_RELEASE !== 'true') return null
+  // These are explicit publisher attestations, populated only after OS verification.
+  if (process.env[config.signedEnv] !== 'true') return null
+  if (config.notarizedEnv && process.env[config.notarizedEnv] !== 'true') return null
 
   const filename = releaseFilename(platform, config)
   if (!filename) return null
   const sha256 = process.env[config.sha256Env]?.toLowerCase() || ''
-  const version = process.env[config.versionEnv] || '0.1.12'
+  const version = process.env[config.versionEnv]?.trim() || ''
   const configuredSize = process.env[config.sizeEnv]?.trim() || ''
   const size = configuredSize ? Number(configuredSize) : 0
   if (!/^[a-f0-9]{64}$/.test(sha256) || !releaseVersionPattern.test(version)) return null
-  if (configuredSize && (!/^\d+$/.test(configuredSize) || !Number.isSafeInteger(size) || size <= 0)) return null
+  if (!/^\d+$/.test(configuredSize) || !Number.isSafeInteger(size) || size <= 0) return null
+  const names = platform === 'windows' ? ['Codic Setup ' + version + '.exe']
+    : platform === 'linux' ? ['Codic-' + version + '.AppImage', 'Codic-' + version + '-x64.AppImage']
+    : ['Codic-' + version + '-' + config.arch + '.dmg']
+  if (!names.includes(filename)) return null
 
   const sha512Value = config.sha512Env ? process.env[config.sha512Env]?.trim() || '' : ''
   const sha512 = releaseSha512Pattern.test(sha512Value) && Buffer.from(sha512Value, 'base64').length === 64
     ? sha512Value
     : null
+
+  if (platform === 'windows' && !sha512) return null
 
   let url
   try {
@@ -134,7 +150,9 @@ export async function codicPlatformArtifact(platform) {
 export async function codicReleaseCatalog() {
   const platforms = Object.keys(PLATFORM_RELEASES)
   const releases = await Promise.all(platforms.map(async platform => [platform, await codicPlatformArtifact(platform)]))
-  return Object.fromEntries(releases.map(([platform, release]) => [
+  // Preserve the existing three-platform response for deployments without split Mac builds.
+  const visible = releases.filter(([platform, release]) => !platform.startsWith('macos-') || release)
+  return Object.fromEntries(visible.map(([platform, release]) => [
     platform,
     release
       ? { ...release, available: true, url: '/api/v1/downloads/codic/' + platform }

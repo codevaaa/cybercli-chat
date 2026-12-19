@@ -48,7 +48,7 @@ test('main desktop download and Chrome extension update endpoints still work', a
 })
 
 test('Codic Windows release stays pending until a checksummed HTTPS artifact is reachable', async t => {
-  const keys = ['CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_WINDOWS_FILENAME', 'CODEVA_CODIC_WINDOWS_VERSION', 'CODEVA_CODIC_WINDOWS_SHA256', 'CODEVA_CODIC_WINDOWS_SHA512', 'CODEVA_CODIC_WINDOWS_SIZE', 'CODEVA_CODIC_WINDOWS_URL']
+  const keys = ['CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_WINDOWS_SIGNED', 'CODEVA_CODIC_WINDOWS_FILENAME', 'CODEVA_CODIC_WINDOWS_VERSION', 'CODEVA_CODIC_WINDOWS_SHA256', 'CODEVA_CODIC_WINDOWS_SHA512', 'CODEVA_CODIC_WINDOWS_SIZE', 'CODEVA_CODIC_WINDOWS_URL']
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]))
   t.after(() => { for (const key of keys) if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key] })
   keys.forEach(key => delete process.env[key])
@@ -68,9 +68,14 @@ test('Codic Windows release stays pending until a checksummed HTTPS artifact is 
   process.env.CODEVA_CODIC_WINDOWS_URL = 'https://cdn.example.test/codic/Codic%20Setup%200.1.0.exe'
   t.mock.method(globalThis, 'fetch', async (_url, options) => ({ ok: options.method === 'HEAD', url: 'https://cdn.example.test/codic/Codic%20Setup%200.1.0.exe' }))
 
+  await request(app).get('/downloads/codic/windows').expect(404)
+  process.env.CODEVA_CODIC_WINDOWS_SIGNED = 'true'
+  process.env.CODEVA_CODIC_WINDOWS_SIZE = '1024'
+  await request(app).get('/downloads/codic/windows').expect(404)
+  process.env.CODEVA_CODIC_WINDOWS_SHA512 = Buffer.alloc(64, 1).toString('base64')
   const catalog = await request(app).get('/downloads/codic').expect(200)
   assert.equal(catalog.body.windows.available, true)
-  assert.equal(catalog.body.windows.signed, false)
+  assert.equal(catalog.body.windows.signed, true)
   assert.equal(catalog.body.windows.sha256, 'a'.repeat(64))
   assert.equal(catalog.body.windows.url, '/api/v1/downloads/codic/windows')
   const download = await request(app).get('/downloads/codic/windows').expect(302)
@@ -103,7 +108,7 @@ test('Codic macOS and Linux installers appear only with checksummed, reachable H
       sha256: 'd'.repeat(64),
       size: '130000000',
       url: 'https://cdn.example.test/codic/Codic-0.1.12-x64.AppImage',
-      signed: false,
+      signed: true,
     },
   }
   process.env.CODEVA_CODIC_PUBLIC_RELEASE = 'true'
@@ -143,6 +148,9 @@ test('Codic macOS and Linux installers appear only with checksummed, reachable H
     if (release.notarized !== undefined) assert.equal(catalog.body[platform].notarized, release.notarized)
     await request(app).get(`/downloads/codic/${platform}`).expect(302).expect('Location', release.url)
   }
+  process.env.CODEVA_CODIC_MACOS_NOTARIZED = 'false'
+  await request(app).get('/downloads/codic/macos').expect(404)
+  process.env.CODEVA_CODIC_MACOS_NOTARIZED = 'true'
   await request(app).get('/downloads/codic/freebsd').expect(404)
 
   process.env.CODEVA_CODIC_MACOS_URL = 'http://cdn.example.test/codic/unsafe.dmg'
@@ -183,7 +191,7 @@ test('Codic macOS and Linux installers appear only with checksummed, reachable H
 })
 
 test('Codic R2 artifacts stay unavailable unless their generated public URL is safe and reachable', async t => {
-  const keys = ['CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_LINUX_SHA256', 'CODEVA_CODIC_LINUX_VERSION', 'CODEVA_CODIC_LINUX_SIZE', 'CODEVA_CODIC_LINUX_FILENAME', 'CODEVA_CODIC_LINUX_URL', 'R2_PUBLIC_URL']
+  const keys = ['CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_LINUX_SIGNED', 'CODEVA_CODIC_LINUX_SHA256', 'CODEVA_CODIC_LINUX_VERSION', 'CODEVA_CODIC_LINUX_SIZE', 'CODEVA_CODIC_LINUX_FILENAME', 'CODEVA_CODIC_LINUX_URL', 'R2_PUBLIC_URL']
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]))
   const priorR2 = { r2Available, r2ArtifactExists, r2PublicUrl }
   t.after(() => {
@@ -193,6 +201,7 @@ test('Codic R2 artifacts stay unavailable unless their generated public URL is s
     r2PublicUrl = priorR2.r2PublicUrl
   })
   process.env.CODEVA_CODIC_PUBLIC_RELEASE = 'true'
+  process.env.CODEVA_CODIC_LINUX_SIGNED = 'true'
   process.env.CODEVA_CODIC_LINUX_FILENAME = 'Codic-0.1.12-x64.AppImage'
   process.env.CODEVA_CODIC_LINUX_VERSION = '0.1.12'
   process.env.CODEVA_CODIC_LINUX_SHA256 = 'e'.repeat(64)
@@ -213,7 +222,7 @@ test('Codic R2 artifacts stay unavailable unless their generated public URL is s
 })
 
 test('Codic updater publishes a checksum-backed generic manifest and only redirects the configured installer', async t => {
-  const keys = ['CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_WINDOWS_FILENAME', 'CODEVA_CODIC_WINDOWS_VERSION', 'CODEVA_CODIC_WINDOWS_SHA256', 'CODEVA_CODIC_WINDOWS_SHA512', 'CODEVA_CODIC_WINDOWS_SIZE', 'CODEVA_CODIC_WINDOWS_URL', 'CODEVA_CODIC_WINDOWS_RELEASE_DATE']
+  const keys = ['CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_WINDOWS_SIGNED', 'CODEVA_CODIC_WINDOWS_FILENAME', 'CODEVA_CODIC_WINDOWS_VERSION', 'CODEVA_CODIC_WINDOWS_SHA256', 'CODEVA_CODIC_WINDOWS_SHA512', 'CODEVA_CODIC_WINDOWS_SIZE', 'CODEVA_CODIC_WINDOWS_URL', 'CODEVA_CODIC_WINDOWS_RELEASE_DATE']
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]))
   t.after(() => { for (const key of keys) if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key] })
   process.env.CODEVA_CODIC_PUBLIC_RELEASE = 'true'
@@ -226,6 +235,13 @@ test('Codic updater publishes a checksum-backed generic manifest and only redire
   process.env.CODEVA_CODIC_WINDOWS_RELEASE_DATE = '2026-11-17T10:30:00.000Z\nfiles: []'
   t.mock.method(globalThis, 'fetch', async (_url, options) => ({ ok: options.method === 'HEAD', url: process.env.CODEVA_CODIC_WINDOWS_URL }))
 
+  process.env.CODEVA_CODIC_WINDOWS_SIGNED = 'false'
+  await request(app).get('/downloads/codic/updates/latest.yml').expect(404)
+  await request(app).get('/downloads/codic/updates/Codic%20Setup%200.2.0.exe').expect(404)
+  process.env.CODEVA_CODIC_WINDOWS_SIGNED = 'true'
+  process.env.CODEVA_CODIC_WINDOWS_VERSION = '0.2.1'
+  await request(app).get('/downloads/codic/updates/latest.yml').expect(404)
+  process.env.CODEVA_CODIC_WINDOWS_VERSION = '0.2.0'
   const manifest = await request(app).get('/downloads/codic/updates/latest.yml').expect(200)
   assert.match(manifest.headers['content-type'], /yaml/)
   assert.match(manifest.text, /version: 0\.2\.0/)
@@ -236,4 +252,27 @@ test('Codic updater publishes a checksum-backed generic manifest and only redire
   assert.doesNotMatch(manifest.text, /files: \[\]/)
   await request(app).get('/downloads/codic/updates/Codic%20Setup%200.2.0.exe').expect(302).expect('Location', process.env.CODEVA_CODIC_WINDOWS_URL)
   await request(app).get('/downloads/codic/updates/other.exe').expect(404)
+})
+
+test('split mac installers require matching architecture and separate notarization', async t => {
+  t.mock.method(globalThis, 'fetch', async () => ({ok:true}))
+  const env = { CODEVA_CODIC_PUBLIC_RELEASE:'true' }
+  for (const arch of ['x64','arm64']) {
+    const name = 'Codic-0.2.9-' + arch + '.dmg'
+    for (const [k,v] of Object.entries({
+      FILENAME:name, VERSION:'0.2.9', SIZE:'4300', URL:'https://cdn.example.test/' + name, SHA256:'a'.repeat(64),
+      SIGNED:'true', NOTARIZED:arch==='x64'?'false':'true',
+    })) env['CODEVA_CODIC_MACOS_' + arch.toUpperCase() + '_' + k] = v
+  }
+  const before = {...process.env}
+  t.after(()=>{for (const key of Object.keys(env)) if (before[key]===undefined) delete process.env[key]; else process.env[key]=before[key]})
+  Object.assign(process.env, env)
+  const catalog = await request(app).get('/downloads/codic').expect(200)
+  assert.equal(catalog.body['macos-arm64'].arch, 'arm64')
+  assert.equal(catalog.body['macos-x64'],undefined)
+  await request(app).get('/downloads/codic/macos-x64').expect(404)
+  process.env.CODEVA_CODIC_MACOS_X64_NOTARIZED='true'
+  await request(app).get('/downloads/codic/macos-x64').expect(302)
+  process.env.CODEVA_CODIC_MACOS_X64_FILENAME=env.CODEVA_CODIC_MACOS_ARM64_FILENAME
+  await request(app).get('/downloads/codic/macos-x64').expect(404)
 })
