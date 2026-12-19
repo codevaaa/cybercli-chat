@@ -93,7 +93,21 @@ export interface CodicUpdateCheck {
   bytesPerSecond: number | null
 }
 
+export interface ResourceSample {
+  time: number
+  processes: number
+  privateMb: number | null
+  children: number
+  terminals: number
+  queued: number
+  failures: number
+}
+
 export interface CodicDiagnostics {
+  workspace: { running: number; slots: number; queued: number; positions: number[]; children: number; failures: number }
+  terminals: number
+  recording: boolean
+  samples: ResourceSample[]
   version: string
   platform: string
   processCount: number
@@ -239,6 +253,7 @@ export interface CodicBridge {
     installUpdate(): Promise<void>
     getUpdateState(): Promise<CodicUpdateCheck>
     onUpdateState(callback: (state: CodicUpdateCheck) => void): () => void
+    configureDiagnostics(action: 'start' | 'erase' | 'cancel-queued'): Promise<void>
     getTaskManagerData(): Promise<CodicDiagnostics>
     startPerformanceTrace(): Promise<void>
     stopPerformanceTrace(): Promise<string | null>

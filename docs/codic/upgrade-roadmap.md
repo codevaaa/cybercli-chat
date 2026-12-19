@@ -43,6 +43,12 @@ Use [RFC 8252 on native app authorization](https://www.rfc-editor.org/rfc/rfc825
 17. **Make readiness reflect actual service.** Report unconfigured routing separately from uptime. When no automatic model exists, show an administrator action before users start a chat.
 18. **Verify one minimal generation per enabled deployment.** Use a synthetic prompt with a spending cap. Record route, outcome and latency, and withhold a route from automatic use after persistent failure.
 
+### Stability checks available in the desktop source
+
+**Settings → Debug → Workspace activity** shows command and Git slots, queue positions for the current window and terminal counts. Local recording is off by default. With recording enabled, up to 360 one-minute samples persist across restarts in the local Codic database. Choose **Stop and erase** to remove the sample table. Compare the last sample times with Windows Event Viewer before drawing conclusions. A hard shutdown can interrupt a write. A one-minute interval can miss a brief spike.
+
+The main process shares six Git and command slots across windows. Up to twelve requests can wait for fifteen seconds. Closing a window cancels its queued and running commands. Signing out or quitting cancels all workspace requests. Interactive terminals have separate limits of five per window and eight per instance. These counters exclude independent agent runtimes, grandchildren and unrelated system processes. Private memory covers Electron processes when Windows exposes the metric. This is partial coverage of items 13–15. The low-memory soak test is outstanding.
+
 ## P1 · Provider controls and cost
 
 19. **Explain provider setup errors.** Distinguish invalid base URL, unsupported model listing, rejected credentials, quota exhaustion and unknown model. Check that users can enter a model manually when listing returns 404.

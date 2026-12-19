@@ -1,3 +1,4 @@
+import { WorkspaceQueue } from './workspaceQueue.js'
 import { spawn } from 'node:child_process'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -29,7 +30,7 @@ export async function readWorkspaceDiff(workspacePath: string): Promise<Workspac
   const root = resolveWorkspace(workspacePath)
   const current = diffs.get(root)
   if (current) return current
-  const loading = loadDiff(root)
+  const loading = workers.run(() => loadDiff(root))
   diffs.set(root, loading)
   try { return await loading }
   finally { if (diffs.get(root) === loading) diffs.delete(root) }
@@ -61,6 +62,7 @@ async function loadDiff(root: string): Promise<WorkspaceDiff> {
   }
 
   const head = await spawnLimited('git', ['rev-parse', '--verify', 'HEAD'], root, 8_000, 4_000)
+  if (head.exitCode === -1 || head.timedOut) throw new Error('Git review was interrupted.')
   const diffArgs = ['-c', 'core.fsmonitor=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--unified=3']
   if (head.exitCode === 0) diffArgs.push('HEAD')
   diffArgs.push('--')
@@ -91,7 +93,7 @@ async function loadDiff(root: string): Promise<WorkspaceDiff> {
 }
 
 /** Runs a command explicitly entered by the user in a fresh, project-scoped shell. */
-export async function runWorkspaceCommand(workspacePath: string, command: string): Promise<TerminalCommandResult> {
+export async function runWorkspaceCommand(workspacePath: string, command: string, owner?: number): Promise<TerminalCommandResult> {
   const root = resolveWorkspace(workspacePath)
   const trimmed = command.trim()
   if (!trimmed) throw new Error('Enter a command to run.')
@@ -103,7 +105,7 @@ export async function runWorkspaceCommand(workspacePath: string, command: string
   const args = windows
     ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encodedPowerShellCommand]
     : ['--noprofile', '--norc', '-c', trimmed]
-  const result = await spawnLimited(shell, args, root, 60_000, MAX_TERMINAL_OUTPUT_BYTES)
+  const result = await workers.run(() => spawnLimited(shell, args, root, 60_000, MAX_TERMINAL_OUTPUT_BYTES, owner), owner)
   return { exitCode: result.exitCode, output: result.output, truncated: result.truncated, timedOut: result.timedOut }
 }
 
@@ -149,25 +151,32 @@ function isWithin(root: string, candidate: string): boolean {
 
 interface SpawnResult extends TerminalCommandResult {}
 
-const active = new Set<() => void>()
+const workers = new WorkspaceQueue()
+const active = new Map<() => void, number | undefined>()
+let failures = 0
+export const countSpawnFailure = () => { failures++ }
+export const workspaceActivity = (owner?: number) => ({ ...workers.status(owner), children: active.size, failures })
+export const cancelQueuedCommands = (owner: number) => workers.cancel(owner)
 const system32 = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
 
-export function stopWorkspaceProcesses() {
-  diffs.clear()
-  for (const stop of active) stop()
+export function stopWorkspaceProcesses(owner?: number) {
+  if (owner === undefined) diffs.clear()
+  workers.cancel(owner)
+  for (const [stop, id] of active) if (owner === undefined || owner === id) stop()
 }
 
-function spawnLimited(executable: string, args: string[], cwd: string, timeoutMs: number, maxOutputBytes: number): Promise<SpawnResult> {
+function spawnLimited(executable: string, args: string[], cwd: string, timeoutMs: number, maxOutputBytes: number, owner?: number): Promise<SpawnResult> {
   return new Promise((resolve, reject) => {
-    if (active.size >= 6) throw new Error('Six workspace processes are running. Wait for one to finish and retry.')
     const windows = process.platform === 'win32'
-    const child = spawn(executable, args, {
+    const start = () => spawn(executable, args, {
       cwd,
       env: allowedEnvironment(process.env),
       windowsHide: true,
       detached: !windows,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    let child: ReturnType<typeof start>
+    try { child = start() } catch (error) { countSpawnFailure(); throw error }
     const chunks: Buffer[] = []
     let size = 0
     let truncated = false
@@ -198,7 +207,7 @@ function spawnLimited(executable: string, args: string[], cwd: string, timeoutMs
       cleanup.once('error', forceClose)
       cleanup.once('close', code => { if (code !== 0) forceClose() })
     }
-    active.add(stop)
+    active.set(stop, owner)
     const finish = () => {
       settled = true
       active.delete(stop)
@@ -228,6 +237,7 @@ function spawnLimited(executable: string, args: string[], cwd: string, timeoutMs
     }, timeoutMs)
     child.once('error', (error) => {
       if (settled) return
+      countSpawnFailure()
       finish()
       reject(error)
     })

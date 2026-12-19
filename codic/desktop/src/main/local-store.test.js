@@ -238,3 +238,29 @@ it('preserves an interval schedule across the one-time schema rebuild', () => {
   }
 })
 })
+
+it('keeps at most 360 device samples across launches only after opt-in', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'codic-store-'))
+  const file = path.join(directory, 'sample.sqlite')
+  const data = {time: 0, processes: 6, privateMb: null, children: 1, queued: 2, failures: 3, terminals: 1}
+  let store = CodicLocalStore.open(file)
+  try {
+    expect(store.recordingEnabled()).toBe(false)
+    store.recordResources(data)
+    expect(store.resourceHistory()).toEqual([])
+    store.setRecording(true)
+    for (let time = 1; time <= 362; time++) store.recordResources({...data, time, token: 'excluded'})
+    store.close()
+    store = CodicLocalStore.open(file)
+    const history = store.resourceHistory()
+    expect(history).toHaveLength(360)
+    expect(history[0]).toEqual({...data,time:362})
+    expect(history.at(-1).time).toBe(3)
+    store.setRecording(false)
+    expect(store.recordingEnabled()).toBe(false)
+    expect(store.resourceHistory()).toEqual([])
+  } finally {
+    store.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

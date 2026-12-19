@@ -1,3 +1,4 @@
+import type { ResourceSample } from '../shared/contracts.js'
 import { chmodSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -386,6 +387,27 @@ export class CodicLocalStore {
   listTasks(threadId: string): LocalTask[] {
     const rows = this.database.prepare('SELECT * FROM tasks WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC').all(threadId) as TaskRow[]
     return rows.map(mapTask)
+  }
+
+  setRecording(enabled: boolean) {
+    if (enabled) this.database.exec('CREATE TABLE IF NOT EXISTS resource_samples (time INTEGER PRIMARY KEY, processes INTEGER, privateMb INTEGER, children INTEGER, terminals INTEGER, queued INTEGER, failures INTEGER)')
+    else this.database.exec('DROP TABLE IF EXISTS resource_samples')
+  }
+
+  recordingEnabled() {
+    return !!this.database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='resource_samples'").get()
+  }
+
+  recordResources(row: ResourceSample) {
+    if (!this.recordingEnabled()) return
+    this.database.prepare('INSERT OR REPLACE INTO resource_samples VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(row.time, row.processes, row.privateMb, row.children, row.terminals, row.queued, row.failures)
+    this.database.exec('DELETE FROM resource_samples WHERE time IN (SELECT time FROM resource_samples ORDER BY time DESC LIMIT -1 OFFSET 360)')
+  }
+
+  resourceHistory(): ResourceSample[] {
+    if (!this.recordingEnabled()) return []
+    return this.database.prepare('SELECT time, processes, privateMb, children, terminals, queued, failures FROM resource_samples ORDER BY time DESC LIMIT 360').all() as unknown as ResourceSample[]
   }
 
   close(): void {

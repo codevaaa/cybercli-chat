@@ -24,7 +24,7 @@ import { findCodicAuthCallback, parseCodicAuthCallback } from '../shared/authHan
 import { listThreadSummaries, loadThreadHistory } from './history.js'
 import { toCodicApiPlatform } from './device-platform.js'
 import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule, updateFailureMessage } from './updateFeed.js'
-import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses } from './workspace-tools.js'
+import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses, countSpawnFailure, workspaceActivity, cancelQueuedCommands } from './workspace-tools.js'
 import { listProjectFiles, resolveInsideProject, searchProject } from './projectFiles.js'
 import { EDITORS, FILE_MANAGER_ID, isShellSafePath, probeEditors, editorLauncher } from './editors.js'
 import { formatContextFiles, MAX_CONTEXT_FILES, MAX_CONTEXT_TOTAL_BYTES, readSelectedContextFiles, readSelectedContextFolder } from './contextFiles.js'
@@ -680,6 +680,7 @@ if (!protocolLock) {
     // Keep the WebContents reference now; reading window.webContents inside the
     // `closed` callback can throw “Object has been destroyed” on Windows.
     const ownerContents = window.webContents
+    const ownerId = ownerContents.id
     window.on('closed', () => {
       if (signInWindow === window) signInWindow = null
       if (mainWindow === window) {
@@ -691,6 +692,7 @@ if (!protocolLock) {
           saveCompanionPreferences()
         }
       }
+      stopWorkspaceProcesses(ownerId)
       cancelTasksForOwner(taskWindowOwners, window, (taskId) => runtimeBridge?.cancelTask(taskId))
       for (const [sessionId, session] of terminalSessions) {
         if (session.owner !== ownerContents) continue
@@ -986,6 +988,29 @@ if (!protocolLock) {
       assertTrustedSender(event)
       installCodicUpdate()
     })
+    const sampleResources = () => {
+      if (!localStore?.recordingEnabled()) return
+      const metrics = app.getAppMetrics()
+      const { children, failures, queued } = workspaceActivity()
+      const privateMb = metrics.length && metrics.every(m => typeof m.memory.privateBytes === 'number')
+        ? Math.round(metrics.reduce((kb, m) => kb + m.memory.privateBytes!, 0) / 1024) : null
+      localStore.recordResources({ time: Date.now(), processes: metrics.length, privateMb,
+        children, queued, terminals: terminalSessions.size, failures })
+    }
+    const capture = () => {
+      try { sampleResources() } catch { /* Don't block startup or crash the main process on a storage error. */ }
+    }
+    capture()
+    const sampler = setInterval(capture, 60_000)
+    sampler.unref()
+    app.once('before-quit', () => clearInterval(sampler))
+    ipcMain.handle('codic:diagnostics-config', (event, action: unknown) => {
+      assertSignedInSender(event)
+      if (action === 'cancel-queued') return cancelQueuedCommands(event.sender.id)
+      if (action !== 'start' && action !== 'erase') throw new Error('Unknown diagnostic action.')
+      localStore?.setRecording(action === 'start')
+      if (action === 'start') sampleResources()
+    })
     ipcMain.handle('codic:task-manager-data', (event): CodicDiagnostics => {
       assertSignedInSender(event)
       const metrics = app.getAppMetrics()
@@ -997,6 +1022,8 @@ if (!protocolLock) {
         memoryMb: Math.max(0, metric.memory.workingSetSize / 1024),
       }))
       return {
+        workspace: workspaceActivity(event.sender.id), terminals: terminalSessions.size,
+        recording: !!localStore?.recordingEnabled(), samples: localStore?.resourceHistory() ?? [],
         version: app.getVersion(), platform: process.platform, processCount: processes.length,
         memoryMb: processes.reduce((total, item) => total + item.memoryMb, 0), processes,
       }
@@ -1802,21 +1829,24 @@ if (!protocolLock) {
       const value = request as Record<string, unknown>
       const project = requireSavedProject(value.workspacePath)
       if (typeof value.command !== 'string') throw new Error('Enter a terminal command.')
-      return runWorkspaceCommand(project.path, value.command)
+      return runWorkspaceCommand(project.path, value.command, event.sender.id)
     })
     ipcMain.handle('codic:terminal-open', (event, workspacePath: unknown) => {
       assertSignedInSender(event)
       const project = requireSavedProject(workspacePath)
       const active = [...terminalSessions.values()].filter(session => session.owner === event.sender).length
+      if (terminalSessions.size >= 8) throw new Error('Eight terminals are open across Codic. Close one before starting another.')
       if (active >= 5) throw new Error('Close a terminal tab before opening another. Codic allows up to five live shells per window.')
       const shellSpec = terminalShell()
-      const terminal = pty.spawn(shellSpec.file, shellSpec.args, {
+      const openShell = () => pty.spawn(shellSpec.file, shellSpec.args, {
         cwd: project.path,
         cols: 96,
         rows: 26,
         name: 'xterm-256color',
         env: terminalEnvironment(),
       })
+      let terminal: pty.IPty
+      try { terminal = openShell() } catch (error) { countSpawnFailure(); throw error }
       const sessionId = randomUUID()
       terminalSessions.set(sessionId, { terminal, owner: event.sender, projectPath: project.path })
       terminal.onData(data => {

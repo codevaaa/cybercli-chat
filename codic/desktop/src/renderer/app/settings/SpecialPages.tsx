@@ -585,6 +585,45 @@ export function UsagePage() {
   </div>
 }
 
+function ResourceHistory() {
+  const [data, setData] = useState<Awaited<ReturnType<typeof window.codic.app.getTaskManagerData>>>()
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const load = async (action?: 'start' | 'erase' | 'cancel-queued') => {
+    setPending(true)
+    setError('')
+    try {
+      if (action) await window.codic.app.configureDiagnostics(action)
+      setData(await window.codic.app.getTaskManagerData())
+    } catch { setError('Cannot load device diagnostics. Check your sign-in and retry.') }
+    finally { setPending(false) }
+  }
+  useEffect(() => { void load() }, [])
+  const queue = data?.workspace
+  return <Section title="Workspace activity">
+    <Row label="Current snapshot" desc={data && queue ? `${queue.running}/${queue.slots} command and Git slots · ${queue.queued} waiting · ${data.terminals}/8 terminals · ${queue.failures} launch errors since startup` : 'Loading device totals…'}>
+      <button className="cx-button" disabled={pending} onClick={() => void load()}>Refresh</button>
+    </Row>
+    {!!queue?.positions.length && <Row label="This window" desc={'Queued command positions · ' + queue.positions.join(', ')}>
+      <button className="cx-button" disabled={pending} onClick={() => void load('cancel-queued')}>Cancel waiting commands</button>
+    </Row>}
+    <Row label={data?.recording ? 'Local recording on' : 'Local recording off'} desc="Save the last 360 one-minute samples on this device across restarts. Anyone using this Codic installation can see totals. No command text, file names or account data.">
+      <button className="cx-button" disabled={!data || pending} onClick={() => void load(data?.recording ? 'erase' : 'start')}>{data?.recording ? 'Stop and erase' : 'Start recording'}</button>
+    </Row>
+    {!!data?.samples.length && <>
+      <div style={{overflow:'auto', maxHeight:240}}>
+        <table style={{width:'100%', whiteSpace:'nowrap', textAlign:'right', borderSpacing:10, fontVariantNumeric:'tabular-nums'}}>
+          <caption>Device time · newest first</caption>
+          <thead><tr>{['Time','App processes','Private MB','Tools','Shells','Queued','Launch errors'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <tbody>{data.samples.map(row => <tr key={row.time}><td>{new Date(row.time).toLocaleString()}</td><td>{row.processes}</td><td>{row.privateMb ?? '—'}</td><td>{row.children}</td><td>{row.terminals}</td><td>{row.queued}</td><td>{row.failures}</td></tr>)}</tbody>
+        </table>
+      </div>
+      <p className="cx-muted">Private memory covers Electron processes on Windows. Launch errors count tool and terminal failures since each app start.</p>
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </Section>
+}
+
 export function DebugPage() {
   const state = useAppServerState()
   const [msg, setMsg] = useState('')
@@ -602,6 +641,7 @@ export function DebugPage() {
         <Row label="Logs"><button type="button" className="cx-button" onClick={() => void window.codic.shell.open('logs')}>Open folder</button></Row>
         <Row label="Diagnostics"><button type="button" className="cx-button" onClick={() => void copyDiagnostics()}>Copy</button></Row>
       </Section>
+      <ResourceHistory />
       <Section title="Performance">
         <Row label="Trace" desc="Record a Chromium performance trace, then stop to save it.">
           <button type="button" className="cx-button" onClick={() => void window.codic.app.startPerformanceTrace().then(() => setMsg('Trace running.'))}>Start</button>

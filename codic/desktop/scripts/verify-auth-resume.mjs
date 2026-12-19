@@ -108,6 +108,15 @@ try{
   assert.equal(await page.evaluate(async()=> (await window.codic.api.syncAccount()).banned),false)
   assert.equal(await page.evaluate(()=>window.codic.auth.hasPendingSignIn()),false)
   await expect.poll(()=>page.evaluate(()=>location.hash)).toBe('#/new')
+  await page.evaluate(()=>window.codic.app.configureDiagnostics('start'))
+  const snapshot=await page.evaluate(()=>window.codic.app.getTaskManagerData())
+  assert.equal(snapshot.recording,true)
+  assert.equal(snapshot.workspace.slots,6)
+  assert.equal(snapshot.samples.length,1)
+  assert.ok(snapshot.samples[0].processes>0)
+  assert.ok(snapshot.samples[0].privateMb===null || snapshot.samples[0].privateMb>0)
+  await page.evaluate(()=>window.codic.app.configureDiagnostics('erase'))
+  assert.equal((await page.evaluate(()=>window.codic.app.getTaskManagerData())).samples.length,0)
   // Force expiry while running and exercise the real main-process rotation
   // and encrypted storage. Stub the refresh endpoint for this step.
   await app.evaluate((_, {token,user})=>{

@@ -73,6 +73,7 @@ const bridge: CodicBridge = {
       ipcRenderer.on('codic:update-state', handler)
       return () => ipcRenderer.removeListener('codic:update-state', handler)
     },
+    configureDiagnostics: action => ipcRenderer.invoke('codic:diagnostics-config', action),
     getTaskManagerData: () => ipcRenderer.invoke('codic:task-manager-data') as Promise<CodicDiagnostics>,
     startPerformanceTrace: async () => { await ipcRenderer.invoke('codic:trace-start') },
     stopPerformanceTrace: () => ipcRenderer.invoke('codic:trace-stop') as Promise<string | null>,
