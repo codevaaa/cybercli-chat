@@ -1,0 +1,43 @@
+// Keep previews out of the stable channel. Only copy verified manual downloads.
+import assert from 'node:assert/strict'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { collect, combine } from '../codic/desktop/scripts/qa-manifest.mjs'
+
+const source = process.env.SOURCE_SHA
+const run = process.env.RUN_ID
+assert.match(run, /^[1-9]\d*$/)
+const {version} = JSON.parse(await readFile('codic/desktop/package.json','utf8'))
+assert.match(version, /^\d+\.\d+\.\d+$/)
+const expected = JSON.parse(await readFile('received/codic-qa.json','utf8'))
+const parts = {}
+for (const platform of ['windows','macos','linux']) {
+  parts[platform] = await collect('received/' + platform, platform, version, source)
+}
+const manifest = combine(parts, version, source)
+assert.deepEqual(manifest, expected)
+
+const sums = []
+await mkdir('preview')
+for (const entry of manifest.artifacts) {
+  if (entry.format === 'zip') continue
+  const filename = entry.filename.replaceAll(' ', '-')
+  await copyFile('received/' + entry.platform + '/' + entry.filename, 'preview/' + filename)
+  sums.push(entry.sha256 + '  ' + filename)
+}
+assert.equal(sums.length,5)
+await writeFile('preview/SHA256SUMS.txt', sums.join('\n') + '\n')
+await writeFile('preview-notes.md', `Codic’s first public preview brings project chat, reviewable edits, specialist workflows and a built-in browser to your desktop.
+
+**Preview only. These builds are unsigned and the Mac images are not notarized.** Your operating system may block installation. Keep security protections enabled. If your device requires a verified publisher, wait for a signed release. Compare the file with SHA256SUMS.txt before opening. A checksum verifies the file contents, not publisher identity.
+
+| Device | File |
+| --- | --- |
+| Windows x64 | Codic-Setup-${version}.exe |
+| Mac with Apple silicon | Codic-${version}-arm64.dmg |
+| Mac with Intel | Codic-${version}-x64.dmg |
+| Linux x64 | Codic-${version}.AppImage or codic-desktop_${version}_amd64.deb |
+
+Use a test workspace and review every proposed change. Website sign-in and model availability depend on service configuration. Hosted generation, long-duration Windows stability and signed upgrades still need production verification. This preview uses manual downloads and does not enable the automatic update feed.
+
+[Build and native checks](https://github.com/codevaaa/cybercli-chat/actions/runs/${run}) · [Source](https://github.com/codevaaa/cybercli-chat/commit/${source}) · [Release notes and recovery](https://github.com/codevaaa/cybercli-chat/blob/main/docs/codic/releases.md)
+`)

@@ -1,0 +1,77 @@
+name: Publish Codic public preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Codic Desktop push run on main
+        type: string
+        required: true
+      commit:
+        description: Exact source commit of the tested build
+        type: string
+        required: true
+
+concurrency:
+  group: codic-preview-publish
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUN_ID: ${{ inputs.run_id }}
+      SOURCE_SHA: ${{ inputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require the seven native and inventory checks from a trusted push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ && "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e '
+            .head_sha == env.SOURCE_SHA and .head_branch == "main" and .event == "push"
+            and .head_repository.full_name == env.GITHUB_REPOSITORY
+            and .path == ".github/workflows/codic-desktop.yml" and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" | jq -e '
+            ([.jobs[] | select(.conclusion == "success") | .name] | sort) ==
+            (["windows","linux","macos","Launch linux x64 packages","Launch macos arm64 packages",
+              "Launch macos x64 packages","Verify Codic QA manifest"] | sort)'
+          gh run download "$RUN_ID" -n codic-qa-manifest -D received
+          for os in windows linux macos; do
+            gh run download "$RUN_ID" -n "codic-$os" -D "received/$os"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Recompute all seven digests and isolate only manual downloads
+        run: node scripts/codic-preview.mjs
+      - name: Upload a draft and verify GitHub asset digests before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version received/codic-qa.json)
+          tag="codic-preview-$version"
+          gh release create "$tag" --draft --prerelease --latest=false --target "$SOURCE_SHA" \
+            --title "Codic $version · Public Preview" --notes-file preview-notes.md preview/*
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -e --arg tag "$tag" \
+            '.[] | select(.tag_name == $tag and .draft and .prerelease and .target_commitish == env.SOURCE_SHA)' > uploaded.json
+          jq -e '(.assets|length == 6)' uploaded.json
+          for file in preview/*; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg name "$(basename "$file")" --arg digest "sha256:$digest" \
+              'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' uploaded.json
+          done
+          id=$(jq -r .id uploaded.json)
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=true -f make_latest=false \
+            --jq '.html_url'
