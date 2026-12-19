@@ -1,6 +1,6 @@
 // Launch a disposable native QA build, with no production API or protocol registration.
 import assert from 'node:assert/strict'
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { _electron as electron } from 'playwright'
@@ -35,7 +35,9 @@ try {
     packaged: app.isPackaged, arch: process.arch, platform: process.platform, version: app.getVersion(),
     profile: app.getPath('userData'), noSandbox: app.commandLine.hasSwitch('no-sandbox'),
   }))
-  assert.deepEqual(info, { packaged: true, arch, platform: process.platform, version, profile: userData, noSandbox: false })
+  // macOS maps /var to /private/var. Compare the actual directories, preserving isolation checks.
+  info.profile = await realpath(info.profile)
+  assert.deepEqual(info, { packaged: true, arch, platform: process.platform, version, profile: await realpath(userData), noSandbox: false })
   await page.locator('#root > *').first().waitFor({state:'attached'})
   await page.evaluate(() => { location.hash = '#/login' })
   await page.getByRole('heading', { name: 'Sign in to Codic' }).waitFor()
