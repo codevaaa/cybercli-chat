@@ -23,7 +23,7 @@ export default function AuthScene({ children, legacy = false }) {
         <div className="auth-computer"><Terminal/></div>
         <div className="auth-caption">
           <strong>{label==='Codic' ? <>From browser<br/>to <em>desktop.</em></> : <>Pick up where<br/>you <em>left off.</em></>}</strong>
-          <p>{label==='Codic' ? 'Sign in here, then open Codic on this device.' : 'One account for chat, projects and Codic.'}</p>
+          <p>{label==='Codic' ? 'Complete sign-in on the computer where you opened Codic.' : 'One account for chat, projects and Codic.'}</p>
         </div>
       </aside>
       <section className="auth-pane" aria-label="Account access">

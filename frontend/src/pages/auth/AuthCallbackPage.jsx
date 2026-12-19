@@ -19,7 +19,7 @@ function AuthCallbackContent() {
   const { initialize } = useAuthStore()
   const [status, setStatus] = useState('processing')
   const [errorMessage, setErrorMessage] = useState('')
-  const [redirectTarget, setRedirectTarget] = useState('web')
+  const [redirectTarget, setRedirectTarget] = useState(() => new URLSearchParams(window.location.search).get('redirect') || 'web')
   const [ticket, setTicket] = useState(null)
   const [delivery, setDelivery] = useState('')
   const [seconds, setSeconds] = useState(0)
@@ -163,6 +163,16 @@ function AuthCallbackContent() {
           </h1>
         </div>
 
+        {redirectTarget === 'codic' && status !== 'error' && (
+          <ol className="auth-receipt" aria-label="Codic sign-in progress">
+            {['Account','Desktop','Session saved'].map((label,index) => {
+              const step = delivery==='saved' ? 3 : delivery==='pending' ? 2 : delivery ? 1 : 0
+              return <li key={label} aria-current={step===index ? 'step' : undefined} data-complete={step>index}>
+                <span aria-hidden="true">{step>index ? '✓' : index+1}</span>{label}
+              </li>
+            })}
+          </ol>
+        )}
         <div className="auth-form-body text-center" aria-live="polite">
           {status === 'processing' && (
             <div className="flex flex-col items-center">

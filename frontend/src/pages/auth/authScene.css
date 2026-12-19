@@ -55,6 +55,12 @@
 .auth-pane button[type=submit]:enabled:hover,.auth-pane .bg-accent:hover,.auth-restart:hover { background:#ad472a; color:white; transform:translateY(-1px); }
 .auth-restart { margin-top:18px; display:inline-flex; align-items:center; padding:10px 18px; gap:8px; }
 .auth-pane [role=alert] { overflow-wrap:anywhere; }
+.auth-receipt { display:flex; margin:0 auto 24px; padding:0; list-style:none; width:min(100%,400px); }
+.auth-receipt li { flex:1; display:grid; gap:7px; justify-items:center; position:relative; font-size:12px; line-height:1.35; text-align:center; }
+.auth-receipt li:not(:last-child)::after { content:""; position:absolute; width:calc(100% - 38px); left:calc(50% + 19px); top:13px; height:1px; background:currentColor; opacity:.24; }
+.auth-receipt span { display:grid; place-items:center; border:1px solid currentColor; width:27px; height:27px; border-radius:50%; font-weight:600; transition:background .2s; }
+.auth-receipt [data-complete=true] span { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+.auth-receipt [aria-current=step] span { color:var(--rust); box-shadow:0 0 0 4px #d977571c; }
 .auth-pane .text-red-400,.auth-pane .text-red-500 { color:var(--rust); }
 .auth-legacy .auth-pane { text-align:center; }
 @media(max-width:850px){

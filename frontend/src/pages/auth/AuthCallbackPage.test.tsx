@@ -59,6 +59,7 @@ it.each([
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ticket})).mockResolvedValueOnce(new Response(null,{status}))
   await mount()
   expect(host.textContent).toContain(message)
+  expect(host.querySelectorAll('.auth-receipt [data-complete=true]')).toHaveLength(status===204 ? 3 : status===202 ? 2 : 0)
   expect(host.textContent).not.toContain('Copy sign-in link')
   expect(fetch).toHaveBeenLastCalledWith('http://127.0.0.1:45555/codic/auth/'+challenge,expect.objectContaining({
     headers:{'Content-Type':'application/json'}, body:JSON.stringify({ticket}),
