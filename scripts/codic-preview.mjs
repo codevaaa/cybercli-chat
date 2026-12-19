@@ -26,7 +26,9 @@ for (const entry of manifest.artifacts) {
 }
 assert.equal(sums.length,5)
 await writeFile('preview/SHA256SUMS.txt', sums.join('\n') + '\n')
-await writeFile('preview-notes.md', `Codic’s first public preview brings project chat, reviewable edits, specialist workflows and a built-in browser to your desktop.
+await writeFile('preview-notes.md', `Codic ${version} updates desktop sign-in, first-run setup and keyboard navigation in chat and project menus.
+
+Start login or signup in the desktop app. After browser sign-in, wait for **Codic is connected**. If the browser blocks the local connection, use **Open Codic** or copy the one-time sign-in link and paste it in the waiting app on the same computer.
 
 **Preview only. These builds are unsigned and the Mac images are not notarized.** Your operating system may block installation. Keep security protections enabled. If your device requires a verified publisher, wait for a signed release. Compare the file with SHA256SUMS.txt before opening. A checksum verifies the file contents, not publisher identity.
 

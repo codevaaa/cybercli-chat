@@ -61,6 +61,11 @@ function AuthCallbackContent() {
         const href = window.location.href, params = new URLSearchParams(window.location.search)
         const hash = new URLSearchParams(window.location.hash.slice(1))
         authFlowQuery(params) // Reject unsafe native callback destinations first.
+        if (transfer?.missingProof) {
+          window.history.replaceState(null, '', `/auth/callback?${authFlowQuery(params)}`)
+          setRedirectTarget('codic')
+          throw new Error('This browser does not have the original sign-in request. If you verified your email on a phone, return to Codic on the original computer and sign in there. Keep the link private.')
+        }
         const session = await resolveAuthSession(supabase, href)
         await initialize()
         if (cancelled) return
@@ -210,12 +215,12 @@ function AuthCallbackContent() {
               <p className="text-xs text-red-400 mt-2 text-center break-words max-w-[320px]">
                 {errorMessage}
               </p>
-              <button
+              {!transfer?.missingProof && <button
                 onClick={returnToLogin}
                 className="mt-6 px-6 py-2.5 rounded-xl text-sm font-semibold text-white bg-accent hover:bg-accent-dark transition-all shadow-sm"
               >
                 {redirectTarget === 'codic' ? 'Return to sign-in' : 'Return to Login'}
-              </button>
+              </button>}
             </div>
           )}
         </div>

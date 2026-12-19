@@ -27,7 +27,11 @@ export function desktopAuthStorage(location, persistent) {
       else memory.delete(key)
     },
   }
-  return { storageKey, storage, clear: () => memory.clear() }
+  // Check before the identity SDK initializes and consumes the one-use proof.
+  // A phone or another browser profile cannot complete the desktop exchange.
+  const missingProof = location.pathname === '/auth/callback' && params.has('code') &&
+    !storage.getItem(verifier)
+  return { storageKey, storage, missingProof, clear: () => memory.clear() }
 }
 
 export const transfer = typeof window === 'undefined' ? null : desktopAuthStorage(window.location, window.localStorage)

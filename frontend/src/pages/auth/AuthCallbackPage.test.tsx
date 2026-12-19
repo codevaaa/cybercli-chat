@@ -9,6 +9,8 @@ const auth = vi.hoisted(() => ({
   session: { access_token: 'test-fixture', refresh_token: 'test-refresh' },
 }))
 vi.mock('../../stores/authStore.js', () => ({ useAuthStore: Object.assign(() => auth, { getState: () => auth }) }))
+const transfer = vi.hoisted(() => ({missingProof:false,clear:vi.fn()}))
+vi.mock('../../lib/desktopAuthStorage.js',()=>({transfer}))
 vi.mock('../../lib/supabase.js', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { ...auth.session } } }) } } }))
 let root: Root, host: HTMLDivElement
 const challenge = 'b'.repeat(43)
@@ -18,6 +20,7 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/auth/callback?redirect=codic&challenge=' + challenge)
   auth.session.access_token = 'test-fixture'
   auth.initialize.mockReset()
+  transfer.missingProof=false
   vi.stubGlobal('fetch', vi.fn())
   host = document.createElement('div')
   document.body.append(host)
@@ -35,6 +38,16 @@ afterEach(async () => {
 async function mount() {
   await act(async () => root.render(<MemoryRouter><AuthCallbackPage /></MemoryRouter>))
 }
+
+it('explains phone verification without sending an unrelated desktop a ticket', async () => {
+  transfer.missingProof=true
+  window.history.replaceState(null,'',window.location.href+'&code=test')
+  await mount()
+  expect(host.textContent).toContain('original computer')
+  expect(host.textContent).not.toContain('Return to sign-in')
+  expect(window.location.search).not.toContain('code=')
+  expect(fetch).not.toHaveBeenCalled()
+})
 
 it.each([
   [204, 'Codic saved your session'],
