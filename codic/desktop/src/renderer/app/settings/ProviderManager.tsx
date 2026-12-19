@@ -1,3 +1,4 @@
+import { endpointPreview, normalizedBase } from '../../../shared/endpointPaths'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { type Endpoint, type ProviderInput, modelSlug, parseModels } from '../../../shared/providers'
 import { Icon } from '../Icon'
@@ -31,6 +32,7 @@ function Setup({initial,existing,onClose,onSaved}:{initial?:Endpoint;existing:st
     models:initial && !initial.discover ? initial.models.map(m=>m.id+(m.context===128000?'':'='+m.context)).join(', ') : ''
   }))
   const [busy,setBusy]=useState(false)
+  const preview = endpointPreview(input.baseURL)
   type Field = 'name'|'id'|'baseURL'|'apiKey'|'models'
   const [error,setError]=useState<{field?:Field;message:string}>()
   const form=useRef<HTMLFormElement>(null)
@@ -71,12 +73,9 @@ function Setup({initial,existing,onClose,onSaved}:{initial?:Endpoint;existing:st
       if(!initial && existing.includes(input.id)) return invalid('id','This ID is already in use. Try '+unique(input.id.slice(0,60))+'.')
     }
     if(stage<2) {setStage(stage+1);return}
-    let url:URL
-    try {url=new URL(input.baseURL)} catch {return invalid('baseURL','Enter a complete API base URL, including https:// or http:// for localhost.')}
-    const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname)
-    if(url.protocol!=='https:' && !(local && url.protocol==='http:')) return invalid('baseURL','Use HTTPS for remote endpoints. HTTP is available for loopback addresses only.')
-    if(url.username||url.password||url.search||url.hash) return invalid('baseURL','Remove credentials, query parameters and fragments from the URL.')
-    if(initial?.hasKey && initial.baseURL!==url.href.replace(/\/+$/,'') && !clearKey && !input.apiKey?.trim()) return invalid('apiKey','Enter a new key or select Remove stored key for the new URL.')
+    let base: string
+    try { base = normalizedBase(input.baseURL) } catch(e) {return invalid('baseURL',clean(e))}
+    if(initial?.hasKey && initial.baseURL!==base && !clearKey && !input.apiKey?.trim()) return invalid('apiKey','Enter a new key or select Remove stored key for the new URL.')
     if(!clearKey && /[^\x21-\x7e]/.test(input.apiKey?.trim()??'')) return invalid('apiKey','Check the API key for spaces or invalid characters.')
     try {parseModels(input.models)} catch(e){return invalid('models',clean(e))}
     setError(undefined)
@@ -112,10 +111,15 @@ function Setup({initial,existing,onClose,onSaved}:{initial?:Endpoint;existing:st
         </>:<>
           <label><span>Base URL<small>Use HTTPS or a local loopback address. Include the API version.</small></span>
             <input className="cx-input" {...fieldProps('baseURL')} aria-label="Base URL" required data-start type="url" maxLength={1000} value={input.baseURL} placeholder="https://example.com/v1" onChange={e=>update({baseURL:e.target.value})}/>{feedback('baseURL')}</label>
+          {preview && <div className="cx-provider-paths" aria-label="Request preview">
+            <strong>Request preview</strong>
+            <code>{input.models.trim() ? 'Model discovery skipped · manual IDs' : 'GET ' + preview.models}</code>
+            <code>POST {preview.chat}</code>
+          </div>}
           <label><span>API key<small>Encrypted on this device. Leave blank for a service without a key.</small></span>
             <input className="cx-input" {...fieldProps('apiKey')} aria-label="API key" type="password" autoComplete="new-password" disabled={clearKey} maxLength={4096} value={input.apiKey??''} placeholder={initial?.hasKey?'Keep stored key':'Paste API key'} onChange={e=>update({apiKey:e.target.value})}/>{feedback('apiKey')}</label>
           {initial?.hasKey && <label><span>Remove stored key</span><input type="checkbox" checked={clearKey} onChange={e=>{setClearKey(e.target.checked);setError(undefined)}}/></label>}
-          <label><span>Models<small>{input.baseURL.startsWith('https://api.cantrustai.xyz/v1')?'Leave blank for the public catalog. The API key is checked on your first chat. Use full IDs like z-ai/glm-5.3-flash.':'Comma-separated IDs. Leave empty to discover models. Context defaults to 128,000 tokens per model.'}</small></span>
+          <label><span>Models<small>{preview?.publicCatalog?'Leave blank for the public catalog. The API key is checked on your first chat. Use full IDs like z-ai/glm-5.3-flash.':'Comma-separated IDs. Leave empty to discover models. Context defaults to 128,000 tokens per model.'}</small></span>
             <textarea {...fieldProps('models')} aria-label="Models" className="cx-input" rows={2} value={input.models} placeholder="model-a, model-b=1000000" onChange={e=>update({models:e.target.value})}/>{feedback('models')}</label>
           <label><span>Sync usage to Codeva<small>Share instance ID, model ID, a random request ID and token counts for 90 days. Requires streaming usage support. Offline or missing reports are skipped.</small></span>
             <input type="checkbox" aria-label="Sync usage to Codeva" checked={input.syncUsage} onChange={e=>update({syncUsage:e.target.checked})}/></label>

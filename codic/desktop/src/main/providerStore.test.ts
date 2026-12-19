@@ -1,3 +1,4 @@
+import {endpointPreview} from '../shared/endpointPaths.js'
 import {afterEach,expect,it,vi} from 'vitest'
 import {mkdtempSync,readdirSync,readFileSync,rmSync} from 'node:fs'
 import os from 'node:os'
@@ -203,5 +204,32 @@ it('lets users skip unavailable discovery on manual endpoints',async()=>{
   await expect(store.change('save',{...input,models:''})).rejects.toThrow(/manually/)
   await store.change('save',input)
   await store.change('refresh',input)
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('previews exactly the discovery and chat routes without query or credential data', () => {
+  expect(endpointPreview('https://proxy.test/customer/api/v1/v1///')).toEqual({
+    base:'https://proxy.test/customer/api/v1',
+    models:'https://proxy.test/customer/api/v1/models',
+    chat:'https://proxy.test/customer/api/v1/chat/completions',
+    publicCatalog:false,
+  })
+  expect(endpointPreview('https://api.cantrustai.xyz/v1/')?.models).toBe('https://api.cantrustai.xyz/v1/agent/models')
+  expect(endpointPreview('https://proxy.test/v1/team/v1')?.chat).toBe('https://proxy.test/v1/team/v1/chat/completions')
+  for (const value of ['https://user:pass@proxy.test','https://proxy.test/v1?key=test','https://proxy.test/v1#test','https://proxy.test/v1/chat/completions','https://proxy.test/v1/models']) {
+    expect(endpointPreview(value)).toBeNull()
+  }
+})
+it.each([
+  [401,'authentication'],[403,'permissions'],[402,'balance'],[429,'quota'],[504,'timeout'],[404,'model ID'],[500,'service failed'],
+] as const)('returns actionable HTTP %i diagnostics without leaking the upstream payload',async (status,hint)=>{
+  const store=setup()
+  await store.change('save',input)
+  const request=vi.fn(async()=>Response.json({error:{message:'secret data',code:'model_not_found'}},{status}))
+  vi.stubGlobal('fetch',request)
+  const provider=store.resolve('endpoint:local:a').provider
+  const result=await provider.chat({model:'a',messages:[]}).next()
+  expect(result.value).toMatchObject({reason:'error',error:expect.stringContaining(hint)})
+  expect(JSON.stringify(result.value)).not.toContain('secret data')
   expect(request).toHaveBeenCalledTimes(1)
 })

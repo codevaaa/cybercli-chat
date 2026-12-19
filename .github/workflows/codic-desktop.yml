@@ -66,9 +66,37 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+      - name: Set up Node for the isolated service fixtures
+        if: matrix.name == 'windows' && github.event_name != 'pull_request'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Prepare local API and database
+        if: matrix.name == 'windows' && github.event_name != 'pull_request'
+        working-directory: backend
+        env:
+          MONGOMS_VERSION: '8.2.6'
+          MONGOMS_DISABLE_POSTINSTALL: '1'
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { throw 'Backend dependency installation failed' }
+          node --input-type=module -e "import {MongoBinary} from 'mongodb-memory-server'; import {appendFileSync} from 'node:fs'; appendFileSync(process.env.GITHUB_ENV, 'MONGOMS_SYSTEM_BINARY=' + await MongoBinary.getPath() + '\n')"
       - name: End-to-end walkthrough (Windows, packaged app)
         if: matrix.name == 'windows'
+        env:
+          CODIC_STACK_TEST: ${{ github.event_name != 'pull_request' && '1' || '0' }}
         run: npx playwright test
+      - name: Install browser sign-in fixture
+        if: matrix.name == 'windows' && github.event_name != 'pull_request'
+        working-directory: frontend
+        run: npm ci
+      - name: Check packaged sign-in, restart and expired sessions with local identity fixtures
+        if: matrix.name == 'windows' && github.event_name != 'pull_request'
+        run: node scripts/verify-auth-resume.mjs --packaged
       - name: Verify expected installer set and compute both digests
         run: node scripts/qa-manifest.mjs ${{ matrix.name }}
       - uses: actions/upload-artifact@v4

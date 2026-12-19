@@ -64,6 +64,12 @@ The main process shares six Git and command slots across windows. Up to twelve r
 23. **Make fallback visible.** Show the selected alias and actual route in private run details. Require explicit consent before crossing from a free route into a billable one.
 24. **Test recovery without duplicate text.** Allow provider retries before the first visible token. A mid-stream disconnect must preserve partial output and let the user decide whether to restart.
 
+### Provider and packaged workflow checks
+
+The custom endpoint wizard shows the model list and chat URLs before saving. For a provider without model discovery, type the exact model IDs in **Models**. A successful catalog request does not verify chat access. Test a short message with the selected model. A rejected key, a billing or rate limit, and an unrecognized model now give different recovery hints without showing upstream response bodies.
+
+Windows packaging on main runs the full walkthrough with an isolated database and simulated identity, voice and model responses. It exercises the built-in skills, a review and approved file edit, eight specialist responses, custom endpoint setup and tool use. A second test checks browser handoff, expiry, restart and sign-out. Pull requests run the offline screen checks. The desktop build always selects the reviewed in-process engine so an extra untracked package cannot change the local runtime.
+
 ## P1 · Alerts with a useful destination
 
 25. **Add an account-scoped inbox.** Group related notifications by task, persist unread state, and reopen the exact affected turn after restart.

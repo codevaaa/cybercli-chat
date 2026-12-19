@@ -1,3 +1,4 @@
+import { normalizedBase } from '../shared/endpointPaths.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
@@ -12,14 +13,7 @@ interface Cipher {
 }
 function present({apiKey,...data}:Connection):Endpoint { return {...data,hasKey:!!apiKey} }
 
-export function normalizedBase(value:string) {
-  let u:URL
-  try {u=new URL(value)} catch {throw new Error('Enter a complete API base URL.')}
-  const loopback=['localhost','127.0.0.1','[::1]'].includes(u.hostname)
-  if(u.protocol!=='https:' && !(loopback && u.protocol==='http:')) throw new Error('Use HTTPS or a local loopback URL.')
-  if(u.username||u.password||u.search||u.hash||u.href.length>1000) throw new Error('Remove credentials, query parameters and fragments from the URL.')
-  return u.href.replace(/\/+$/,'')
-}
+export { normalizedBase } from '../shared/endpointPaths.js'
 
 function validate(input:ProviderInput, existing?:Connection):Connection {
   if(typeof input.id!=='string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(input.id) || ['codeva','constructor','prototype','__proto__'].includes(input.id.toLowerCase())) throw new Error('Choose a unique instance ID with letters, digits, - or _.')

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -42,6 +43,9 @@ let profile: string
 let fixture: ChildProcess | undefined
 const withBackend = process.env.CODIC_STACK_TEST === '1'
 let endpoint:string
+const fixtureUser = { id:'demo-user', email:'demo@example.test', user_metadata:{}, app_metadata:{}, aud:'authenticated' }
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+const fixtureToken = [encode({alg:'HS256'}),encode({sub:fixtureUser.id,session_id:randomUUID(),exp:Math.floor(Date.now()/1000)+3600}),encode(randomUUID())].join('.')
 const pageErrors: string[] = []
 
 test.beforeAll(async () => {
@@ -50,7 +54,7 @@ test.beforeAll(async () => {
   const guide=path.join(profile,'engine','skills','codic-reading')
   mkdirSync(guide,{recursive:true})
   writeFileSync(path.join(guide,'SKILL.md'),'---\nname: codic-reading\ndescription: Read a project note\n---\nCheck the requested note before answering. Reading fixture 27.')
-  if (packagedExe && process.platform === 'win32' && !process.env.CODIC_E2E_EXE) {
+  if (packagedExe && process.platform === 'win32' && path.basename(packagedExe).toLowerCase() === 'codic.exe') {
     // Electron refuses to start from a folder whose ACL lacks ALL APPLICATION PACKAGES (seen on non-system drives), so run a copy from the temp dir.
     const copy = path.join(profile, 'app')
     cpSync(path.dirname(packagedExe), copy, { recursive: true })
@@ -60,7 +64,7 @@ test.beforeAll(async () => {
   endpoint = 'http://127.0.0.1:1'
   if (withBackend) {
     const backend = path.resolve(desktopRoot, '../../backend')
-    fixture = fork(path.join(backend, 'scripts/desktop-fixture.mjs'), [], { cwd: backend, execArgv: ['--experimental-test-module-mocks'] })
+    fixture = fork(path.join(backend, 'scripts/desktop-fixture.mjs'), [], { cwd: backend, env: { ...process.env, CODIC_TEST_SESSION: fixtureToken }, execArgv: ['--experimental-test-module-mocks'] })
     const [ready] = await Promise.race([
       once(fixture, 'message', { signal: AbortSignal.timeout(45000) }),
       once(fixture, 'exit').then(() => { throw new Error('Local fixture exited before startup') }),
@@ -74,6 +78,7 @@ test.beforeAll(async () => {
     cwd: desktopRoot,
     env: { ...process.env, CODEVA_API_BASE_URL: endpoint, CYBERCODER_HOME: path.join(profile, 'engine'), ELECTRON_ENABLE_LOGGING: '0' },
   })
+  await app.evaluate(({shell}) => { shell.openExternal = async () => {} })
   page = await app.firstWindow()
   page.on('pageerror', (e) => pageErrors.push(e.message))
   await page.setViewportSize({ width: 1360, height: 860 }).catch(() => undefined)
@@ -155,17 +160,21 @@ test('first-run read only preference is applied and survives a reload in the dis
 test('packaged workbench sends voice and selected project context, reviews and approves an edit', async () => {
   test.skip(!withBackend, 'Enable the isolated MongoDB stack with CODIC_STACK_TEST=1')
   expect(path.resolve(await app.evaluate(({ app }) => app.getPath('userData')))).toBe(path.resolve(profile))
-  await page.context().route(/^https?:\/\//, route => route.request().url().startsWith('http://127.0.0.1:') ? route.continue() : route.abort())
-  await page.evaluate(async () => {
+  await page.context().route(/^https?:/, route => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/auth/v1/user')) return route.fulfill({ json:fixtureUser, headers:{ 'access-control-allow-origin':'*', 'access-control-allow-headers':'*' } })
+    return url.hostname === '127.0.0.1' ? route.continue() : route.abort()
+  })
+  await page.evaluate(async ({token,user}) => {
     await window.codic.auth.setItem('codic-auth', JSON.stringify({
-      access_token: 'demo-session', refresh_token: 'offline-fixture', expires_at: Math.floor(Date.now() / 1000) + 3600,
-      token_type: 'bearer', user: { id: 'demo-user', email: 'demo@example.test' },
+      access_token: token, refresh_token: 'offline-fixture', expires_at: Math.floor(Date.now() / 1000) + 3600,
+      token_type: 'bearer', user,
     }))
     await window.codic.appServer.request('config/value/write', { keyPath: 'sandbox_mode', value: 'read-only' })
     window.location.hash = '#/new'
     window.dispatchEvent(new Event('codic-config-changed'))
     window.dispatchEvent(new Event('codic-session-ready'))
-  })
+  }, {token:fixtureToken,user:fixtureUser})
   await expect(page.locator('.cx-home-auth')).toBeHidden()
   const site = createServer((req,res) => {
     res.writeHead(200, {'content-type':'text/html'})
@@ -495,7 +504,9 @@ test('packaged workbench sends voice and selected project context, reviews and a
     await expect(baseInput).toHaveAttribute('aria-invalid','true')
     await expect(baseInput).toBeFocused()
     await expect(wizard.getByRole('alert')).toContainText('HTTPS')
-    await baseInput.fill('http://127.0.0.1:'+address.port+'/v1')
+    await baseInput.fill('http://127.0.0.1:'+address.port+'/v1/v1/')
+    await expect(wizard.getByText('GET http://127.0.0.1:'+address.port+'/v1/models',{exact:true})).toBeVisible()
+    await expect(wizard.getByText('POST http://127.0.0.1:'+address.port+'/v1/chat/completions',{exact:true})).toBeVisible()
     await expect(wizard.getByRole('alert')).toHaveCount(0)
     const modelList=wizard.getByLabel('Models',{exact:true})
     await modelList.fill('duplicated,duplicated')
@@ -551,7 +562,7 @@ test('packaged workbench sends voice and selected project context, reviews and a
     await composer.getByRole('button',{name:'Submit message'}).click()
     await expect(chat.getByText('Local provider read review.txt',{exact:true})).toBeVisible({timeout:15000})
     await expect.poll(async()=>{
-      const response=await fetch(endpoint+'/api/v1/codic/direct-usage?days=1',{headers:{Authorization:'Bearer demo-session'}})
+      const response=await fetch(endpoint+'/api/v1/codic/direct-usage?days=1',{headers:{Authorization:'Bearer '+fixtureToken}})
       return (await response.json()).totals
     }).toEqual({requests:2,inputTokens:24,outputTokens:8})
     await page.screenshot({path:path.join(shots,'endpoint-chat.png')})

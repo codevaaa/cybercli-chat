@@ -70,3 +70,5 @@
 .cx-provider-models .cx-model-option:hover,.cx-provider-models .cx-model-option:focus-within { background:var(--cx-hover); }
 .cx-provider-models .cx-model-option small { font-family:monospace; font-size:11px; }
 .cx-provider-models .cx-link:disabled { opacity:.35; }
+.cx-provider-paths { display: grid; gap: 6px; padding: 12px; margin: 8px 0 14px; border-radius: 9px; background: color-mix(in srgb, currentColor 5%, transparent); }
+.cx-provider-paths code { font-size: .87em; color: var(--cx-muted); white-space: normal; overflow-wrap: anywhere; }
