@@ -14,10 +14,16 @@ describe('summarizeProviderStatus', () => {
     expect(summarizeProviderStatus({ overall: 'partial_outage', clusters: [] }).level).toBe('down')
   })
 
+  it('warns before a turn when Auto has no route, even if the API is up', () => {
+    const status = summarizeProviderStatus({ overall: 'operational', routing: { automatic: 'unconfigured' } })
+    expect(status.level).toBe('degraded')
+    expect(status.message).toContain('Settings')
+  })
+
   it('never claims ok for missing or malformed data', () => {
     expect(summarizeProviderStatus(null).level).toBe('unknown')
     expect(summarizeProviderStatus({ overall: 'unknown' }).level).toBe('unknown')
     expect(summarizeProviderStatus({ overall: 'operational', clusters: [] }).level).toBe('ok')
-    expect(summarizeProviderStatus({ overall: 'unknown', clusters: [{ name: 'A', status: 'unknown' }] }).level).toBe('ok')
+    expect(summarizeProviderStatus({ overall: 'unknown', clusters: [{ name: 'A', status: 'unknown' }] }).level).toBe('unknown')
   })
 })

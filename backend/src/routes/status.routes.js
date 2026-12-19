@@ -2,7 +2,7 @@ import { Router } from 'express'
 import mongoose from 'mongoose'
 import { getPoolStats, getKey } from '../services/llm/keyPool.js'
 import { requireAuth } from '../middleware/auth.js'
-import { providerDefinitions } from '../services/llm/browserProviders.js'
+import { automaticBrowserModels, providerDefinitions } from '../services/llm/browserProviders.js'
 
 const router = Router()
 
@@ -181,8 +181,10 @@ async function checkStatus() {
 
   const overall = computeOverall(infrastructure)
 
+  const automaticCount = automaticBrowserModels().length
   const result = {
     overall,
+    routing: { automaticCount, automatic: automaticCount ? 'configured' : 'unconfigured' },
     // Keep this legacy field for clients, but do not claim a synthetic SLA.
     sla90Day: null,
     timestamp: new Date().toISOString(),

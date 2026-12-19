@@ -38,7 +38,7 @@ const ImageGeneratorWidget = lazy(() => import('../../components/chat/ImageGener
 // ─── Constants ──────────────────────────────────────────────────────────────
 
 import { MODELS, workspaceModel } from './workspaceModels'
-import { useProviderModels, ModelBrowser } from './ProviderModels.jsx'
+import { useProviderModels, ModelBrowser, AutomaticNotice } from './ProviderModels.jsx'
 
 const EXTRA_MODELS = ['Bheem', 'Nakul', 'Chanakya', 'Sahadeva', 'Shiv', 'Yudhishthir'].map(name => ({
   id: 'codeva/' + name.toLowerCase(), name, tag: name,
@@ -5437,6 +5437,7 @@ export default function ChatPage() {
                       <button className="underline" onClick={()=>{setActiveProject(null); setLaunch(null); navigate('/chat',{replace:true})}}>Detach</button>
                     </div>}
                     <div hidden={launch?.pending || launch?.failed} className="w-full mt-4">
+                      <AutomaticNotice plan={userPlan} selected={selectedModel} />
                       <InputArea
                         textareaRef={inputRef}
                         userPlan={userPlan}
@@ -5531,6 +5532,7 @@ export default function ChatPage() {
                     {/* Input pinned at bottom */}
                     <div className="cv-bottom px-3 py-3 sm:px-4 sm:py-4 flex-shrink-0 chat-input-safe">
                       {loading && chatRequestRef.current && <button onClick={() => chatRequestRef.current?.controller.abort()} className="block mx-auto mb-2 px-3 py-1.5 rounded-lg border border-white/15 text-xs text-text-secondary hover:text-white">Stop response</button>}
+                      <AutomaticNotice plan={userPlan} selected={selectedModel} />
                       <InputArea
                         textareaRef={inputRef}
                         userPlan={userPlan}

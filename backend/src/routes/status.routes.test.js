@@ -70,6 +70,7 @@ test('public status distinguishes provider configuration from completion availab
     assert.equal(fetches,5)
     assert.equal(response.body.overall, 'unknown')
     assert.equal(response.body.availability, 'unverified')
+    assert.deepEqual(response.body.routing, {automaticCount: 0, automatic: 'unconfigured'})
     assert.deepEqual(response.body.verification, {
       codicCompletion: 'not_checked',
       providerProbe: 'model_catalog_only',

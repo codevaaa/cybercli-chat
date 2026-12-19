@@ -35,13 +35,23 @@ export function useProviderModels(plan, enabled) {
     queryFn: async ({signal}) => {
       const {data} = await api.get('/models', {signal})
       if (!Array.isArray(data?.models)) throw new Error('Invalid model catalog')
-      return data.models
+      return data
     },
     enabled,
     staleTime: 60_000,
     retry: 1,
   })
-  return { ...query, models: providerOptions(query.data, plan) }
+  return { ...query, models: providerOptions(query.data?.models, plan) }
+}
+
+export function AutomaticNotice({plan, selected}) {
+  const {data, isError} = useProviderModels(plan, true)
+  const automatic = data?.routing?.automatic
+  if (isError || !Array.isArray(automatic) || automatic.length || !/^(?:auto|codeva\/|codeva-)/.test(selected || 'auto')) return null
+  return <p role="status" className="text-xs leading-relaxed text-text-secondary mb-2 text-center">
+    Auto has no configured model. Choose a connected provider or ask the admin to enable one.{' '}
+    <a className="text-accent underline" target="_blank" rel="noreferrer" href="/status">Check routing</a>
+  </p>
 }
 
 export function ModelBrowser({ catalog, extras, selected, onSelect, onBack, onUpgrade }) {

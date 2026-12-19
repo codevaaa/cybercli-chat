@@ -23,6 +23,19 @@ export default function SystemStatusPage(){
   return <Atlas category="Operations / Service health" title="Providers & status" art="stack" path="/status"
     summary="Check the services behind a conversation, find a model and see when its provider last responded."
     actions={[['Model catalog','/models'],['Get help','/help']]}>
+    <Group title="Automatic model routing">
+      <div role="status">
+        {catalog.isError ? 'Model catalog unavailable. Refresh to check routing.' :
+          !Array.isArray(catalog.data?.routing?.automatic) ? 'Checking configuration…' :
+          catalog.data.routing.automatic.length ? <>
+            <strong>Default · {catalog.data.routing.defaultModel}</strong>
+            <p>{catalog.data.routing.automatic.length} automatic routes configured. A live reply has not been verified by this check.</p>
+          </> : <>
+            <strong className="at-note">No automatic model is configured</strong>
+            <p>Choose a connected provider manually. Administrators can enable an eligible free model in the server environment and verify it with a test prompt.</p>
+          </>}
+      </div>
+    </Group>
     <Group title="Infrastructure">
       <div role="status">{health.isError?'Refresh failed. Any visible readings are from the last successful check.':data?
         'Checked '+new Date(data.timestamp).toLocaleString()+' · '+(data.overall==='unknown'?'End-to-end health unverified':readable(data.overall)):'Checking services…'}</div>

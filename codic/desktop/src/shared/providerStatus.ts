@@ -17,7 +17,7 @@ const REASONS: Record<string, string> = {
 /** Reduces the public /status payload to what the UI shows. Anything unexpected is "unknown", never "ok". */
 export function summarizeProviderStatus(payload: unknown): ProviderStatusSummary {
   if (!payload || typeof payload !== 'object') return { level: 'unknown', affected: [], message: 'Model service status is unavailable.' }
-  const p = payload as { overall?: unknown; clusters?: unknown }
+  const p = payload as { overall?: unknown; clusters?: unknown; routing?: { automatic?: unknown } }
   const clusters = Array.isArray(p.clusters) ? (p.clusters as Array<Record<string, unknown>>) : []
   const affected = clusters
     .filter((c) => c && (c.status === 'degraded' || c.status === 'down'))
@@ -25,11 +25,14 @@ export function summarizeProviderStatus(payload: unknown): ProviderStatusSummary
   if (p.overall === 'major_outage' || p.overall === 'partial_outage') {
     return { level: 'down', affected, message: 'Codeva services are having an outage. New tasks may fail until it is resolved. See the status page.' }
   }
+  if (p.routing?.automatic === 'unconfigured') {
+    return { level: 'degraded', affected, message: 'Auto has no configured model. Choose a connected provider in Settings or ask the server admin to enable an automatic route.' }
+  }
   if (affected.length || p.overall === 'degraded') {
     const names = affected.map((a) => a.name)
     const list = names.length ? ` (${names.join(', ')})` : ''
     return { level: 'degraded', affected, message: `Some model providers are degraded${list}. Replies may be slow or fail. Pick another model if one fails.` }
   }
-  if (!clusters.length && p.overall !== 'operational') return { level: 'unknown', affected: [], message: 'Model service status is unavailable.' }
+  if (p.overall !== 'operational') return { level: 'unknown', affected: [], message: 'Model service status is unavailable.' }
   return { level: 'ok', affected: [], message: 'Model providers are reachable.' }
 }
