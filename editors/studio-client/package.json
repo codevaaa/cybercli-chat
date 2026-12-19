@@ -87,7 +87,10 @@
       }
     },
     "menus": {
-      "editor/context": [{ "command": "codeva.inlineEdit", "when": "editorHasSelection", "group": "MrCodevaa" }],
+      "editor/context": [
+        { "command": "codeva.inlineEdit", "when": "editorHasSelection", "group": "MrCodevaa" },
+        { "command": "codeva.power", "when": "editorHasSelection && isWorkspaceTrusted && resourceScheme == file", "group": "MrCodevaa" }
+      ],
       "terminal/context": [{ "command": "codeva.askAboutTerminal", "when": "terminalFocus", "group": "1_codeva" }],
       "editor/title": [
         { "command": "codeva.acceptChanges", "when": "resourceScheme == mrcodevaa-diff && codeva.hasReview", "group": "navigation" },
@@ -141,6 +144,6 @@
   },
   "scripts": {
     "test": "node --test *.test.cjs",
-    "build": "node --check extension.cjs && node --check client.cjs && node --check auth.cjs && node --check chat.cjs && node --check preview.cjs && node --check specs.cjs && node --check specExplorer.cjs && node --check taskHandoff.cjs && node --check view.js"
+    "build": "node --check extension.cjs && node --check client.cjs && node --check auth.cjs && node --check chat.cjs && node --check preview.cjs && node --check specs.cjs && node --check specExplorer.cjs && node --check taskHandoff.cjs && node --check skills.cjs && node --check workflows.cjs && node --check view.js"
   }
 }

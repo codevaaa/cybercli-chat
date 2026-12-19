@@ -61,7 +61,7 @@ Each specification has ordinary editable `requirements.md`, `design.md` and `tas
 
 **Start or Open Task Project** creates an owned Codeva project for one task after you confirm sending that task and the saved requirements and design. **Continue First Unfinished Task** finds the first unchecked entry in the file. Both actions reopen the same linked project when available. The key uses the workspace folder, specification name and exact task title, so use unique titles and keep them stable. The active task row shows review or testing progress from the project stream. Check the local Markdown task only after verifying the result. Pending diffs and design or specification approvals remain separate steps.
 
-The four selection workflows prepare review, test design, refactoring and explanation drafts. **Review on save** starts off and offers a file-name-only review draft. The user chooses whether to attach code or send anything. **MCP servers** opens the workbench's native server manager. Account URLs now use application settings so a project cannot set them.
+The four built-in selection workflows prepare review, test design, refactoring and explanation drafts. [Create a selection workflow](kiro-workflows.md#create-a-selection-workflow) to save your own prompt for this workspace. **Review on save** starts off and offers a file-name-only review draft. The user chooses whether to attach code or send anything. **MCP servers** opens the workbench's native server manager. Account URLs now use application settings so a project cannot set them.
 
 ### Verification
 

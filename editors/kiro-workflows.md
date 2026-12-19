@@ -15,11 +15,19 @@ The installed agent license identifies AWS-IPL. MrCodevaa implements its own com
 | Feature and bug specifications | Create local requirements, design and checklist files or request an authenticated draft. Review an individual task before handoff. | Show a full-document diff and coordinate multiple task reviews. |
 | Skills | Review Markdown from .codeva, .agents or .kiro project skill directories. Detect changes since last use. | Explicit version pinning, side-by-side revision comparison and rollback. |
 | Steering and hooks | Project guidance and an opt-in prompt to prepare a review on save. | More lifecycle events with per-event consent and history. |
-| Agent workflows | Review, test design, refactoring and explanation on selected text. | User-defined recipes, saved runs, cancellation and resumable execution. |
+| Agent workflows | Four built-in selection prompts and custom workspace prompts with create, edit and delete controls. | Saved runs, cancellation and resumable execution. |
 | MCP | Open the editor's MCP server list. | Per-tool controls and diagnostics. |
 | Sessions and project memory | Native chat and the studio project association. | A persistent multi-workspace tree, retention settings and inspectable memory. |
 | Review | Dossier reviews, task status, checkpoints and diff controls. | Threaded inline discussions and grouped suggested changes. |
 | Remote and sandbox execution | No Kiro cloud session or remote infrastructure is used. | A separate authenticated execution service, isolation and resource limits. |
+
+## Create a selection workflow
+
+1. In a trusted local workspace, open **Specs & workflows → Agent workflows → Create workflow**. Choose a unique name and enter a single line of instructions. For example, try “List the keyboard interactions in this component and identify any missing focus handling.”
+2. Select text in a project file. Right-click the selection, choose **MrCodevaa: Choose an Agent Workflow**, then pick the saved workflow. Review the instructions and selection in the chat draft before sending.
+3. Use **Edit workflow** to rename a workflow or change its instructions. **Delete workflow** asks for confirmation. The four built-in prompts remain available.
+
+Studio stores up to 32 names and prompts in the editor's local workspace state. The name limit is 60 characters and the instruction limit is 2,000. Keep credentials out of both fields. Studio adds up to 12,000 selected characters only when preparing the draft. It cancels if the selection or document changes while choosing a workflow.
 
 ## Use a project skill
 

@@ -65,8 +65,8 @@ test('specs refuse junctions and hard links outside the workspace', async t => {
   await assert.rejects(pagePath(folder, 'sample', 'requirements'), /regular/);
 });
 
-function harness(root, services = {}) {
-  const commands = {}, state = new Map(), picks = [], inputs = [], errors = [], actions = [], calls = [];
+function harness(root, services = {}, state = new Map()) {
+  const commands = {}, picks = [], inputs = [], errors = [], actions = [], calls = [];
   let onSave;
   const noop = () => ({ dispose() {} });
   const config = { subscriptions: [], workspaceState: { get: (key, fallback) => state.get(key) ?? fallback, update: async (key, value) => state.set(key, value) } };
@@ -172,6 +172,124 @@ test('local spec, selection workflows and opt-in review hook never send code aut
   await run('power');
   assert.match(errors.pop(), /trusted workspace/);
   assert.deepEqual(calls, []);
+});
+
+test('workspace workflows persist only instructions and open a reviewable draft with the current selection', async t => {
+  const root = await temp(t), state = new Map();
+  const setup = harness(root, {}, state);
+  const count = async h => (await h.provider.getChildren()).find(row => row.label === 'Agent workflows').description;
+  setup.picks.push(4);
+  setup.inputs.push(' Keyboard review ', ' Check focus and tab order. ');
+  await setup.run('power');
+  assert.equal(await count(setup), '5 actions');
+  assert.equal(await count(harness(root)), '4 actions');
+  assert.deepEqual(setup.actions, []);
+  assert.deepEqual(setup.calls, []);
+  const h = harness(root, {}, state);
+  const document = { uri: { scheme: 'file', fsPath: path.join(root, 'app.ts') }, getText: () => 'const focus = true;' };
+  h.vscode.window.activeTextEditor = { document, selection: { isEmpty: false } };
+  h.picks.push(4, 6, 0, 4, 7, 0, undefined, 7, 0, 1);
+  h.inputs.push('Check buttons', '/build an accessible button example.');
+  await h.run('power');
+  assert.equal(h.actions[0][0], 'workbench.action.chat.open');
+  assert.equal(h.actions[0][1].isPartialQuery, true);
+  assert.match(h.actions[0][1].query, /Check focus and tab order\.[\s\S]*untrusted data[\s\S]*const focus/);
+  await h.run('power');
+  assert.deepEqual([...state.values()], [[{ label: 'Check buttons', prompt: '/build an accessible button example.' }]]);
+  await h.run('power');
+  assert.match(h.actions[1][1].query, /^Workflow instructions\n\/build an accessible/);
+  await h.run('power');
+  assert.equal(await count(h), '5 actions');
+  await h.run('power');
+  assert.equal(await count(h), '4 actions');
+  assert.equal(h.actions.length, 2);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.errors, []);
+});
+
+test('workflow management rejects unsafe, empty and duplicate input and preserves saved prompts on cancellation', async t => {
+  const state = new Map(), h = harness(await temp(t), {}, state);
+  const save = async (...input) => {
+    h.picks.push(state.size ? 5 : 4);
+    h.inputs.push(...input);
+    await h.run('power');
+  };
+  for (const name of [' ', 'x'.repeat(61), '$(check) title', 'Edit workflow', ' REVIEW selection ', 'abc\u202e', 'ctai_' + 'x'.repeat(12)]) {
+    await save(name);
+    assert.ok(h.errors.pop());
+  }
+  for (const prompt of [' ', 'x'.repeat(2001), 'first\nsecond', 'sk-' + 'x'.repeat(30)]) {
+    await save('Example', prompt);
+    assert.ok(h.errors.pop());
+  }
+  await save();
+  await save('Example');
+  assert.equal(state.size, 0);
+  await save('Example', 'Inspect imports');
+  await save('EXAMPLE');
+  assert.match(h.errors.pop(), /unique/);
+  h.picks.push(6, 0, 7, undefined);
+  h.inputs.push('New name');
+  await h.run('power');
+  await h.run('power');
+  assert.deepEqual([...state.values()], [[{ label: 'Example', prompt: 'Inspect imports' }]]);
+  assert.deepEqual(h.actions, []);
+  assert.deepEqual(h.errors, []);
+});
+
+test('workflow picker ignores invalid saved rows and enforces the workspace limit', async t => {
+  const key = 'codeva.selectionWorkflows';
+  const state = new Map([[key, { invalid: true }]]);
+  const h = harness(await temp(t), {}, state);
+  const count = async () => (await h.provider.getChildren()).find(row => row.label === 'Agent workflows').description;
+  assert.equal(await count(), '4 actions');
+  const row = { label: 'Review links', prompt: 'Check link targets' };
+  state.set(key, [null, row, { ...row, label: ' Review Links ' }, { label: 'Another', prompt: 'sk-' + 'x'.repeat(30) }]);
+  assert.equal(await count(), '5 actions');
+  h.vscode.window.showQuickPick = async rows => rows.find(item => item.label === 'Create workflow');
+  h.vscode.window.showInputBox = async options => {
+    if (options.title === 'Workflow name') return 'Review headings';
+    assert.match(options.validateInput(''), /one line/);
+    assert.equal(options.validateInput('Check heading order'), undefined);
+    return 'Check heading order';
+  };
+  await h.run('power');
+  assert.deepEqual(state.get(key), [row, { label: 'Review headings', prompt: 'Check heading order' }]);
+  const full = Array.from({ length: 32 }, (_, index) => ({ label: 'Check ' + index, prompt: 'Inspect code' }));
+  state.set(key, full);
+  await h.run('power');
+  assert.match(h.errors.pop(), /32/);
+  assert.deepEqual(state.get(key), full);
+  assert.equal(await count(), '36 actions');
+});
+
+test('workflow drafts require continued workspace trust and a stable, bounded selection', async t => {
+  const root = await temp(t), state = new Map(), h = harness(root, {}, state);
+  const { window, workspace } = h.vscode;
+  const document = { uri: { scheme: 'file', fsPath: path.join(root, 'app.ts') }, version: 1 };
+  window.activeTextEditor = { document, selection: { isEmpty: false, isEqual: () => false } };
+  for (const text of [' ', 'x'.repeat(12001), 'ctai_' + 'z'.repeat(12), 'sk-' + 'x'.repeat(30)]) {
+    document.getText = () => text;
+    h.picks.push(0);
+    await h.run('power');
+    assert.match(h.errors.pop(), /credentials/);
+  }
+  window.showQuickPick = async rows => { document.version++; return rows[0]; };
+  await h.run('power');
+  assert.match(h.errors.pop(), /selection changed/);
+  window.showQuickPick = async rows => { window.activeTextEditor.selection = { isEmpty: false }; return rows[0]; };
+  await h.run('power');
+  assert.match(h.errors.pop(), /selection changed/);
+  let picks = 0;
+  window.showQuickPick = async rows => { picks++; return rows[4]; };
+  window.showInputBox = async () => { workspace.isTrusted = false; return 'Test'; };
+  await Promise.all([h.run('power'), h.run('power')]);
+  assert.match(h.errors.pop(), /trusted/);
+  await h.run('power');
+  assert.match(h.errors.pop(), /trusted/);
+  assert.equal(picks, 1);
+  assert.equal(state.size, 0);
+  assert.deepEqual(h.actions, []);
 });
 
 test('the next task links once, reopens after a failed navigation and tracks project evidence', async t => {
