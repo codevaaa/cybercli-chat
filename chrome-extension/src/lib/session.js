@@ -30,7 +30,9 @@ export function createSessionManager({ storage, request = fetch, base, now = Dat
         throw new Error('Account sign-in is temporarily unavailable. Your saved session has been kept. Please retry shortly.')
       }
       const latest = await storage.get(CREDENTIAL_KEYS)
-      if (latest.authToken !== token || latest.authRefreshToken !== current.authRefreshToken) return latest.authToken || null
+      // A different login owns its credentials. Never retry the previous
+      // account's in-flight text with the new account's access token.
+      if (latest.authToken !== token || latest.authRefreshToken !== current.authRefreshToken) return null
       const previousUser = tokenClaims(token).sub, nextUser = tokenClaims(body.access_token).sub
       if (previousUser && nextUser && previousUser !== nextUser) { await clear(token); return null }
       await storage.set({ authToken: body.access_token, authRefreshToken: body.refresh_token, authExpiresAt: Number(body.expires_at) || tokenClaims(body.access_token).exp || 0 })

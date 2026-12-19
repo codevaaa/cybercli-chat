@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Codeva AI — Writing, Coding & Research Assistant",
-  "version": "1.6.0",
-  "description": "Writing checks, reviewed rewrites, page assistance and chat on supported websites. Connect your Codeva account.",
+  "name": "Codic — Writing, Coding & Research Assistant",
+  "version": "1.8.0",
+  "description": "Writing checks, reviewed rewrites, page assistance and chat on supported websites. Connect your Codic account.",
   "permissions": [
     "activeTab",
     "storage",
@@ -28,7 +28,7 @@
       "48": "assets/icons/icon-48.png",
       "128": "assets/icons/icon-128.png"
     },
-    "default_title": "Codeva AI Assistant"
+    "default_title": "Codic Assistant"
   },
   "side_panel": {
     "default_path": "src/sidepanel/sidepanel.html"
@@ -39,13 +39,23 @@
         "<all_urls>"
       ],
       "js": [
-        "src/lib/writing.js",
-        "src/content/content.js"
+        "dist/content.js"
       ],
       "css": [
         "src/styles/content.css"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "dist/field-engine.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true
     }
   ],
   "options_page": "src/options/options.html",
@@ -61,7 +71,7 @@
         "default": "Ctrl+Shift+S",
         "mac": "Command+Shift+S"
       },
-      "description": "Toggle Codeva side panel"
+      "description": "Toggle Codic side panel"
     },
     "grammar_check": {
       "suggested_key": {

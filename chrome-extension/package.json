@@ -1,12 +1,18 @@
 {
-  "name": "codeva-browser-extension",
+  "name": "codic-browser-extension",
   "private": true,
   "type": "module",
-  "version": "1.6.0",
+  "version": "1.8.0",
   "scripts": {
-    "test": "node --test src/lib/*.test.js tests/*.test.js",
-    "test:browser": "node tests/browser-smoke.mjs",
+    "build": "node build.mjs",
+    "package": "node build.mjs && python package-extension.py",
+    "test": "node build.mjs && node --test src/lib/*.test.js src/content/*.test.js tests/*.test.js",
+    "test:browser": "node build.mjs && node tests/browser-smoke.mjs",
+    "test:writing": "node build.mjs && node --experimental-test-module-mocks --test tests/writing-stack.mjs",
     "test:auth": "node tests/web-auth-smoke.mjs",
     "icons": "node generate-icons.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

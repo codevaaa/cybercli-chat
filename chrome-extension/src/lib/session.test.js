@@ -32,7 +32,7 @@ test('a refresh cannot restore a signed-out session or overwrite another account
       else await f.storage.remove(['authToken', 'authRefreshToken'])
       return Response.json({ access_token: jwt('one', 9999999999), refresh_token: 'rotated' })
     } })
-    assert.equal(await manager.get(), replacement)
+    assert.equal(await manager.get(), null)
     assert.equal(f.state.authToken || null, replacement)
   }
 })

@@ -6,8 +6,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // Run after `npm run build` in frontend. No live auth, mail or AI calls are made.
-const extension = fileURLToPath(new URL('../', import.meta.url))
-const dist = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))
+const extension = process.env.CODIC_EXTENSION_DIR || fileURLToPath(new URL('../', import.meta.url))
+const dist = process.env.CODIC_FRONTEND_DIST ? path.resolve(process.env.CODIC_FRONTEND_DIST) + path.sep : fileURLToPath(new URL('../../frontend/dist/', import.meta.url))
 const profile = await mkdtemp(path.join(tmpdir(), 'codeva-auth-browser-'))
 const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true,
   args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] })
@@ -95,7 +95,7 @@ try {
   await website.locator('#password').fill('Strong-fixture-pass1!'); await website.locator('#confirmPassword').fill('Strong-fixture-pass1!')
   await website.locator('#agree-checkbox').check(); await website.getByRole('button', { name: 'Create account' }).click()
   await website.waitForURL('**/auth/verify-email?from=extension')
-  assert.ok((await website.locator('body').innerText()).includes(user.email))
+  await website.getByText(user.email, { exact: false }).first().waitFor()
   await website.getByRole('button', { name: /Resend/ }).click()
   await website.getByText('Verification email resent', { exact: false }).waitFor()
   assert.equal(resendCalls, 1)

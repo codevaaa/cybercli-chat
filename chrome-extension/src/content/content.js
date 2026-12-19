@@ -1,70 +1,53 @@
 /**
- * Codeva Extension — Content Script (self-contained, no imports)
+ * Codic Extension — Top-frame content script
  *
- * Grammarly-style experience:
- *  - Persistent floating circular icon anchored to the focused text field
- *  - Icon shows status: idle / checking / issue-count / all-good
- *  - Click icon → opens suggestion card with one-click fixes
+ * Field overlays and proofreading live in the bundled field engine.
  *  - Selection toolbar for quick AI actions on any highlighted text
  *  - Captures auth token when the user is on cybermindcli.info
  */
+
+import { isCheckable, isPrivateRegion } from './field-dom.js'
 
 ;(function () {
   'use strict'
   if (window.__codevaInjected) return
   window.__codevaInjected = true
 
-  const { normalizeIssues, filterDictionary, isSitePaused, dictionaryWords, assessment, metrics, issueKey } = globalThis.CodevaWriting
+  const isSitePaused = (host, sites = []) => sites.some(site => host === site || host.endsWith('.' + site))
+  const GRAMMAR_MODEL = 'auto'
+  let activeField = null, consent = false
+  document.addEventListener('focusin', event => {
+    if (isEditable(event.target)) activeField = event.target
+  }, true)
 
   // Active agent persona (from the curated /agents registry). Only the validated
   // agentId is ever sent to the backend; the system prompt lives server-side.
   let activeAgentId = null
   let agentsCache = null // { personas, divisions } — fetched lazily, cached
-  chrome.storage.local.get('activeAgentId', (r) => { activeAgentId = r.activeAgentId || null })
-  const GRAMMAR_MODEL = 'groq/llama-3.1-8b'
-  const DEBOUNCE_MS = 900 // faster now that local check is instant
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  //  LOCAL GRAMMAR ENGINE (Layer 1 — instant, <5ms, no network)
-  //  Inlined here because content scripts can't import ES modules.
-  // ═══════════════════════════════════════════════════════════════════════════
-  window.__cvLocalGrammar = text => globalThis.CodevaWriting.localGrammar(text, settings.dictionary || [])
-
-  window.__cvLocalTone = function(text) {
-    const l = text.toLowerCase()
-    if (/\b(hereby|pursuant|regards|sincerely|furthermore|therefore|kindly)\b/.test(l)) return 'formal'
-    if (/\b(lol|haha|gonna|wanna|yeah|cool|awesome|dude|hey)\b/.test(l)) return 'casual'
-    if (/\b(must|will|definitely|certainly|guarantee|absolutely|ensure)\b/.test(l)) return 'confident'
-    if (/\b(thanks|please|appreciate|happy|glad|love|wonderful)\b/.test(l)) return 'friendly'
-    if (/[!]{2,}|\b(stupid|hate|terrible|awful|ridiculous)\b/.test(l)) return 'aggressive'
-    return 'neutral'
-  }
-
+  chrome.storage.local.get('activeAgentId').then(result => { activeAgentId = result.activeAgentId || null }).catch(() => {})
   let settings = { grammar: true, toolbar: true, floatingIcon: true }
   let authToken = null
 
   // ── Load settings + token ──────────────────────────────────────────────────
-  chrome.storage.local.get(['settings', 'authToken'], (r) => {
+  chrome.storage.local.get(['settings', 'authToken', 'writingConsent'], (r) => {
     settings = { grammar: true, toolbar: true, floatingIcon: true, ...(r.settings || {}) }
     authToken = r.authToken || null
+    consent = r.writingConsent === true
     document.documentElement.dataset.codevaTheme = settings.theme || 'system'
     document.documentElement.dataset.codevaPaused = String(isSitePaused(location.hostname, settings.disabledSites))
   })
   chrome.storage.onChanged.addListener((changes) => {
+    if (changes.activeAgentId) activeAgentId = changes.activeAgentId.newValue || null
+    if (changes.writingConsent) consent = changes.writingConsent.newValue === true
+    if (changes.writingConsent || changes.authToken) { clearTimeout(composeTimer); removeGhostOverlay(); lastComposeText = '' }
     if (changes.settings) {
       settings = { grammar: true, toolbar: true, floatingIcon: true, ...(changes.settings.newValue || {}) }
       document.documentElement.dataset.codevaTheme = settings.theme || 'system'
       document.documentElement.dataset.codevaPaused = String(isSitePaused(location.hostname, settings.disabledSites))
-      grammarSequence++; lastCheckedText = ''; currentIssues = filterDictionary(currentIssues, settings.dictionary || []); closeCard(); removeInlineUnderlines()
-      if (!settings.grammar) { grammarSequence++; currentIssues = []; closeCard(); removeInlineUnderlines() }
-      if (!settings.smartCompose) removeGhostOverlay()
-      if (!settings.inlineUnderlines) removeInlineUnderlines()
-      positionFab()
+      if (!settings.smartCompose || !settings.grammar || isSitePaused(location.hostname, settings.disabledSites)) removeGhostOverlay()
     }
     if (changes.authToken) {
       authToken = changes.authToken.newValue
-      grammarSequence++; grammarCache.clear(); lastCheckedText = ''; checkedSnapshot = ''; currentIssues = []
-      checkStatus = 'local'; ignoredIssues.clear(); writingUndo = null; rewritePreview = null; popupRewriteError = ''; closeCard(); setFabState('idle')
     }
   })
 
@@ -111,7 +94,7 @@
   // ── Helpers ──────────────────────────────────────────────────────────────
   // Cross-origin requests run in the extension worker using manifest host permissions.
   async function apiRequest(endpoint, body) {
-    if (isSitePaused(location.hostname, settings.disabledSites)) throw new Error('Codeva writing assistance is paused on this website.')
+    if (isSitePaused(location.hostname, settings.disabledSites)) throw new Error('Codic writing assistance is paused on this website.')
     const result = await chrome.runtime.sendMessage({ type: 'API_REQUEST', endpoint, body })
     if (!result || result.error) throw new Error(result?.error || 'Extension API connection failed')
     return new Response(result.body, { status: result.status, headers: { 'Content-Type': result.contentType } })
@@ -120,15 +103,7 @@
 
   function isEditable(el) {
     if (isSitePaused(location.hostname, settings.disabledSites) || !el || el.disabled || el.readOnly || el.closest?.('.cv-card,.cv-result-card,.cv-diff-card')) return false
-    if (/password|one-time-code|cc-|credit|card.?number|cvc|cvv|secret|token/i.test(`${el.autocomplete || ''} ${el.name || ''} ${el.id || ''}`)) return false
-    const tag = el.tagName ? el.tagName.toLowerCase() : ''
-    if (tag === 'textarea') return true
-    if (tag === 'input') {
-      const t = (el.type || 'text').toLowerCase()
-      return ['text', 'search', ''].includes(t)
-    }
-    if (el.isContentEditable) return true
-    return false
+    return isCheckable(el)
   }
 
   function getText(el) {
@@ -181,7 +156,7 @@
     return { field, snapshot, start, end: start + text.trim().length }
   }
   function applyRewrite(target, replacement) {
-    if (!target?.field?.isConnected || getText(target.field) !== target.snapshot) return false
+    if (!target?.field?.isConnected || !isEditable(target.field) || getText(target.field) !== target.snapshot) return false
     return replaceFieldRange(target.field, target.start, target.end, replacement)
   }
 
@@ -227,341 +202,6 @@
     return out
   }
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  //  FLOATING GRAMMAR ICON (Grammarly-style)
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  const fab = document.createElement('div')
-  fab.className = 'cv-fab'
-  fab.style.display = 'none'
-  fab.innerHTML = `<div class="cv-fab-ring"></div><div class="cv-fab-core"><span class="cv-fab-mark"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M42 19a18 18 0 1 0 1 25" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="m32 37 15-15 5 5-15 15-7 2 2-7Z" fill="currentColor"/></svg></span></div><div class="cv-fab-count"></div>`
-  document.documentElement.appendChild(fab)
-
-  let activeField = null
-  let debounceTimer = null
-  let lastCheckedText = ''
-  let checkedSnapshot = ''
-  let grammarSequence = 0
-  let checkStatus = 'local'
-  let ignoredIssues = new Set(), issueFilter = 'all', writingUndo = null, rewritePreview = null, popupRewriteBusy = false, popupRewriteError = '', popupRewriteMode = 'formal'
-  let currentIssues = []
-  let currentTone = 'neutral'
-  let currentLanguage = 'English'
-  let fabState = 'idle' // idle | checking | issues | clean
-
-  function positionFab() {
-    if (!activeField || !activeField.isConnected || !settings.floatingIcon || !settings.grammar) { fab.style.display = 'none'; return }
-    const rect = activeField.getBoundingClientRect()
-    if (rect.width < 40 || rect.height < 20) { fab.style.display = 'none'; return }
-    fab.style.display = 'flex'
-    fab.style.top = `${window.scrollY + rect.bottom - 32}px`
-    fab.style.left = `${window.scrollX + rect.right - 32}px`
-  }
-
-  function setFabState(state, count = 0) {
-    fabState = state
-    fab.className = `cv-fab cv-fab-${state}`
-    const countEl = fab.querySelector('.cv-fab-count')
-    if (state === 'issues' && count > 0) {
-      countEl.textContent = count
-      countEl.style.display = 'flex'
-    } else {
-      countEl.style.display = 'none'
-    }
-  }
-
-  function onFieldFocus(e) {
-    const el = e.target
-    if (!isEditable(el) || !settings.floatingIcon) return
-    if (activeField !== el) { grammarSequence++; ignoredIssues.clear(); writingUndo = null; rewritePreview = null; lastCheckedText = ''; checkedSnapshot = ''; currentIssues = []; closeCard() }
-    activeField = el
-    setFabState('idle')
-    positionFab()
-  }
-
-  function onFieldInput(e) {
-    const el = e.target
-    if (el !== activeField || !settings.grammar) return
-    grammarSequence++; ignoredIssues.clear(); rewritePreview = null; popupRewriteError = ''; currentIssues = []; checkedSnapshot = ''; checkStatus = 'local';
-    if (writingUndo && getText(el) !== writingUndo.after) writingUndo = null; removeInlineUnderlines(); closeCard()
-    positionFab()
-    clearTimeout(debounceTimer)
-
-    // Smart debounce: check immediately after sentence-end punctuation,
-    // otherwise wait the full debounce period. (Grammarly-style batching.)
-    const text = getText(el)
-    const endsWithSentence = /[.!?\n]\s*$/.test(text)
-    const delay = endsWithSentence ? 300 : DEBOUNCE_MS
-
-    // Instant local check happens with no delay for immediate feedback
-    const quickLocal = window.__cvLocalGrammar(text)
-    currentIssues = quickLocal; checkedSnapshot = text
-    if (quickLocal.length > 0) {
-      setFabState('issues', quickLocal.length)
-    } else {
-      setFabState('idle')
-    }
-
-    debounceTimer = setTimeout(() => runGrammarCheck(el), delay)
-  }
-
-  // Simple in-memory cache: text hash → result (avoids re-checking identical text)
-  const grammarCache = new Map()
-  async function runGrammarCheck(el, force = false) {
-    if (el !== activeField || !settings.grammar || !isEditable(el)) return
-    const text = getText(el)
-    if (text.trim().length < 3 || text.length > 6000) { setFabState('idle'); return }
-    if (text === lastCheckedText && !force) return
-    lastCheckedText = text
-    const sequence = ++grammarSequence
-    const fresh = () => sequence === grammarSequence && el === activeField && getText(el) === text && settings.grammar
-    const local = window.__cvLocalGrammar(text)
-    checkedSnapshot = text; currentIssues = local; checkStatus = 'local'
-    currentTone = window.__cvLocalTone(text); currentLanguage = /[\u0900-\u097F]/.test(text) ? 'Hindi' : 'English'
-    checkStatus = authToken ? 'checking' : 'local'
-    setFabState(local.length ? 'issues' : authToken ? 'checking' : 'idle', local.length); if (card) openGrammarCard()
-    try {
-      const goals = await getWritingGoals() || {}
-      if (!fresh()) return
-      const key = JSON.stringify([text, goals, settings.dictionary || []])
-      const cached = grammarCache.get(key)
-      if (cached) { currentIssues = cached.issues.filter(issue => !ignoredIssues.has(issueKey(issue))); currentTone = cached.tone; currentLanguage = cached.language; checkStatus = 'complete' }
-      else {
-        const { authToken: token } = await chrome.storage.local.get('authToken'); authToken = token
-        if (!fresh()) return
-        if (!token) { currentIssues = local; checkStatus = 'local' }
-        else {
-          const response = await apiRequest('/completions/grammar', { text, goals, dictionary: settings.dictionary || [] })
-          if (!fresh()) return
-          if (!response.ok) throw new Error('AI check unavailable')
-          const result = await response.json()
-          if (!fresh()) return
-          if (!Array.isArray(result.issues)) throw new Error('Invalid proofreading result')
-          currentIssues = filterDictionary(normalizeIssues(text, [...result.issues.map(issue => ({ ...issue, source: 'ai' })), ...local]), settings.dictionary || [])
-          currentTone = ['formal','casual','confident','friendly','neutral','aggressive'].includes(result.tone) ? result.tone : 'neutral'
-          currentLanguage = typeof result.language === 'string' ? result.language.slice(0, 50) : 'Unknown'
-          checkStatus = 'complete'
-          grammarCache.set(key, { issues: currentIssues, tone: currentTone, language: currentLanguage })
-          if (grammarCache.size > 50) grammarCache.delete(grammarCache.keys().next().value)
-        }
-      }
-    } catch {
-      if (!fresh()) return
-      currentIssues = local; checkStatus = 'unavailable'; lastCheckedText = ''
-    }
-    if (!fresh()) return
-    currentIssues = currentIssues.filter(issue => !ignoredIssues.has(issueKey(issue)))
-    setFabState(currentIssues.length ? 'issues' : checkStatus === 'complete' && !ignoredIssues.size ? 'clean' : 'idle', currentIssues.length)
-    if (card) openGrammarCard()
-  }
-
-  fab.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
-  fab.addEventListener('click', (e) => {
-    e.preventDefault(); e.stopPropagation()
-    openGrammarCard()
-  })
-
-  window.addEventListener('scroll', positionFab, true)
-  window.addEventListener('resize', positionFab)
-  document.addEventListener('focusin', onFieldFocus, true)
-  document.addEventListener('input', onFieldInput, true)
-  document.addEventListener('focusout', (e) => {
-    // keep fab if focus moves into our own UI
-    setTimeout(() => {
-      const active = document.activeElement
-      if (!isEditable(active) && !active?.closest?.('.cv-card')) {
-        // Delay hide so the user can click the fab
-      }
-    }, 50)
-  }, true)
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  //  GRAMMAR SUGGESTION CARD
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  let card = null
-
-  function openGrammarCard() {
-    closeCard()
-    card = document.createElement('div')
-    card.className = 'cv-card'
-    // Card uses position:fixed (viewport coords) — set after measuring below.
-
-    const text = activeField ? getText(activeField) : ''
-    const info = assessment(checkedSnapshot === text ? checkStatus : 'local', currentIssues, text)
-    if (ignoredIssues.size && !currentIssues.length) { info.state = 'reviewed'; info.title = 'Suggestions dismissed'; info.detail = 'You chose to ignore suggestions. Dismissal does not confirm that the text is correct.' }
-    const measured = metrics(text)
-    card.dataset.state = info.state
-    card.setAttribute('role', 'region'); card.setAttribute('aria-label', 'Codeva writing review')
-    const visible = currentIssues.map((issue, index) => ({ issue, index })).filter(({ issue }) => issueFilter === 'all' || (issueFilter === 'clarity') === (issue.type === 'clarity'))
-    const filters = ['all', 'correctness', 'clarity'].map(filter => `<button type="button" class="cv-filter" data-filter="${filter}" aria-pressed="${issueFilter === filter}">${filter[0].toUpperCase() + filter.slice(1)}</button>`).join('')
-    const items = visible.map(({ issue: iss, index: i }) => `<article class="cv-issue" data-i="${i}"><div class="cv-issue-top"><span class="cv-issue-tag cv-tag-${iss.type}">${iss.type}</span><span class="cv-source">${iss.source === 'local' ? 'Local rule' : 'AI suggestion'}</span></div><p class="cv-issue-reason">${esc(iss.reason)}</p><div class="cv-issue-diff"><span class="cv-old">${esc(iss.original)}</span><span class="cv-arrow">→</span><span class="cv-new">${esc(iss.suggestion || '(delete)')}</span></div><div class="cv-issue-actions"><button type="button" class="cv-ignore" data-i="${i}">Ignore</button>${iss.type === 'spelling' ? `<button type="button" class="cv-dictionary" data-i="${i}">Add word</button>` : ''}<button type="button" class="cv-apply" data-i="${i}">Apply change</button></div></article>`).join('')
-    const canUndo = writingUndo?.field === activeField && writingUndo.after === text
-    const preview = rewritePreview?.field === activeField && rewritePreview.original === text ? `<section class="cv-popup-preview"><h3>Review the rewrite</h3><p>Your draft changes when you apply this version.</p><pre>${esc(rewritePreview.rewritten)}</pre><div class="cv-popup-actions"><button type="button" class="cv-apply-rewrite">Apply rewrite</button><button type="button" class="cv-dismiss-rewrite">Dismiss</button></div></section>` : ''
-    card.innerHTML = cardShell('Writing review', `<div class="cv-review-summary" role="status"><span class="cv-review-badge">${info.state === 'complete' ? 'AI check complete' : info.state === 'checking' ? 'Checking' : 'Limited check'}</span><h2>${esc(info.title)}</h2><p>${esc(info.detail)}</p><span class="cv-draft-count">${measured.words} ${measured.words === 1 ? 'word' : 'words'} · ${measured.sentences} ${measured.sentences === 1 ? 'sentence' : 'sentences'}</span></div><div class="cv-popup-actions"><button type="button" class="cv-recheck" ${info.state === 'checking' || text.length > 6000 || text.trim().length < 3 ? 'disabled' : ''}>${authToken ? 'Check again with AI' : 'Sign in for AI'}</button><button type="button" class="cv-undo" ${canUndo ? '' : 'disabled'}>Undo change</button></div><div class="cv-popup-filters">${filters}</div>${items || (currentIssues.length ? '<p class="cv-check-scope">No suggestions in this category.</p>' : '')}<div class="cv-popup-rewrite"><label class="cv-rewrite-label">Rewrite style<select class="cv-popup-mode"><option value="formal">Professional</option><option value="casual">Friendly</option><option value="shorter">Shorter</option><option value="longer">Expand</option><option value="confident">Confident</option><option value="simplify">Simplify</option></select></label><button type="button" class="cv-request-rewrite" ${popupRewriteBusy || text.length > 6000 || text.trim().length < 2 ? 'disabled' : ''}>${popupRewriteBusy ? 'Preparing…' : 'Preview rewrite'}</button></div>${preview}${popupRewriteError ? `<p class="cv-rewrite-error" role="alert">${esc(popupRewriteError)}</p>` : ''}`, currentIssues.length > 0)
-
-    // Fixed positioning (relative to viewport, not document) — robust on all pages
-    card.style.position = 'fixed'
-    document.documentElement.appendChild(card)
-
-    // ── Smart positioning: measure card, decide up vs down ──
-    const fabRect = fab.getBoundingClientRect()
-    const cardW = card.offsetWidth || 340
-    const cardH = card.offsetHeight || 200
-    const gap = 8
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-
-    // Horizontal: align card's right edge near the FAB, clamp to viewport
-    let left = fabRect.right - cardW
-    left = Math.max(12, Math.min(left, vw - cardW - 12))
-
-    // Vertical: PREFER opening upward (above the FAB) since text fields are
-    // usually near the top of the page. Only go down if there's no room above.
-    const spaceAbove = fabRect.top
-    const spaceBelow = vh - fabRect.bottom
-    let top
-    if (spaceAbove >= cardH + gap) {
-      top = fabRect.top - cardH - gap        // open UP
-    } else if (spaceBelow >= cardH + gap) {
-      top = fabRect.bottom + gap             // open DOWN
-    } else {
-      // Neither fits fully — pin to whichever side has more room, clamp
-      top = spaceAbove > spaceBelow ? gap : Math.max(gap, vh - cardH - gap)
-    }
-    top = Math.max(8, Math.min(top, vh - cardH - 8))
-
-    card.style.left = `${left}px`
-    card.style.top = `${top}px`
-
-    card.querySelectorAll('[data-filter]').forEach(button => button.onclick = () => { issueFilter = button.dataset.filter; openGrammarCard() })
-    card.querySelector('.cv-popup-mode').value = popupRewriteMode
-    card.querySelector('.cv-popup-mode').onchange = event => { popupRewriteMode = event.target.value }
-    card.querySelectorAll('.cv-ignore').forEach(button => button.onclick = () => {
-      const issue = currentIssues[Number(button.dataset.i)]; if (!issue) return
-      ignoredIssues.add(issueKey(issue)); currentIssues = currentIssues.filter(item => item !== issue)
-      setFabState(currentIssues.length ? 'issues' : 'idle', currentIssues.length); openGrammarCard()
-    })
-    card.querySelector('.cv-recheck').onclick = () => {
-      if (!authToken) { chrome.runtime.sendMessage({ type: 'OPEN_AUTH' }); return }
-      clearTimeout(debounceTimer); lastCheckedText = ''; runGrammarCheck(activeField, true)
-    }
-    card.querySelector('.cv-undo').onclick = () => {
-      const previous = writingUndo
-      if (!previous || previous.field !== activeField || getText(activeField) !== previous.after) return
-      writingUndo = null; replaceFieldRange(activeField, 0, previous.after.length, previous.before)
-      clearTimeout(debounceTimer); runGrammarCheck(activeField, true); openGrammarCard()
-    }
-    card.querySelector('.cv-request-rewrite').onclick = () => requestPopupRewrite(card.querySelector('.cv-popup-mode').value)
-    card.querySelector('.cv-dismiss-rewrite')?.addEventListener('click', () => { rewritePreview = null; openGrammarCard() })
-    card.querySelector('.cv-apply-rewrite')?.addEventListener('click', () => {
-      const candidate = rewritePreview
-      if (!candidate || candidate.field !== activeField || getText(activeField) !== candidate.original) return
-      const field = activeField; replaceFieldRange(field, 0, candidate.original.length, candidate.rewritten)
-      writingUndo = { field, before: candidate.original, after: candidate.rewritten }; rewritePreview = null
-      clearTimeout(debounceTimer); runGrammarCheck(field, true); openGrammarCard()
-    })
-    card.querySelector('.cv-card-close')?.addEventListener('click', closeCard)
-    card.querySelector('.cv-signin')?.addEventListener('click', () => {
-      chrome.runtime.sendMessage({ type: 'OPEN_AUTH' })
-    })
-    card.querySelector('.cv-fixall')?.addEventListener('click', applyAllFixes)
-    card.querySelector('.cv-pause-site')?.addEventListener('click', async () => {
-      const { settings: current = {} } = await chrome.storage.local.get('settings')
-      await chrome.storage.local.set({ settings: { ...current, disabledSites: [...new Set([...(current.disabledSites || []), location.hostname])] } })
-      closeCard()
-    })
-    card.querySelectorAll('.cv-dictionary').forEach(button => button.onclick = async () => {
-      const issue = currentIssues[Number(button.dataset.i)]; if (!issue) return
-      const { settings: current = {} } = await chrome.storage.local.get('settings')
-      await chrome.storage.local.set({ settings: { ...current, dictionary: dictionaryWords([...(current.dictionary || []), issue.original]) } })
-    })
-    card.querySelectorAll('.cv-apply').forEach(btn => {
-      btn.addEventListener('click', () => {
-        applyFix(parseInt(btn.dataset.i))
-        btn.textContent = '✓ Applied'
-        btn.disabled = true
-      })
-    })
-  }
-
-  async function requestPopupRewrite(mode) {
-    if (!authToken) { chrome.runtime.sendMessage({ type: 'OPEN_AUTH' }); return }
-    const field = activeField, original = getText(field), token = authToken
-    if (popupRewriteBusy || original.length > 6000 || original.trim().length < 2) return
-    popupRewriteBusy = true; rewritePreview = null; popupRewriteError = ''; popupRewriteMode = mode; openGrammarCard()
-    try {
-      const goals = await getWritingGoals() || {}
-      const response = await apiRequest('/completions/rewrite', { text: original, mode, goals, dictionary: settings.dictionary || [] })
-      if (!response.ok) throw new Error('AI rewriting is unavailable. Your draft has been kept.')
-      const result = await response.json()
-      if (field !== activeField || getText(field) !== original || token !== authToken) return
-      if (result.original !== original || typeof result.rewritten !== 'string' || !result.rewritten.trim() || result.rewritten.length > 16000) throw new Error('The rewrite could not be verified. Your draft has been kept.')
-      rewritePreview = { field, original, rewritten: result.rewritten }
-    } catch (error) { if (field === activeField && getText(field) === original && token === authToken) popupRewriteError = error.message || 'The rewrite failed. Your draft has been kept.' }
-    finally { popupRewriteBusy = false; if (card) openGrammarCard() }
-  }
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && card) closeCard() })
-
-  function cardShell(title, body, showFixAll) {
-    return `
-      <div class="cv-card-head">
-        <div class="cv-card-brand">
-          <span class="cv-logo-dot" aria-hidden="true">${fab.querySelector('.cv-fab-mark').innerHTML}</span>
-          <span>${title}</span>
-        </div>
-        <div class="cv-card-head-actions">
-          ${showFixAll ? '<button class="cv-fixall">Fix all</button>' : ''}
-          <button class="cv-card-close" aria-label="Close">✕</button>
-        </div>
-      </div>
-      <div class="cv-card-body">${body}</div>
-      <div class="cv-card-foot">Codeva writing assistant <button class="cv-pause-site">Pause on this website</button></div>`
-  }
-
-  function authCardHTML() {
-    return `
-      <div class="cv-card-head">
-        <div class="cv-card-brand"><span class="cv-logo-dot" aria-hidden="true">${fab.querySelector('.cv-fab-mark').innerHTML}</span><span>Codeva</span></div>
-        <button class="cv-card-close">✕</button>
-      </div>
-      <div class="cv-card-body">
-        <div class="cv-card-auth">
-          <p>Sign in to use Codeva's writing assistant.</p>
-          <button class="cv-signin">Sign in to Codeva</button>
-        </div>
-      </div>`
-  }
-
-  function applyFix(i) {
-    const issue = currentIssues[i]
-    if (!issue || !activeField || getText(activeField) !== checkedSnapshot) { closeCard(); lastCheckedText = ''; return }
-    const field = activeField
-    removeInlineUnderlines()
-    const before = getText(field)
-    replaceFieldRange(field, issue.start, issue.end, issue.suggestion)
-    writingUndo = { field, before, after: getText(field) }
-    lastCheckedText = ''; currentIssues = []; closeCard()
-    clearTimeout(debounceTimer); debounceTimer = setTimeout(() => runGrammarCheck(field), 300)
-  }
-  function applyAllFixes() {
-    if (!activeField || getText(activeField) !== checkedSnapshot) { closeCard(); return }
-    const field = activeField, issues = [...currentIssues].sort((a, b) => b.start - a.start)
-    const before = getText(field)
-    removeInlineUnderlines()
-    for (const issue of issues) replaceFieldRange(field, issue.start, issue.end, issue.suggestion)
-    writingUndo = { field, before, after: getText(field) }
-    currentIssues = []; lastCheckedText = ''; closeCard(); setFabState('idle')
-    clearTimeout(debounceTimer); debounceTimer = setTimeout(() => runGrammarCheck(field), 300)
-  }
-
-  function closeCard() {
-    if (card) { card.remove(); card = null }
-  }
-
-  document.addEventListener('mousedown', (e) => {
-    if (card && !e.target.closest('.cv-card') && !e.target.closest('.cv-fab')) closeCard()
-  })
 
   // ═══════════════════════════════════════════════════════════════════════════
   //  SELECTION TOOLBAR
@@ -575,15 +215,32 @@
     <button data-act="rewrite_shorter" title="Shorten">Shorten</button>
     <button data-act="summarize" title="Summarize">Summarize</button>
     <button data-act="translate" title="Translate">Translate</button>
-    <span class="cv-toolbar-brand">Codeva</span>`
+    <span class="cv-toolbar-brand">Codic</span>`
   document.documentElement.appendChild(toolbar)
 
   let selectedText = ''
 
+  let selectionTimer
+  function hideSelectionToolbar() {
+    clearTimeout(selectionTimer)
+    selectedText = ''
+    toolbar.style.display = 'none'
+  }
+  document.addEventListener('keydown', event => {
+    if (event.code === 'KeyW' && event.shiftKey && event.altKey) hideSelectionToolbar()
+  }, true)
   document.addEventListener('mouseup', (e) => {
     if (!settings.toolbar || isSitePaused(location.hostname, settings.disabledSites)) return
-    if (e.target.closest('.cv-toolbar') || e.target.closest('.cv-card')) return
-    setTimeout(() => {
+    if (e.target.closest('.cv-toolbar')) return
+    if (e.target.matches('codeva-card-ui,codeva-field-ui')) { hideSelectionToolbar(); return }
+    const field = e.target.closest('input,textarea,[contenteditable]')
+    if (isPrivateRegion(e.target) || (field && !isEditable(field))) {
+      hideSelectionToolbar()
+      return
+    }
+    clearTimeout(selectionTimer)
+    selectionTimer = setTimeout(() => {
+      if (!e.target.isConnected || isPrivateRegion(e.target) || (field && !isEditable(field))) return
       const sel = window.getSelection()
       const text = sel.toString().trim()
       if (text.length > 4 && text.length < 8000) {
@@ -651,7 +308,7 @@
 
     let inner
     if (authNeeded) {
-      inner = `<div class="cv-result-auth"><p>Sign in to Codeva to use this feature.</p><button class="cv-signin">Sign in</button></div>`
+      inner = `<div class="cv-result-auth"><p>Sign in to Codic to use this feature.</p><button class="cv-signin">Sign in</button></div>`
     } else if (loading) {
       inner = `<div class="cv-result-loading"><span class="cv-reply-spinner"></span> Working…</div>`
     } else {
@@ -660,7 +317,7 @@
 
     resultCard.innerHTML = `
       <div class="cv-result-head">
-        <span class="cv-result-title"><span class="cv-logo-dot" aria-hidden="true">${fab.querySelector('.cv-fab-mark').innerHTML}</span> ${title}</span>
+        <span class="cv-result-title"><span class="cv-logo-dot" aria-hidden="true"></span> ${title}</span>
         <button class="cv-result-close">✕</button>
       </div>
       ${inner}
@@ -679,40 +336,16 @@
     resultCard.querySelector('.cv-result-copy')?.addEventListener('click', (e) => {
       navigator.clipboard.writeText(body || rewritten || '').then(() => { e.target.textContent = 'Copied' }).catch(() => { e.target.textContent = 'Copy failed' })
     })
-    resultCard.querySelector('.cv-result-apply')?.addEventListener('click', () => {
-      if (applyRewrite(originalForApply, rewritten || body)) close()
+    resultCard.querySelector('.cv-result-apply')?.addEventListener('click', event => {
+      if (!event.isTrusted) return
+      const applied = originalForApply.insertReply ? originalForApply.insertReply() : applyRewrite(originalForApply, rewritten || body)
+      if (applied) close()
       else resultCard.querySelector('.cv-result-apply').textContent = 'Draft changed. Copy this result instead.'
     })
   }
   function closeResultCard() {
     document.querySelectorAll('.cv-result-card, .cv-diff-backdrop').forEach(el => el.remove())
     resultCard = null
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  //  MESSAGE HANDLERS (from background/popup)
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg.type === 'GET_SELECTION') {
-      const field = document.activeElement
-      sendResponse({ text: isEditable(field) && field.value !== undefined ? field.value.slice(field.selectionStart, field.selectionEnd) : window.getSelection().toString().trim() })
-    }
-    if (msg.type === 'GET_PAGE_CONTENT') {
-      sendResponse({ content: extractPage(), title: document.title, url: location.href })
-    }
-    if (msg.type === 'TRIGGER_GRAMMAR') {
-      if (activeField) { lastCheckedText = ''; runGrammarCheck(activeField) }
-      sendResponse({ ok: !!activeField })
-    }
-    return false
-  })
-
-  function extractPage() {
-    const clone = document.body.cloneNode(true)
-    clone.querySelectorAll('script,style,nav,footer,header,aside,noscript,svg,input,textarea,[contenteditable],[hidden],[aria-hidden="true"],[class^="cv-"]').forEach(n => n.remove())
-    const main = clone.querySelector('main,article,[role="main"]') || clone
-    return (main.innerText || main.textContent || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 15000)
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1019,7 +652,8 @@
   }
 
   async function triggerSmartCompose(field) {
-    if (!settings.smartCompose) return
+    if (!consent || !settings.smartCompose || !settings.grammar) return
+    if (!isEditable(field) || field !== document.activeElement || field.value == null || field.selectionStart !== field.value.length) return
     const text = getText(field).trim()
     if (text.length < COMPOSE_MIN_CHARS) return
     if (text === lastComposeText) return
@@ -1031,10 +665,11 @@
 
     try {
       const prompt = `You are an autocomplete engine. Given the text so far, predict the next 5-15 words the user is likely to type. Return ONLY the predicted continuation (no quotes, no explanation, no preamble).${goalsCtx}\n\nText so far: "${text.slice(-200)}"\n\nContinuation:`
-      const suggestion = await callAI(prompt, 'groq/llama-3.1-8b')
+      if (!consent || !settings.smartCompose || !settings.grammar || !isEditable(field) || field !== document.activeElement || getText(field).trim() !== text) return
+      const suggestion = await callAI(prompt)
       const clean = suggestion.trim().replace(/^["']|["']$/g, '').slice(0, 80)
-      if (clean.length > 3 && field === activeField && document.activeElement === field && getText(field).trim() === text && settings.smartCompose) {
-        renderGhost(field, clean)
+      if (clean.length > 3 && field === activeField && document.activeElement === field && getText(field).trim() === text && consent && settings.smartCompose && settings.grammar && isEditable(field)) {
+        renderGhost(field, /\s$/.test(field.value) ? clean : ' ' + clean)
       }
     } catch {
       // Silent fail — compose is non-critical
@@ -1043,7 +678,7 @@
 
   // Accept ghost text with Tab
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab' && ghostText && activeField && !e.shiftKey) {
+    if (e.key === 'Tab' && ghostText && activeField === e.target && consent && settings.smartCompose && settings.grammar && isEditable(activeField) && !e.shiftKey) {
       e.preventDefault()
       const current = getText(activeField), continuation = ghostText
       replaceFieldRange(activeField, current.length, current.length, continuation)
@@ -1065,7 +700,7 @@
   document.addEventListener('input', (e) => {
     const el = e.target
     if (el !== activeField || !isEditable(el)) return
-    if (!settings.smartCompose) return
+    if (!consent || !settings.smartCompose || !settings.grammar) return
 
     // Remove ghost when user types (they may type something different)
     removeGhostOverlay()
@@ -1081,14 +716,16 @@
   //  Shows a "Generate Reply" button when user is in a reply context.
   // ═══════════════════════════════════════════════════════════════════════════
 
-  let replyBtn = null
   const GMAIL_COMPOSE_SELECTOR = 'div[aria-label="Message Body"], div.Am.Al.editable, div[g_editable="true"]'
-  const LINKEDIN_COMPOSE_SELECTOR = 'div.msg-form__contenteditable, div[data-artdeco-is-focused]'
+  const LINKEDIN_COMPOSE_SELECTOR = 'div.msg-form__contenteditable, div[data-artdeco-is-focused][contenteditable=true]'
 
   function detectReplyContext() {
-    const isGmail = location.hostname.includes('mail.google.com')
-    const isLinkedIn = location.hostname.includes('linkedin.com')
+    const isGmail = location.hostname === 'mail.google.com'
+    const isLinkedIn = location.hostname === 'linkedin.com' || location.hostname.endsWith('.linkedin.com')
     if (!isGmail && !isLinkedIn) return
+    const threadSelector = isGmail ? '.nH.if, .adn.ads, [data-thread-id]' :
+      '.msg-overlay-conversation-bubble, .msg-thread, .msg-convo-wrapper'
+    const messages = isGmail ? '.a3s.aiL' : '.msg-s-event-listitem__body'
 
     // Check periodically for compose boxes
     setInterval(() => {
@@ -1096,52 +733,58 @@
       const composeBoxes = document.querySelectorAll(selector)
 
       composeBoxes.forEach(box => {
-        if (box.dataset.cvReply) return // already processed
+        if (box.dataset.cvReply || !box.closest(threadSelector) || !isEditable(box)) return
         box.dataset.cvReply = '1'
 
         // Create "Generate Reply" button
         const btn = document.createElement('button')
+        btn.type = 'button'
         btn.className = 'cv-reply-btn'
         btn.innerHTML = `<span class="cv-reply-icon">✨</span> Generate Reply`
-        btn.title = 'Let Codeva AI draft a reply based on the conversation'
+        btn.title = 'Let Codic draft a reply based on the conversation'
 
         btn.addEventListener('click', async (e) => {
           e.preventDefault()
           e.stopPropagation()
+          if (!e.isTrusted || !isEditable(box)) return
+          const thread = box.closest(threadSelector)
+          if (!thread) return
+          const snapshot = box.innerHTML, url = location.href, token = authToken
+          const current = () => url === location.href && token === authToken && isEditable(box) &&
+            box.closest(threadSelector) === thread && box.innerHTML === snapshot
           btn.disabled = true
           btn.innerHTML = `<span class="cv-reply-spinner"></span> Writing…`
 
-          // Extract conversation context
-          let context = ''
-          if (isGmail) {
-            const thread = document.querySelectorAll('.a3s.aiL, .gmail_quote, .gs')
-            thread.forEach(el => { context += el.innerText?.slice(0, 500) + '\n' })
-          } else if (isLinkedIn) {
-            const msgs = document.querySelectorAll('.msg-s-event-listitem__body, .msg-s-message-group__meta')
-            msgs.forEach(el => { context += el.innerText?.slice(0, 300) + '\n' })
-          }
-
-          const goals = await getWritingGoals()
-          const goalsCtx = goals ? `\nTone: ${goals.formality}. Audience: ${goals.audience}. Intent: ${goals.intent}.` : '\nTone: professional and helpful.'
-
           try {
+            const context = [...thread.querySelectorAll(messages)]
+              .filter(el => !el.closest('[contenteditable]') && !isPrivateRegion(el) &&
+                !el.querySelector('[data-private],[data-sensitive],[data-codic-ignore]') &&
+                el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
+              .slice(-4).map(el => el.innerText.trim().slice(0, 500)).join('\n').trim()
+            if (!context) throw new Error('No visible messages in this conversation. Select the message text instead.')
+            const goals = await getWritingGoals()
+            const goalsCtx = goals ? `\nTone: ${goals.formality}. Audience: ${goals.audience}. Intent: ${goals.intent}.` : '\nTone: professional and helpful.'
+            if (!current()) return
             const prompt = `You are a reply assistant. Based on the email/message thread below, write a thoughtful, well-structured reply. Keep it concise (2-4 sentences for messages, 4-6 for emails). ${goalsCtx}\n\nConversation:\n"""${context.slice(0, 2000)}"""\n\nReply:`
             const reply = await callAI(prompt, 'gemini/gemini-2.5-flash')
-            if (reply.trim()) {
-              // Insert reply into compose box
-              if (box.isContentEditable) {
-                box.innerHTML = `<div>${esc(reply.trim()).replace(/\n/g, '<br>')}</div>`
-              } else if (box.value !== undefined) {
-                box.value = reply.trim()
-              }
-              box.dispatchEvent(new Event('input', { bubbles: true }))
-            }
+            if (url !== location.href || token !== authToken || !isEditable(box) || box.closest(threadSelector) !== thread) return
+            showResultCard('Review reply', reply, false, {
+              insertReply() {
+                if (!current()) return false
+                const block = document.createElement('div')
+                block.innerText = reply.trim()
+                box.prepend(block)
+                box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: reply.trim() }))
+                return true
+              },
+            })
+            resultCard.querySelector('.cv-result-apply').textContent = 'Insert before draft'
           } catch (err) {
-            console.warn('[Codeva] Reply generation failed:', err)
+            if (current()) showResultCard('Review reply', err.message || 'Reply unavailable.', false, null, null, err.auth)
+          } finally {
+            btn.disabled = false
+            btn.innerHTML = `<span class="cv-reply-icon">✨</span> Generate Reply`
           }
-
-          btn.disabled = false
-          btn.innerHTML = `<span class="cv-reply-icon">✨</span> Generate Reply`
         })
 
         // Position the button above the compose box
@@ -1152,9 +795,7 @@
   }
 
   // Start reply detection for Gmail/LinkedIn
-  if (location.hostname.includes('mail.google.com') || location.hostname.includes('linkedin.com')) {
-    detectReplyContext()
-  }
+  detectReplyContext()
 
   // ═══════════════════════════════════════════════════════════════════════════
   //  WRITING GOALS — read from storage, inject into prompts
@@ -1168,12 +809,6 @@
       return null
     }
   }
-
-  // Load initial settings including smartCompose
-  chrome.storage.local.get(['settings'], (r) => {
-    const s = r.settings || {}
-    settings.smartCompose = s.smartCompose !== false // default on
-  })
 
   // ═══════════════════════════════════════════════════════════════════════════
   //  YOUTUBE SUMMARIZER — extract transcript, generate TL;DR + timestamps
@@ -1193,7 +828,7 @@
         ytSumBtn = document.createElement('button')
         ytSumBtn.className = 'cv-yt-btn'
         ytSumBtn.innerHTML = `<span>📋</span> Summarize`
-        ytSumBtn.title = 'Summarize this video with Codeva AI'
+        ytSumBtn.title = 'Summarize this video with Codic'
         ytSumBtn.addEventListener('click', handleYouTubeSummarize)
         actionsBar.prepend(ytSumBtn)
       }, 1500)
@@ -1230,7 +865,7 @@ Transcript:
         ytSumBtn.innerHTML = `<span>✓</span> Done`
       } catch (err) {
         ytSumBtn.innerHTML = `<span>⚠</span> Failed`
-        console.warn('[Codeva] YT summary failed:', err)
+        console.warn('[Codic] YT summary failed:', err)
       }
       setTimeout(() => { ytSumBtn.innerHTML = `<span>📋</span> Summarize`; ytSumBtn.disabled = false }, 4000)
     }
@@ -1294,7 +929,7 @@ Transcript:
       const pdfBar = document.createElement('div')
       pdfBar.className = 'cv-pdf-bar'
       pdfBar.innerHTML = `
-        <span class="cv-pdf-brand"><span class="cv-logo-dot" aria-hidden="true">${fab.querySelector('.cv-fab-mark').innerHTML}</span> Codeva</span>
+        <span class="cv-pdf-brand"><span class="cv-logo-dot" aria-hidden="true"></span> Codic</span>
         <button class="cv-pdf-action" data-act="summarize">📋 Summarize PDF</button>
         <button class="cv-pdf-action" data-act="keypoints">🔑 Key Points</button>
         <button class="cv-pdf-action" data-act="ask">❓ Ask about PDF</button>`
@@ -1395,8 +1030,17 @@ Format: ${style.toUpperCase()}`
   //  SCREENSHOT → VISION (triggered from background via message)
   // ═══════════════════════════════════════════════════════════════════════════
 
+  const captureDocument = crypto.getRandomValues(new Uint32Array(4)).join('-')
+  let visibilityGeneration = 0
+  document.addEventListener('visibilitychange', () => { visibilityGeneration++ })
+  const captureIdentity = () => captureDocument + '/' + visibilityGeneration
+  const validCapture = msg => !document.hidden && msg.captureId === captureIdentity()
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg.type === 'SCREENSHOT_ANALYSIS' && msg.imageData) {
+    if (msg.type === 'CAPTURE_IDENTITY') {
+      sendResponse({ id: captureIdentity(), url: location.href, hidden: document.hidden })
+      return false
+    }
+    if (msg.type === 'SCREENSHOT_ANALYSIS' && msg.imageData && validCapture(msg)) {
       analyzeScreenshot(msg.imageData).then(analysis => {
         sendResponse({ analysis })
       })
@@ -1473,42 +1117,6 @@ Format: ${style.toUpperCase()}`
     trackUsage('prompt', words)
     return result
   }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  //  INLINE UNDERLINES — overlay colored wavy underlines on grammar errors
-  //  Works on standard contenteditable fields where CSS Highlight is available.
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  let underlineOverlay = null
-
-  function showInlineUnderlines(field, issues) {
-    removeInlineUnderlines()
-    if (!field.isContentEditable || !settings.inlineUnderlines || !globalThis.CSS?.highlights || !globalThis.Highlight) return
-    for (const type of ['grammar', 'spelling', 'punctuation', 'clarity']) {
-      const ranges = issues.filter(issue => issue.type === type).map(issue => fieldRange(field, issue.start, issue.end)).filter(Boolean)
-      if (ranges.length) CSS.highlights.set(`codeva-${type}`, new Highlight(...ranges))
-    }
-  }
-  function removeInlineUnderlines() {
-    for (const type of ['grammar', 'spelling', 'punctuation', 'clarity']) globalThis.CSS?.highlights?.delete(`codeva-${type}`)
-    if (underlineOverlay) { underlineOverlay.remove(); underlineOverlay = null }
-  }
-
-  // Hook into grammar check results to show underlines
-  const _origSetFabState = setFabState
-  setFabState = function(state, count) {
-    _origSetFabState(state, count)
-    if (state === 'issues' && activeField?.isContentEditable && settings.inlineUnderlines) {
-      showInlineUnderlines(activeField, currentIssues)
-    } else if (state === 'clean' || state === 'idle') {
-      removeInlineUnderlines()
-    }
-  }
-
-  // Load inline underlines setting
-  chrome.storage.local.get(['settings'], (r) => {
-    settings.inlineUnderlines = (r.settings || {}).inlineUnderlines !== false
-  })
 
   // ═══════════════════════════════════════════════════════════════════════════
   //  MEETING NOTES EXTRACTOR — select transcript, get action items + summary
@@ -1602,7 +1210,7 @@ Transcript:
   // ═══════════════════════════════════════════════════════════════════════════
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg.type === 'GET_PAGE_DIMENSIONS') {
+    if (msg.type === 'GET_PAGE_DIMENSIONS' && validCapture(msg)) {
       sendResponse({
         totalHeight: Math.max(
           document.body.scrollHeight, document.documentElement.scrollHeight,
@@ -1616,22 +1224,19 @@ Transcript:
       })
       return true
     }
-    if (msg.type === 'SCROLL_TO') {
+    if (msg.type === 'SCROLL_TO' && validCapture(msg)) {
       window.scrollTo({ left: 0, top: msg.y, behavior: 'instant' })
       // Hide our own UI during capture so it doesn't appear in the screenshot
-      const fabEl = document.querySelector('.cv-fab')
       const tb = document.querySelector('.cv-toolbar')
-      if (fabEl) fabEl.style.visibility = 'hidden'
+      document.documentElement.dataset.codicCapture = 'true'
       if (tb) tb.style.display = 'none'
       sendResponse({ ok: true, y: window.scrollY })
       return true
     }
-    if (msg.type === 'RESTORE_CAPTURE') {
+    if (msg.type === 'RESTORE_CAPTURE' && msg.captureId?.startsWith(captureDocument + '/')) {
       window.scrollTo({ left: msg.x || 0, top: msg.y || 0, behavior: 'instant' })
-      fab.style.visibility = ''
+      delete document.documentElement.dataset.codicCapture
       sendResponse({ ok: true })
     }
   })
-
-  console.log('[Codeva] Browser workspace ready v1.4.0')
 })()

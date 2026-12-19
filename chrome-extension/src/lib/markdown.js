@@ -1,4 +1,25 @@
 // Small, escaped Markdown subset for extension chat. Raw HTML is always text.
+// Keep numbers in the answer. Their destinations come exclusively from the
+// attachment list, including when the user copies a message or exports a chat.
+export function normalizeCitations(text) {
+  let code = false
+  return text.split('\n').map(line => {
+    if (/^\s*```/.test(line)) { code = !code; return line }
+    if (code) return line
+    return line.replace(/`[^`\n]+`|\[(\d{1,3})\]\(https?:\/\/[^\s)]*\)/gi,
+      (link, index) => index ? '[' + index + ']' : link)
+  }).join('\n')
+}
+
+export function messageMarkdown({ content, sources }) {
+  if (!sources?.length) return content
+  const entries = sources.map((source, i) => {
+    const title = source.title.replace(/\s+/g, ' ').replace(/[\\`*_<>\[\]]/g, '\\$&')
+    return (i + 1) + '. ' + title + (source.url ? ' — <' + source.url + '>' : '')
+  })
+  return normalizeCitations(content) + '\n\n### Attached sources\n\n' + entries.join('\n')
+}
+
 const escape = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 function inline(text) {
   const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g

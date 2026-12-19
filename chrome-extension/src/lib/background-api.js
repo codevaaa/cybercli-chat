@@ -10,7 +10,7 @@ export function isTrustedAuthSender(sender) {
 }
 
 /**
- * Normalise the small auth payload accepted from the Codeva web application.
+ * Normalise the small auth payload accepted from the Codic web application.
  * The page is the source of truth for its own Supabase session, but the
  * extension must never persist arbitrary objects or an unbounded token passed
  * through a runtime message.
@@ -51,7 +51,7 @@ export function completionTextFromBody(body) {
 }
 
 export async function requestBackend({ endpoint, body }, token) {
-  const paths = new Set(['/completions', '/completions/grammar', '/completions/rewrite', '/agents'])
+  const paths = new Set(['/completions', '/completions/grammar', '/completions/rewrite', '/writing/check', '/agents'])
   if (!paths.has(endpoint)) throw new Error('Unsupported API endpoint')
   if (endpoint !== '/agents' && !token) return { status: 401, body: JSON.stringify({ error: 'Please sign in' }), contentType: 'application/json' }
   const payload = endpoint === '/completions' ? { ...body, stream: false } : body
