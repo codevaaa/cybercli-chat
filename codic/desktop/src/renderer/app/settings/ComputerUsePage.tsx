@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { windowActions, type WindowAction, type WindowSelection } from '../../../shared/computerUse'
+import { proposeWindowAction, windowActions, type WindowAction, type WindowSelection } from '../../../shared/computerUse'
 import { Row, Section } from './SpecialPages'
 
 function problem(error: unknown) {
@@ -10,17 +10,34 @@ export function ComputerUsePage() {
   const available = window.codic.app.getPlatform() === 'win32'
   const [selection, setSelection] = useState<WindowSelection>()
   const [action, setAction] = useState<WindowAction>('minimize')
+  const [command, setCommand] = useState('')
+  const [recent, setRecent] = useState<Array<{ time: string; summary: string }>>([])
+  const invalid = !!command.trim() && !proposeWindowAction(command)
   const [stage, setStage] = useState<'off' | 'choosing' | 'review' | 'pending' | 'approving'>('off')
   const [notice, setNotice] = useState<string>()
   const [seconds, setSeconds] = useState(0)
   const generation = useRef(0)
   const active = stage !== 'off'
 
+  function record(summary: string) {
+    const time = new Date().toLocaleTimeString()
+    setRecent(entries => [{ time, summary }, ...entries].slice(0, 8))
+  }
+
+  useEffect(() => window.codic.computerUse.onStopped(() => {
+    generation.current++
+    setSelection(undefined)
+    setStage('off')
+    setNotice('Window access stopped. An action already sent to Windows cannot be undone.')
+    record('Window access stopped')
+  }), [])
+
   function stop(message = 'Stopped. Choose a window to start again.') {
     generation.current++
     setSelection(undefined)
     setStage('off')
     setNotice(message)
+    record(message)
     void window.codic.computerUse.stop().catch(() => {})
   }
 
@@ -37,6 +54,7 @@ export function ComputerUsePage() {
 
   async function choose() {
     const attempt = ++generation.current
+    setCommand('')
     setStage('choosing')
     setNotice(undefined)
     try {
@@ -59,10 +77,11 @@ export function ComputerUsePage() {
       try {
         const result = await window.codic.computerUse.apply(selection.id, action)
         if (attempt !== generation.current) return
+        record(windowActions[action] + ' · ' + selection.app + ' · ' + result)
         setNotice(result === 'verified' ? `${selection.app} · ${windowActions[action]} confirmed by Windows.`
           : result === 'cancelled' ? 'Cancelled. No action was sent.' : 'Request sent. Check the window because Windows did not confirm its state.')
       } catch (error) {
-        if (attempt === generation.current) setNotice(problem(error))
+        if (attempt === generation.current) { record(windowActions[action] + ' · ' + selection.app + ' · failed'); setNotice(problem(error)) }
       } finally {
         if (attempt === generation.current) { setSelection(undefined); setStage('off') }
       }
@@ -85,18 +104,37 @@ export function ComputerUsePage() {
       </Row>
     </Section>
     {selection && <Section title="Review action">
+      <Row label="Describe an action" desc="Optional. Try “maximize window”, “window bada karo” or “विंडो बड़ा करो”. Only the action below can be approved.">
+        <input className="cx-input" aria-label="Window command" placeholder="Maximize window" value={command}
+          maxLength={100} disabled={stage !== 'review'} aria-invalid={invalid}
+          onChange={event => {
+            const text = event.target.value
+            setCommand(text)
+            const proposed = proposeWindowAction(text)
+            if (proposed) setAction(proposed)
+          }} />
+      </Row>
+      {invalid && <p role="alert">Choose one action. Other commands and sequences cannot run here.</p>}
       <Row label={selection.app} desc="Only the selected window will change. Other windows in this app stay as they are.">
-        <select className="cx-select" aria-label="Window action" disabled={stage !== 'review'} value={action} onChange={e => setAction(e.target.value as WindowAction)}>
+        <select className="cx-select" aria-label="Window action" disabled={stage !== 'review'} value={action} onChange={e => { setCommand(''); setAction(e.target.value as WindowAction) }}>
           {Object.entries(windowActions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </Row>
       <Row label={`${windowActions[action]} · ${selection.app}`} desc="Confirm in the Windows dialog. Cancel is selected by default.">
-        <button className="cx-button primary" type="button" disabled={stage !== 'review'} onClick={() => { setSeconds(3); setStage('pending') }}>
+        <button className="cx-button primary" type="button" disabled={stage !== 'review' || invalid} onClick={() => { setSeconds(3); setStage('pending') }}>
           {stage === 'pending' ? `Review in ${seconds}s` : stage === 'approving' ? 'Waiting for Windows' : 'Continue'}
         </button>
       </Row>
     </Section>}
     <div role="status" className="cx-muted">{stage === 'choosing' ? 'Waiting for Ctrl + Alt + Shift + W…' : notice}</div>
+    {active && <p className="cx-muted">Press <kbd>Ctrl + Alt + Shift + X</kbd> in any app to stop pending actions.</p>}
+    {recent.length > 0 && <Section title="Recent actions">
+      <Row label="This visit" desc="Cleared when you leave this page.">
+        <button type="button" className="cx-button" onClick={() => setRecent([])}>Clear history</button>
+      </Row>
+      <ol aria-label="Recent window actions">{recent.map(({time, summary}, i) =>
+        <li key={i}><time className="cx-muted">{time}</time> · {summary}</li>)}</ol>
+    </Section>}
     <Section title="Scope">
       <Row label="Supported apps" desc="Notepad, Paint, Visual Studio Code, Chrome, Edge, Firefox, Brave, Word, Excel, PowerPoint and Notepad++.">
         <span className="cx-muted">Windows x64</span>

@@ -33,7 +33,7 @@ const ROUTES: Array<[string, string]> = [
     'general-settings', 'appearance', 'mini-pets', 'notifications', 'agent', 'personalization', 'keyboard-shortcuts', 'mcp-settings',
     'skills-settings', 'hooks-settings', 'gateways', 'git-settings', 'worktrees', 'environments', 'archived-chats',
     'storage', 'account', 'usage', 'debug', 'about',
-    'project', 'snapshots', 'integrations', 'plugins-settings', 'scheduled-tasks', 'connections',
+    'project', 'snapshots', 'integrations', 'computer-use', 'plugins-settings', 'scheduled-tasks', 'connections',
   ].map((slug): [string, string] => [`settings-${slug}`, `#/settings/${slug}`]),
 ]
 
@@ -590,6 +590,18 @@ test('packaged workbench sends voice and selected project context, reviews and a
   await page.screenshot({ path: path.join(shots, 'usage-signed-in.png') })
   await page.getByRole('button', {name:'Limits', exact:true}).click()
   await expect(page.getByText('See plans')).toBeVisible()
+  if (process.platform === 'win32' && process.arch === 'x64') {
+    await page.evaluate(() => { location.hash = '#/settings/computer-use' })
+    const button = page.getByRole('button', {name:'Choose window', exact:true})
+    await button.click()
+    const keys = () => app.evaluate(({globalShortcut}) => ['W','X'].map(k => globalShortcut.isRegistered('Control+Alt+Shift+' + k)))
+    await expect.poll(keys).toEqual([true,true])
+    await app.evaluate(({powerMonitor}) => { powerMonitor.emit('suspend') })
+    await expect.poll(keys).toEqual([false,false])
+    await expect(button).toBeVisible()
+    await expect(page.getByText(/Window access stopped\./)).toBeVisible()
+    await page.getByRole('button',{name:'Back to app'}).click()
+  }
   await page.evaluate(() => window.codic.auth.removeItem('codic-auth'))
   await expect(page.getByRole('heading', { name: 'Sign in to Codic' })).toBeVisible()
 })

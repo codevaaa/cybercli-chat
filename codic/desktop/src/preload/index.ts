@@ -45,6 +45,11 @@ const bridge: CodicBridge = {
     choose: () => ipcRenderer.invoke('codic:window-choose'),
     apply: (id, action) => ipcRenderer.invoke('codic:window-apply', id, action),
     stop: () => ipcRenderer.invoke('codic:window-stop'),
+    onStopped: (listener) => {
+      const handler = () => listener()
+      ipcRenderer.on('codic:window-stopped', handler)
+      return () => { ipcRenderer.removeListener('codic:window-stopped', handler) }
+    },
   },
   companion: {
     getState: () => ipcRenderer.invoke('codic:companion-get-state') as Promise<CompanionState>,

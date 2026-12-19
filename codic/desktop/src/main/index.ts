@@ -957,7 +957,14 @@ if (!protocolLock) {
       },
     })
 
-    registerComputerUse(assertSignedInSender)
+    const stopComputerUse = registerComputerUse(assertSignedInSender)
+    powerMonitor.on('lock-screen', stopComputerUse)
+    powerMonitor.on('suspend', stopComputerUse)
+    app.once('before-quit', () => {
+      stopComputerUse()
+      powerMonitor.removeListener('lock-screen', stopComputerUse)
+      powerMonitor.removeListener('suspend', stopComputerUse)
+    })
     ipcMain.handle('codic:app-info', (event) => {
       assertTrustedSender(event)
       return { version: app.getVersion(), platform: process.platform }
@@ -1444,6 +1451,7 @@ if (!protocolLock) {
       closeBrowserTabs()
       stopWorkspaceProcesses()
       localPreviewAccessGranted = false
+      stopComputerUse()
       desktopIntegration?.clearNotificationPreviews()
       desktopIntegration?.engine?.stopAll()
       runtimeBridge?.cancelAll()

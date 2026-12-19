@@ -6,7 +6,9 @@ import { ComputerUsePage } from './ComputerUsePage'
 
 let root: Root
 let host: HTMLDivElement
+let interrupt: () => void
 const api = {
+  onStopped: (fn: () => void) => { interrupt = fn; return () => {} },
   choose: vi.fn(async () => ({ app: 'Paint', id: 'window', expires: Date.now() + 60_000 })),
   apply: vi.fn(async () => 'verified'),
   stop: vi.fn(async () => {}),
@@ -66,4 +68,40 @@ it('revokes access when the settings page closes', async () => {
   await tick(); await tick(); await tick()
   expect(api.stop).toHaveBeenCalledOnce()
   expect(api.apply).not.toHaveBeenCalled()
+})
+
+it('revokes pending access from the global shortcut and allows clearing activity', async () => {
+  await click('Choose window')
+  await click('Continue')
+  await tick()
+  await act(async () => interrupt())
+  await tick(); await tick()
+  expect(api.apply).not.toHaveBeenCalled()
+  expect(host.textContent).toContain('Window access stopped')
+  await click('Clear history')
+  expect(host.querySelector('ol')).toBeNull()
+})
+
+it('accepts only one recognized action and never sends command text', async () => {
+  await click('Choose window')
+  const input = host.querySelector('input')!
+  const type = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles:true }))
+  })
+  await type('maximize then restore')
+  expect(host.querySelector('[role=alert]')).toBeTruthy()
+  await click('Continue')
+  await tick(); await tick(); await tick()
+  expect(api.apply).not.toHaveBeenCalled()
+  for (const value of ['window bada karo', 'विंडो बड़ा करो', 'MAXIMIZE the window.']) {
+    await type(value)
+    expect(host.textContent).toContain('Maximize · Paint')
+    expect(host.querySelector('[role=alert]')).toBeNull()
+  }
+  await click('Continue')
+  await tick(); await tick(); await tick()
+  expect(api.apply).toHaveBeenCalledExactlyOnceWith('window', 'maximize')
+  expect(host.querySelector('ol')?.textContent).toContain('Maximize · Paint · verified')
+  expect(host.textContent).not.toContain('MAXIMIZE the window.')
 })
