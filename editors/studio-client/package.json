@@ -29,6 +29,7 @@
       { "command": "codeva.openSpecs", "title": "MrCodevaa: Open Specifications", "icon": "$(checklist)" },
       { "command": "codeva.steering", "title": "MrCodevaa: Edit Project Steering", "icon": "$(compass)" },
       { "command": "codeva.useSkill", "title": "MrCodevaa: Review Project Skill", "icon": "$(book)" },
+      { "command": "codeva.manageSkillVersions", "title": "MrCodevaa: Manage Skill Versions", "icon": "$(versions)" },
       { "command": "codeva.power", "title": "MrCodevaa: Choose an Agent Workflow", "icon": "$(sparkle)" },
       { "command": "codeva.reviewHook", "title": "MrCodevaa: Toggle Review on Save", "icon": "$(bell)" },
       { "command": "codeva.refreshSpecs", "title": "MrCodevaa: Refresh Specifications", "icon": "$(refresh)" },
@@ -144,6 +145,6 @@
   },
   "scripts": {
     "test": "node --test *.test.cjs",
-    "build": "node --check extension.cjs && node --check client.cjs && node --check auth.cjs && node --check chat.cjs && node --check preview.cjs && node --check specs.cjs && node --check specExplorer.cjs && node --check taskHandoff.cjs && node --check skills.cjs && node --check workflows.cjs && node --check view.js"
+    "build": "node --check extension.cjs && node --check client.cjs && node --check auth.cjs && node --check chat.cjs && node --check preview.cjs && node --check specs.cjs && node --check specExplorer.cjs && node --check taskHandoff.cjs && node --check skills.cjs && node --check skillVersions.cjs && node --check workflows.cjs && node --check view.js"
   }
 }

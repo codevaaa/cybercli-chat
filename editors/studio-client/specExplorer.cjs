@@ -5,6 +5,7 @@ const { secretFile } = require('./chat.cjs');
 const { createHandoff } = require('./taskHandoff.cjs');
 const { secretText } = require('./features.cjs');
 const { reviewSkill } = require('./skills.cjs');
+const { createSkillVersions } = require('./skillVersions.cjs');
 const { createWorkflows } = require('./workflows.cjs');
 const hookKey = 'codeva.reviewOnSave';
 function registerSpecs(vscode, context, { chatClient, client, openProject, controller = {} }) {
@@ -34,6 +35,7 @@ function registerSpecs(vscode, context, { chatClient, client, openProject, contr
     }
   }));
   const open = async filename => window.showTextDocument(await workspace.openTextDocument(vscode.Uri.file(filename)), { preview: false });
+  const versions = createSkillVersions(vscode, context, rootFor, open);
   const draft = query => commands.executeCommand('workbench.action.chat.open', { query, isPartialQuery: true, mode: 'agent' });
   const workflows = createWorkflows({ state: context.workspaceState, window, trustedRoots, eligible, draft, refresh });
   const hookEnabled = () => context.workspaceState.get(hookKey, false) === true;
@@ -61,6 +63,7 @@ function registerSpecs(vscode, context, { chatClient, client, openProject, contr
         action('Steering', 'compass', 'steering', 'Project guidance'),
         action('Review on save', 'bell', 'reviewHook', hookEnabled() ? 'On' : 'Off'),
         action('Project skills', 'book', 'useSkill', 'Review before use'),
+        action('Skill versions', 'versions', 'manageSkillVersions', 'Pin, compare and roll back'),
         action('Agent workflows', 'sparkle', 'power', `${workflows.count()} actions`),
         { label: 'MCP servers', icon: 'server', command: { command: 'workbench.mcp.listServer', title: 'List MCP servers' } },
       ]);
@@ -193,7 +196,11 @@ function registerSpecs(vscode, context, { chatClient, client, openProject, contr
   });
   handle('useSkill', async () => {
     const root = await chooseRoot();
-    if (root) await reviewSkill({ root, rootFor, window, open, draft, state: context.workspaceState });
+    if (root) await reviewSkill({ root, rootFor, window, open, draft, state: context.workspaceState, versions });
+  });
+  handle('manageSkillVersions', async () => {
+    const root = await chooseRoot();
+    if (root) await versions.manage(root);
   });
   handle('power', workflows.choose);
   function eligible(doc) {

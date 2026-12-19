@@ -28,7 +28,8 @@ assert.equal(manifest.contributes.chatParticipants[0].id, 'codeva.mrcodevaa')
 assert.equal(manifest.contributes.chatParticipants[0].isDefault, true)
 assert.ok(manifest.contributes.views.codeva.some(view => view.id === 'codeva.specs'))
 assert.equal(manifest.version, JSON.parse(fs.readFileSync(path.join(root, 'studio-client/package.json'), 'utf8')).version)
-for (const file of ['extension.cjs', 'client.cjs', 'preview.cjs', 'view.js', 'view.css', 'workbench.cjs', 'auth.cjs', 'chat.cjs', 'session.cjs', 'features.cjs', 'specs.cjs', 'specExplorer.cjs', 'taskHandoff.cjs', 'skills.cjs', 'workflows.cjs']) {
+assert.ok(manifest.contributes.commands.some(command => command.command === 'codeva.manageSkillVersions'))
+for (const file of ['extension.cjs', 'client.cjs', 'preview.cjs', 'view.js', 'view.css', 'workbench.cjs', 'auth.cjs', 'chat.cjs', 'session.cjs', 'features.cjs', 'specs.cjs', 'specExplorer.cjs', 'taskHandoff.cjs', 'skills.cjs', 'skillVersions.cjs', 'workflows.cjs']) {
   assert.equal(fs.readFileSync(path.join(studio, file), 'utf8'), fs.readFileSync(path.join(root, 'studio-client', file), 'utf8'))
   assert.ok(!/llmGateway|DossierEngine|process\.env.*(?:API_KEY|PROVIDER)/.test(fs.readFileSync(path.join(root, 'studio-client', file), 'utf8')))
 }

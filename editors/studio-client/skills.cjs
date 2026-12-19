@@ -54,39 +54,53 @@ async function readSkill(root, { label, source }) {
     if (bytesRead !== info.size) throw Error('Skill changed. Review it again.');
     body = new TextDecoder('utf-8', { fatal:true }).decode(bytes.subarray(0, bytesRead)).trim();
   } finally { await handle.close(); }
-  if (!body || body.length > 12000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\u202a-\u202e\u2066-\u2069]/.test(body) || secretText(body) || /\bctai_[\w-]{12,}/i.test(body)) {
+  return { file, ...parseSkill(body), scripts: (await fs.readdir(dir)).includes('scripts') };
+}
+
+function parseSkill(body) {
+  if (typeof body !== 'string' || !body.trim() || body.length > 12000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\u202a-\u202e\u2066-\u2069]/.test(body) || secretText(body) || /\bctai_[\w-]{12,}/i.test(body)) {
     throw Error('Choose up to 12,000 characters of plain skill instructions without credentials or hidden control characters.');
   }
   const metadata = body.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '';
   const field = key => metadata.match(new RegExp('^' + key + ':[ \\t]*([^\\r\\n]{1,100})$', 'mi'))?.[1] || 'unspecified';
-  return { file, body, version: field('version'), license: field('license'),
-    digest: createHash('sha256').update(body).digest('hex'),
-    scripts: (await fs.readdir(dir)).includes('scripts') };
+  return { body, version: field('version'), license: field('license'),
+    digest: createHash('sha256').update(body).digest('hex') };
 }
 
-async function reviewSkill({ root, rootFor, window, open, draft, state }) {
+function checkReview(expected, current, editor) {
+  const doc = editor.document;
+  if (current.digest !== expected.digest || current.file !== expected.file || current.scripts !== expected.scripts ||
+      !doc || doc.isDirty || doc.isClosed || doc.getText().trim().replaceAll('\r\n', '\n') !== expected.body.replaceAll('\r\n', '\n')) {
+    throw Error('Skill changed. Save and review the file again.');
+  }
+}
+
+async function reviewSkill({ root, rootFor, window, open, draft, state, versions }) {
   const rows = await listSkills(rootFor(root));
   if (!rows.length) return window.showInformationMessage('Add a SKILL.md under .codeva/skills/<name>, .agents/skills/<name> or .kiro/skills/<name> in this project.');
   const choice = await window.showQuickPick(rows, { title:'Project skills', placeHolder:'Choose instructions to preview locally' });
   if (!choice) return;
-  const skill = await readSkill(rootFor(root), choice);
-  const editor = await open(skill.file);
-  const key = 'codeva.reviewedSkill.' + createHash('sha256').update(skill.file).digest('hex');
+  const disk = await readSkill(rootFor(root), choice);
+  const review = await versions.review(root, choice, disk);
+  if (!review) return;
+  const { skill, editor } = review;
+  const key = 'codeva.reviewedSkill.' + createHash('sha256').update(disk.file).digest('hex');
   const last = state.get(key);
   const status = !last ? 'First use' : last === skill.digest ? 'Previously reviewed' : 'Changed since last use';
   const task = await window.showInputBox({ title: choice.label, prompt: 'Read the skill before adding a task. Leave blank to cancel.', ignoreFocusOut: true });
   if (!task?.trim()) return;
   if (task.length > 2000 || secretText(task) || /\bctai_[\w-]{12,}/i.test(task)) throw Error('Enter a task of up to 2,000 characters without credentials.');
-  const detail = [choice.description + '/' + choice.label, status, 'Version ' + skill.version, 'License ' + skill.license,
-    skill.scripts ? 'A scripts folder is present. Scripts will not be loaded.' : 'Only the reviewed Markdown is included.',
+  const detail = [choice.description + '/' + choice.label, review.status, status, 'Version ' + skill.version, 'License ' + skill.license,
+    disk.scripts ? 'A scripts folder is present. Scripts will not be loaded.' : 'Only the reviewed Markdown is included.',
     'No tool permission is granted. Sending the draft shares the instructions and your task with the selected model.'].join('\n');
   const accept = 'Prepare draft';
   if (await window.showInformationMessage('Use this skill once?', { modal:true, detail }, accept) !== accept) return;
   const current = await readSkill(rootFor(root), choice);
-  if (current.digest !== skill.digest || editor.document?.isDirty || editor.document?.isClosed ||
-      (editor.document && editor.document.getText().trim() !== skill.body)) throw Error('Skill changed. Save and review the file again.');
+  await review.recheck();
+  checkReview(disk, current, review.diskEditor);
+  checkReview(skill, skill, editor);
   rootFor(root);
   await draft(['Task', task.trim(), '', 'Reviewed project guidance for this task only. Ask before running tools or scripts.', skill.body].join('\n'));
   await state.update(key, skill.digest);
 }
-module.exports = { listSkills, readSkill, reviewSkill };
+module.exports = { listSkills, readSkill, reviewSkill, parseSkill, checkReview, safeName, sources };

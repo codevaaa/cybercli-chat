@@ -13,7 +13,7 @@ The installed agent license identifies AWS-IPL. MrCodevaa implements its own com
 | Workflow | Available in Studio source | Remaining work |
 | --- | --- | --- |
 | Feature and bug specifications | Create local requirements, design and checklist files or request an authenticated draft. Review an individual task before handoff. | Show a full-document diff and coordinate multiple task reviews. |
-| Skills | Review Markdown from .codeva, .agents or .kiro project skill directories. Detect changes since last use. | Explicit version pinning, side-by-side revision comparison and rollback. |
+| Skills | Review Markdown from .codeva, .agents or .kiro project skill directories. Pin one revision, compare changes and restore the previous pin. | Cross-machine manifests and packaged editor validation. |
 | Steering and hooks | Project guidance and an opt-in prompt to prepare a review on save. | More lifecycle events with per-event consent and history. |
 | Agent workflows | Four built-in selection prompts and custom workspace prompts with create, edit and delete controls. | Saved runs, cancellation and resumable execution. |
 | MCP | Open the editor's MCP server list. | Per-tool controls and diagnostics. |
@@ -35,3 +35,12 @@ Studio stores up to 32 names and prompts in the editor's local workspace state. 
 2. Choose **Project skills** from the specifications view or run **MrCodevaa: Review Project Skill**. The source folder distinguishes identically named skills.
 3. Read the file, enter a task, review the metadata and choose **Prepare draft**. The editor opens a partial query. Review it before sending. Cancellation, untrusted workspaces, linked files, unsaved changes or edits during review prevent insertion.
 4. Run `node --test editors/studio-client/*.test.cjs scripts/ide/release-tools.test.mjs` after installing the IDE release tools. Run `node editors/verify.mjs` against the prepared checkout. These checks do not replace launching and signing a packaged editor.
+
+## Pin a project skill
+
+1. Open **Specs & workflows → Skill versions** or run **MrCodevaa: Manage Skill Versions**. Choose a trusted project and a skill by source folder. Select **Pin project version**. Inspect the Markdown, version, license and digest before confirming.
+2. When the project file changes, **Project skills** offers **Review pinned version**, **Compare with project file** or **Manage versions**. The comparison shows two read-only snapshots. The pinned version stays selected until you change or remove the pin. Preparing a chat draft still requires confirmation.
+3. To adopt an edit, select **Replace pin**. **Compare previous version** shows the last saved revision alongside the active pin. **Roll back pin** swaps the two revisions after confirmation. These controls leave the project file untouched.
+4. Choose **Remove pin** to delete both saved revisions. This also works when the skill file has been deleted. Close any open comparisons to dismiss their previews.
+
+The editor stores at most two reviewed Markdown snapshots per skill in its local SecretStorage. The canonical project folder, source and name identify each pin. The snapshots omit scripts, task prompts and tool permissions. Renaming a folder creates a different identity. Remove pins before moving a project. The ordinary last-used digest remains in workspace state. Pins stay local to this editor profile. A missing or invalid project skill cannot produce a draft from a stored pin.

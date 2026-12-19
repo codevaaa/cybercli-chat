@@ -65,11 +65,15 @@ test('specs refuse junctions and hard links outside the workspace', async t => {
   await assert.rejects(pagePath(folder, 'sample', 'requirements'), /regular/);
 });
 
-function harness(root, services = {}, state = new Map()) {
+function harness(root, services = {}, state = new Map(), pins = new Map()) {
   const commands = {}, picks = [], inputs = [], errors = [], actions = [], calls = [];
-  let onSave;
+  let onSave, onClose, virtual;
   const noop = () => ({ dispose() {} });
-  const config = { subscriptions: [], workspaceState: { get: (key, fallback) => state.get(key) ?? fallback, update: async (key, value) => state.set(key, value) } };
+  const config = { subscriptions: [], workspaceState: { get: (key, fallback) => state.get(key) ?? fallback, update: async (key, value) => state.set(key, value) },
+    secrets: {
+      get: async k => pins.get(k), store: async (k,v) => pins.set(k,v),
+      delete: async k => pins.delete(k), keys: async () => [...pins.keys()],
+    } };
   const uri = { scheme: 'file', fsPath: root };
   const vscode = {
     EventEmitter: class { fire() {} },
@@ -78,15 +82,17 @@ function harness(root, services = {}, state = new Map()) {
     ThemeIcon: class {}, ProgressLocation: { Notification: 1 },
     Range: class { constructor(line, column) { Object.assign(this, { line, column }); } },
     WorkspaceEdit: class { replace(uri, range, value) { Object.assign(this, { uri, range, value }); } },
-    Uri: { file: fsPath => ({ fsPath, scheme: 'file' }) },
+    Uri: { file: fsPath => ({ fsPath, scheme: 'file' }), parse: raw => new URL(raw) },
     commands: { registerCommand: (id, handler) => { commands[id] = handler; }, executeCommand: async (...args) => actions.push(args) },
     workspace: {
       isTrusted: true, workspaceFolders: [{ uri }], onDidGrantWorkspaceTrust: noop, onDidChangeWorkspaceFolders: noop,
       createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop }),
       getWorkspaceFolder: () => ({ uri }), asRelativePath: uri => path.relative(root, uri.fsPath),
       onDidSaveTextDocument: handler => { onSave = handler; },
+      registerTextDocumentContentProvider: (_,provider) => { virtual = provider; return noop(); },
+      onDidCloseTextDocument: handler => { onClose = handler; return noop(); },
       openTextDocument: async uri => {
-        const text = await fs.readFile(uri.fsPath, 'utf8');
+        const text = uri.scheme === 'file' ? await fs.readFile(uri.fsPath, 'utf8') : virtual.provideTextDocumentContent(uri);
         return { uri, getText: () => text, save: async () => true };
       },
       applyEdit: async ({ uri, range: { line, column }, value }) => {
@@ -98,7 +104,7 @@ function harness(root, services = {}, state = new Map()) {
     },
     window: {
       registerTreeDataProvider: noop, showQuickPick: async rows => rows[picks.shift()], showInputBox: async () => inputs.shift(),
-      showTextDocument: async doc => doc, showInformationMessage: async (_, ...buttons) => buttons[picks.shift()],
+      showTextDocument: async doc => ({ document: doc }), showInformationMessage: async (_, ...buttons) => buttons[picks.shift()],
       showErrorMessage: async message => errors.push(message),
       withProgress: async (_, run) => run({}, { onCancellationRequested: noop }),
     },
@@ -107,7 +113,7 @@ function harness(root, services = {}, state = new Map()) {
     calls.push([url, options]); return Response.json(fixture);
   } });
   const provider = registerSpecs(vscode, config, { chatClient, ...services });
-  return { vscode, provider, run: (name, ...args) => commands['codeva.' + name](...args), onSave, actions, calls, picks, inputs, errors };
+  return { vscode, provider, run: (name, ...args) => commands['codeva.' + name](...args), onSave, onClose, virtual, pins, actions, calls, picks, inputs, errors };
 }
 
 test('native spec commands create through authenticated API, review tasks and reject stale actions', async t => {
@@ -468,4 +474,143 @@ test('skill preview cancellation, empty task and untrusted edits never submit te
   assert.match(errors.pop(),/trusted/);
   assert.deepEqual(actions,[]);
   assert.deepEqual(calls,[]);
+});
+
+async function versionFixture(root, source = '.codeva') {
+  const dir = path.join(root, source, 'skills', 'review');
+  await fs.mkdir(dir, {recursive:true});
+  const file = path.join(dir,'SKILL.md');
+  await fs.writeFile(file, '---\nversion: 1\n---\nStable instructions');
+  return file;
+}
+function pickVersion(h, action, source = '.codeva', approve = true) {
+  const window = h.vscode.window;
+  window.showQuickPick = async rows => rows.find(row => typeof row === 'string' ? row === action : row.source === source);
+  window.showWarningMessage = window.showInformationMessage = async (_, options, accept) => approve && accept;
+}
+
+test('skill versions compare in read-only editors, guard a pinned draft, roll back and clear after deletion', async t => {
+  const root = await temp(t), file = await versionFixture(root);
+  const state = new Map(), h = harness(root,{},state);
+  assert.ok((await h.provider.getChildren()).find(row => row.command?.command === 'codeva.manageSkillVersions'));
+  pickVersion(h,'Pin project version');
+  await h.run('manageSkillVersions');
+  assert.equal(h.pins.size,1);
+  const latest = () => JSON.parse([...h.pins.values()][0]);
+  assert.match(latest().current.body,/Stable instructions/);
+  assert.equal(latest().previous,undefined);
+  assert.deepEqual(h.actions,[]);
+  const changed = '---\nversion: 2\n---\nUpdated guidance';
+  await fs.writeFile(file,changed);
+  pickVersion(h,'Compare with project file');
+  await h.run('useSkill');
+  const [cmd,before,after] = h.actions.pop();
+  assert.equal(cmd,'vscode.diff');
+  assert.equal(before.protocol,'mrcodevaa-skill:');
+  assert.match(h.virtual.provideTextDocumentContent(before),/Stable instructions/);
+  assert.equal(h.virtual.provideTextDocumentContent(after),changed);
+  h.onClose({uri:before});
+  assert.equal(h.virtual.provideTextDocumentContent(before),undefined);
+  pickVersion(h,'Review pinned version');
+  h.inputs.push('My own task');
+  await h.run('useSkill');
+  const [open,draft] = h.actions.pop();
+  assert.equal(open,'workbench.action.chat.open');
+  assert.equal(draft.isPartialQuery,true);
+  assert.match(draft.query,/Stable instructions/);
+  assert.doesNotMatch(draft.query,/Updated guidance/);
+  assert.doesNotMatch([...h.pins.values()].join(''),/My own task/);
+  assert.doesNotMatch(JSON.stringify([...state]),/Stable instructions/);
+  pickVersion(h,'Replace pin');
+  await h.run('manageSkillVersions');
+  assert.equal(latest().current.body,changed);
+  assert.match(latest().previous.body,/Stable/);
+  pickVersion(h,'Compare previous version');
+  await h.run('manageSkillVersions');
+  assert.match(h.virtual.provideTextDocumentContent(h.actions.at(-1)[2]),/Stable/);
+  pickVersion(h,'Roll back pin');
+  await h.run('manageSkillVersions');
+  assert.match(latest().current.body,/Stable/);
+  assert.equal(latest().previous.body,changed);
+  assert.equal(await fs.readFile(file,'utf8'),changed);
+  await fs.unlink(file);
+  pickVersion(h,'Remove pin','.codeva',false);
+  await h.run('manageSkillVersions');
+  assert.equal(h.pins.size,1);
+  pickVersion(h,'Remove pin');
+  await h.run('manageSkillVersions');
+  assert.equal(h.pins.size,0);
+  assert.ok(h.actions.every(([command]) => command === 'vscode.diff'));
+  assert.deepEqual(h.errors,[]);
+  assert.deepEqual(h.calls,[]);
+});
+
+test('pins are scoped to the trusted project and source and survive editor restarts', async t => {
+  const root = await temp(t), other = await temp(t);
+  const file = await versionFixture(root);
+  await versionFixture(root,'.agents');
+  await versionFixture(other);
+  const h = harness(root);
+  pickVersion(h,'Pin project version');
+  await h.run('manageSkillVersions');
+  const reopened = harness(root,{},new Map(),h.pins);
+  pickVersion(reopened,'Pin project version','.agents');
+  await reopened.run('manageSkillVersions');
+  const second = harness(other,{},new Map(),h.pins);
+  pickVersion(second,'Pin project version');
+  await second.run('manageSkillVersions');
+  assert.equal(h.pins.size,3);
+  await fs.writeFile(file,'Disk changed');
+  pickVersion(reopened,'Manage versions');
+  await reopened.run('useSkill');
+  assert.deepEqual(reopened.actions,[]);
+  assert.deepEqual(reopened.errors,[]);
+  pickVersion(reopened,'Remove pin');
+  await reopened.run('manageSkillVersions');
+  assert.equal(h.pins.size,2);
+  assert.equal([...h.pins.values()].filter(v => JSON.parse(v).source === '.agents').length,1);
+});
+
+test('stale, cancelled and untrusted reviews cannot pin or send skills', async t => {
+  const root = await temp(t), file = await versionFixture(root), h = harness(root);
+  pickVersion(h,'Pin project version','.codeva',false);
+  await h.run('manageSkillVersions');
+  assert.equal(h.pins.size,0);
+  h.vscode.window.showInformationMessage = async (_,options,accept) => { await fs.writeFile(file,'Unexpected edit'); return accept; };
+  await h.run('manageSkillVersions');
+  assert.match(h.errors.pop(),/changed/);
+  assert.equal(h.pins.size,0);
+  pickVersion(h,'Pin project version');
+  await h.run('manageSkillVersions');
+  assert.equal(h.pins.size,1);
+  h.inputs.push('Review this');
+  h.vscode.window.showInformationMessage = async (_,options,accept) => { h.pins.clear(); return accept; };
+  await h.run('useSkill');
+  assert.match(h.errors.pop(),/changed/);
+  assert.deepEqual(h.actions,[]);
+  h.vscode.window.showInformationMessage = async (_,options,accept) => { h.vscode.workspace.isTrusted = false; return accept; };
+  await h.run('manageSkillVersions');
+  assert.match(h.errors.pop(),/trusted/);
+  assert.equal(h.pins.size,0);
+  h.vscode.workspace.isTrusted = true;
+  h.vscode.window.showTextDocument = async doc => ({document:{...doc,isDirty:true}});
+  await h.run('manageSkillVersions');
+  assert.match(h.errors.pop(),/changed/);
+  assert.equal(h.pins.size,0);
+});
+
+test('invalid stored revisions block the draft and can be removed', async t => {
+  const root = await temp(t), h = harness(root);
+  await versionFixture(root);
+  pickVersion(h,'Pin project version');
+  await h.run('manageSkillVersions');
+  const [key,value] = [...h.pins][0];
+  h.pins.set(key,value.replace('Stable','Modified'));
+  await h.run('useSkill');
+  assert.match(h.errors.pop(),/Cannot verify/);
+  assert.deepEqual(h.actions,[]);
+  pickVersion(h,'Remove pin');
+  h.vscode.window.showQuickPick = async rows => rows[0];
+  await h.run('manageSkillVersions');
+  assert.equal(h.pins.size,0);
 });
