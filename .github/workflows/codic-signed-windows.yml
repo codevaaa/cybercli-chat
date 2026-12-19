@@ -1,0 +1,79 @@
+name: Codic Windows signed candidate
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attest:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    environment: codic-signing
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: codic/desktop
+    env:
+      CODIC_PUBLISHER: ${{ vars.CODIC_WINDOWS_PUBLISHER }}
+      CODIC_CERTIFICATE: ${{ vars.CODIC_WINDOWS_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require pinned signing identity
+        run: |
+          if (-not $env:CODIC_PUBLISHER -or $env:CODIC_CERTIFICATE -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Configure the trusted publisher and certificate fingerprint before signing.'
+          }
+      - name: Initialize Codic runtime
+        working-directory: .
+        run: git -c core.autocrlf=false submodule update --init -- cybercoder
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: codic/desktop/package-lock.json
+      - run: npm ci
+      - run: npm test -- --maxWorkers=2
+      - name: Build Codic and login configuration
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if (-not $env:VITE_SUPABASE_URL -or -not $env:VITE_SUPABASE_ANON_KEY) { throw 'Missing desktop login configuration.' }
+          npm run build
+      - name: Sign the Windows candidate
+        env:
+          CSC_LINK: ${{ secrets.CODIC_WINDOWS_PFX_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.CODIC_WINDOWS_PFX_PASSWORD }}
+        run: |
+          if (-not $env:CSC_LINK -or -not $env:CSC_KEY_PASSWORD) { throw 'Signing credentials are missing.' }
+          ./node_modules/.bin/electron-builder.cmd --win --x64 --config scripts/windows-signed.cjs --publish never
+      - run: node scripts/write-windows-checksum.mjs
+      - name: Verify installer and installed executable on the ephemeral runner
+        run: |
+          $version = (Get-Content -Raw -LiteralPath package.json | ConvertFrom-Json).version
+          $installer = (Get-Item -LiteralPath "release/Codic Setup $version.exe").FullName
+          $identity = @{ Publisher=$env:CODIC_PUBLISHER; CertificateSha256=$env:CODIC_CERTIFICATE }
+          ./scripts/verify-windows-publisher.ps1 -File $installer @identity
+          ./scripts/verify-windows-publisher.ps1 -File 'release/win-unpacked/Codic.exe' @identity
+          $target = Join-Path $env:RUNNER_TEMP ('codic-install-' + [guid]::NewGuid())
+          $process = Start-Process -FilePath $installer -ArgumentList "/S /currentuser /D=$target" -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw 'Codic installation failed.' }
+          $binary = Join-Path $target 'Codic.exe'
+          ./scripts/verify-windows-publisher.ps1 -File $binary @identity
+          if ((Get-FileHash -LiteralPath $binary).Hash -ne (Get-FileHash -LiteralPath 'release/win-unpacked/Codic.exe').Hash) {
+            throw 'Installed executable differs from the signed application.'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codic-windows-signed-candidate
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            codic/desktop/release/*.exe
+            codic/desktop/release/*.sha256
+            codic/desktop/release/*.blockmap
+            codic/desktop/release/latest.yml
