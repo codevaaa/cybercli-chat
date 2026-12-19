@@ -63,7 +63,13 @@ mock.module('../src/services/llm/gateway.js', { exports: {
       const system = messages.filter(m=>m.role==='system').map(m=>m.content).join('\n')
       const role = system.match(/"([^"]+)" sub-agent inside CyberMind CLI/)?.[1]
       const lastText = Array.isArray(last) ? last.map(part=>part.text).join(' ') : String(last)
-      if (!tools.length && lastText.includes('Find the field guide') && lastText.includes('native plants')
+      const stability = lastText.match(/Codic stability sample ([0-9]{1,3})$/)
+      if (stability && !write) {
+        yield { type: 'token', content: 'Local sample ' }
+        await new Promise(resolve => setTimeout(resolve, 60))
+        yield { type: 'token', content: stability[1] + ' finished' }
+        yield { type: 'finish', finish_reason: 'stop' }
+      } else if (!tools.length && lastText.includes('Find the field guide') && lastText.includes('native plants')
         && lastText.includes('Open field guide') && !lastText.includes('PRIVATE_NOTE') && !lastText.includes('127.0.0.1')) {
         yield {type:'token',content:JSON.stringify({answer:'The field guide covers trees and wildflowers along the valley trail.',link:1})}
         yield {type:'finish',finish_reason:'stop'}

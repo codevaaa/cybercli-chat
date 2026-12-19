@@ -11,6 +11,8 @@ on:
     branches: [ main ]
     tags: [ 'codic-v*' ]
     paths:
+      - 'scripts/codic-stability.mjs'
+      - 'backend/scripts/desktop-fixture.mjs'
       - 'scripts/ide/glob-compat/**'
       - 'codic/desktop/**'
       - 'cybercoder/**'
@@ -90,6 +92,11 @@ jobs:
         env:
           CODIC_STACK_TEST: ${{ github.event_name != 'pull_request' && '1' || '0' }}
         run: npx playwright test
+      - name: Exercise repeated searches, streaming and simulated suspend events
+        if: matrix.name == 'windows' && github.event_name != 'pull_request'
+        working-directory: .
+        timeout-minutes: 4
+        run: node scripts/codic-stability.mjs
       - name: Install browser sign-in fixture
         if: matrix.name == 'windows' && github.event_name != 'pull_request'
         working-directory: frontend

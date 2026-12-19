@@ -61,6 +61,12 @@ Choose **Preview report** to review the exact text before copying it for support
 
 The optional [route probes](../../backend/.env.example) use the configured free automatic routes. Three consecutive probe failures withhold the affected route until a successful probe. This state belongs to each running server. A shared account spending cap remains outstanding.
 
+### Reproduce the Windows stability check
+
+From the repository root, run `node scripts/codic-stability.mjs` with Node 24, PowerShell 7, the unpacked Windows build, installed desktop and backend dependencies and the MongoDB fixture binary from the [Windows job](../../.github/workflows/codic-desktop.yml). Set `MONGOMS_SYSTEM_BINARY` to the local test executable. The default app location is `codic/desktop/release/win-unpacked`. The script creates a disposable sandboxed profile and its own database. It runs six local streamed turns with changed project files, overlapping searches and two simulated suspend/resume events. It records app-level Windows handle counts, CPU, private memory, working set and renderer failures. The watchdog targets only the launched QA process.
+
+On a dedicated low-memory test VM, use `node scripts/codic-stability.mjs --eight-hours > codic-soak.jsonl`. This schedules 96 turns at five-minute intervals and logs a baseline and a final idle sample. Check the trend over the full run. A one-time change after opening the first thread cannot establish a leak. Record VM memory, build hash and any actual system sleep or crash separately. The nine-hour test credential keeps the fixture isolated from production accounts. This test does not measure live session rotation, native file watcher delivery or OS power transitions.
+
 ## P1 · Provider controls and cost
 
 19. **Explain provider setup errors.** Distinguish invalid base URL, unsupported model listing, rejected credentials, quota exhaustion and unknown model. Check that users can enter a model manually when listing returns 404.
