@@ -288,6 +288,35 @@ router.post('/devices', async (req, res, next) => {
   }
 })
 
+router.get('/device-activity', async (req, res, next) => {
+  if (req.user.viaApiKey) return res.sendStatus(403)
+  try {
+    const recent = await CodicDevice.find({ user_id: req.user.id })
+      .select('platform alias display_name last_seen_at revoked_at -_id')
+      .sort({ updated_at: -1 }).limit(50).lean()
+    const activity = recent.flatMap(row => {
+      const device = row.alias || row.display_name || row.platform
+      const events = []
+      if (row.last_seen_at) events.push({ device, kind: 'seen', at: row.last_seen_at })
+      if (row.revoked_at) events.push({ device, kind: 'removed', at: row.revoked_at })
+      return events
+    }).sort((a,b) => b.at - a.at).slice(0, 20)
+    res.set('Cache-Control', 'private, no-store').json({ activity })
+  } catch (error) { next(error) }
+})
+
+router.delete('/devices', async (req, res, next) => {
+  if (req.user.viaApiKey) return res.sendStatus(403)
+  const current = verifiedSessionId(req.headers.authorization?.split(' ')[1], req.user.id)
+  if (!current) return res.status(401).json({ error: 'Sign in again before managing other devices.' })
+  try {
+    const result = await CodicDevice.updateMany({
+      user_id: req.user.id, revoked_at: null, active_session: { $ne: current },
+    }, { $set: { revoked_at: new Date() } })
+    res.set('Cache-Control', 'private, no-store').json({ removed: result.modifiedCount })
+  } catch (error) { next(error) }
+})
+
 router.delete('/devices/:deviceId', async (req, res, next) => {
   if (req.user.viaApiKey) return res.sendStatus(403)
   if (!z.string().uuid().safeParse(req.params.deviceId).success) return res.status(400).json({ error: 'Provide a valid device ID.' })

@@ -216,7 +216,47 @@ function DeviceRow({ session, device, refetch }) {
   </li>
 }
 
+function DeviceActivity({session, refreshDevices}) {
+  const {data, isPending, isError, refetch} = useCodicData(session, '/codic/device-activity', {refresh:true})
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  async function revokeOthers() {
+    if (busy) return
+    setBusy(true)
+    try {
+      const result = await codicRequest('/codic/devices', { session, method:'DELETE' })
+      if (!Number.isInteger(result?.removed)) throw Error()
+      setMessage(result.removed === 1 ? 'Signed out one desktop.' : 'Desktops signed out · ' + result.removed)
+      setConfirming(false)
+      await Promise.all([refreshDevices(),refetch()])
+    } catch {
+      setMessage('Could not confirm sign-out. Refresh the device list before trying again.')
+    } finally { setBusy(false) }
+  }
+  return <div className="cd-activity">
+    <h3>Recent device activity</h3>
+    <p>Latest check-in and removal for each desktop. Times use your local time zone.</p>
+    {isPending ? <p role="status">Loading activity…</p> :
+      isError || !Array.isArray(data?.activity) ? <p role="alert">Activity unavailable. <button className="cd-link" onClick={()=>refetch()}>Retry</button></p> :
+      data.activity.length === 0 ? <p>No recent desktop activity.</p> :
+      <ol>{data.activity.map((entry,index)=><li key={index}>
+        <span><strong>{entry.device}</strong> · {entry.kind === 'removed' ? 'Signed out' : 'Last seen'}</span>
+        <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
+      </li>)}</ol>}
+    {confirming ? <div>
+      <p>All registered Codic desktops will need to sign in again. This website session stays signed in. Local files remain on each computer.</p>
+      <div className="cd-row-actions">
+        <button disabled={busy} onClick={revokeOthers}>{busy ? 'Signing out…' : 'Confirm desktop sign-out'}</button>
+        <button disabled={busy} onClick={()=>setConfirming(false)}>Cancel</button>
+      </div>
+    </div> : <button className="cd-link" onClick={()=>{setMessage(''); setConfirming(true)}}>Sign out all desktops</button>}
+    {message && <p role="status">{message}</p>}
+  </div>
+}
+
 function Devices({ session }) {
+  const [activity,setActivity]=useState(false)
   const [expanded,setExpanded]=useState(false)
   const { data, isPending, isError, refetch } = useCodicData(session, '/codic/devices', { refresh: true })
   return <div className="cd-devices">
@@ -229,6 +269,10 @@ function Devices({ session }) {
       <ShieldCheck size={16}/> {expanded?'Hide sign-in links':'Review sign-in links'}
     </button>
     {expanded && <SignInLinks session={session}/>}
+    <button className="cd-button cd-access" aria-expanded={activity} onClick={()=>setActivity(!activity)}>
+      <Laptop size={16}/> {activity?'Hide activity':'Review device activity'}
+    </button>
+    {activity && <DeviceActivity session={session} refreshDevices={refetch}/>}
   </div>
 }
 

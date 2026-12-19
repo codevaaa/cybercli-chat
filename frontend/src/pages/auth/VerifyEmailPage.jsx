@@ -24,6 +24,7 @@ function VerifyEmailContent() {
   let query = ''
   try { query = authFlowQuery(params).toString() } catch { /* Invalid targets never receive a session. */ }
 
+  const isCodic = !!query && params.get('redirect') === 'codic'
   const handleResend = async () => {
     setResending(true)
     setError('')
@@ -57,7 +58,9 @@ function VerifyEmailContent() {
             </div>
 
             <p className="text-sm text-foreground-secondary leading-relaxed">
-              {isEditorSignIn
+              {isCodic
+                ? 'Keep Codic open on the original computer. Open the verification email in the browser where you started signup.'
+                : isEditorSignIn
                 ? 'Verify your email on this device. Keep MrCodevaa open; after verification, the editor will finish signing you in.'
                 : 'Click the link inside the verification email to activate your account and start using Codeva.'}
             </p>
@@ -70,6 +73,7 @@ function VerifyEmailContent() {
                   'Open your email inbox',
                   'Find the email from Codeva',
                   'Click the "Verify my email" button',
+                  ...(isCodic ? ['Opened it on your phone? Return to the original computer and sign in from Codic again. Never forward the desktop sign-in link.'] : []),
                 ].map((step, i) => (
                   <li key={i} className="flex items-start gap-3">
                     <span className="flex items-center justify-center w-5 h-5 rounded-full bg-accent/10 border border-accent/20 text-accent text-xs font-bold flex-shrink-0 mt-0.5">

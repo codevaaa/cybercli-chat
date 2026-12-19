@@ -158,3 +158,9 @@
  .cd-public-arc { animation:cd-orbit 28s linear infinite; }
  @keyframes cd-orbit { to { transform:translate(-50%,-50%) rotate(360deg); } }
 }
+.cd-activity { margin-top: 16px; padding-top: 18px; border-top: 1px solid var(--cd-line); }
+.cd-activity ol { max-height: 260px; overflow: auto; margin-bottom: 16px; }
+.cd-activity li { flex-wrap: wrap; justify-content: space-between; font-size: 13px; overflow-wrap: anywhere; }
+.cd-activity time { color: var(--cd-muted); font-variant-numeric: tabular-nums; }
+.cd-activity p { margin: 8px 0; }
+.cd-activity .cd-row-actions button:first-child { color: #dc7559; }

@@ -307,3 +307,18 @@ it('keeps a failed rename editable and retries the desktop link check separately
   expect(host.textContent).not.toContain('Could not cancel sign-in links.')
   expect(host.textContent).toContain('Test model')
 })
+
+it('shows local device history and requires confirmation before signing out desktops', async () => {
+  await render()
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({activity:[{device:'Test laptop',kind:'removed',at:'2026-01-01T00:00:00Z'}]}))
+  await click('Review device activity')
+  expect(host.textContent).toContain('Test laptop')
+  await click('Sign out all desktops')
+  await click('Cancel')
+  expect(vi.mocked(fetch).mock.calls.some(([,opts])=>opts?.method==='DELETE')).toBe(false)
+  await click('Sign out all desktops')
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({removed:1}))
+  await click('Confirm desktop sign-out')
+  expect(host.textContent).toContain('Signed out one desktop.')
+  expect(vi.mocked(fetch).mock.calls.filter(([,opts])=>opts?.method==='DELETE')).toHaveLength(1)
+})

@@ -22,3 +22,9 @@ Run the Codic stack integration test under backend, the session refresh tests un
 After a permanent refresh expiry, Codic can offer **Restore draft** or **Discard** in an empty composer in the same window. Check the project before sending. Restoration verifies the signed-in account with the server. It never sends a message automatically.
 
 Only the visible, enabled composer's text (up to 64,000 characters) is kept for up to 30 minutes in encrypted main-process memory. Attachments, project settings and other tabs are excluded. Restarting the app, explicit sign-out, device revocation or unavailable secure storage prevents recovery. The Windows Electron test exercises expiry, website handoff, an incomplete account response and one-time restoration with a local fixture.
+
+## Device history and signing out other desktops
+
+Open the Codic account page and select **Review device activity**. It shows the latest check-in and removal times from up to 50 recently updated installations, capped at 20 displayed entries. Signing in again on a removed device replaces its latest state. This is a current device summary, not an immutable audit log.
+
+**Sign out all desktops** requires confirmation. It preserves the requesting session, normally the browser, and removes the active Codic device bindings for that account. Other web sessions, pending links and local files are unaffected. Use **Review sign-in links** to cancel unused links separately.
