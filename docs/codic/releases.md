@@ -18,6 +18,22 @@
 | Providers | A configured route alone does not prove a generation completed. Verify a minimal response and reconcile its usage before enabling automatic routing. |
 | Stability | The reported Windows freeze has no confirmed cause. Use Settings → Debug → Workspace activity for an opt-in local history. An extended low-memory test is outstanding. |
 
+## Windows rollout controls
+
+First use a separate internal feed and trusted test installations. Check identity, one small generation, the usage receipt, installation and recovery before approving any public release. A random percentage does not restrict access to staff.
+
+With a signed, approved release and the public release switch enabled, set **CODEVA_CODIC_WINDOWS_ROLLOUT_PERCENT** on the API service. Restart all service instances together and check the catalog and update feed. Never promote automatically on elapsed time alone.
+
+| Setting | Result |
+| --- | --- |
+| 0 or malformed | Pause the Windows catalog, download redirects and update manifest. The website displays the pause. |
+| 1–99 | Offer automatic updates to approximately that percentage of installations. The signed manual download stays public. |
+| 100 or missing | General availability. Missing preserves existing deployments. New setups should explicitly start at 0. |
+
+The API includes the [electron-updater staging percentage](https://www.electron.build/docs/features/auto-update/) in the Windows manifest for staged releases. The desktop checks agreement with the catalog and rechecks release eligibility before restart, including on idle installs. A reduced percentage forces a fresh update check. If failures rise, set the value to 0 and check the catalog, manifest and both redirects again. The pause cannot recall previously downloaded installers, direct CDN links or installed versions. Keep the last known working build available through a separate recovery channel and issue fixes with a higher version.
+
+Run `node --test scripts/verify-rollout.mjs` from `codic/desktop` after installing the backend and desktop dependencies. This exercises the real API route and updater cohort logic against two synthetic installation IDs. No report of crashes is sent. Monitoring, the internal cohort, approval and the decision to pause remain manual.
+
 ## Reproduce a launch check
 
 The [native test](../../codic/desktop/scripts/verify-native-package.mjs) compares the app version, platform, CPU and resolved temporary profile, then verifies that the login page and message field load. CI downloads packaged artifacts from the matching build and checks file digests before launch. These checks run without an external account. The [workflow](../../.github/workflows/codic-desktop.yml) shows the exact runner setup.

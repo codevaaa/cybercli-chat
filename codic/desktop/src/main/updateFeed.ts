@@ -25,13 +25,29 @@ export function updateFailureMessage(phase: CodicUpdateCheck['phase'], retryIn: 
 }
 
 export type CodicReleaseCatalog = {
-  windows?: { available?: unknown; signed?: unknown; version?: unknown; sha512?: unknown }
+  windows?: { available?: unknown; signed?: unknown; version?: unknown; sha512?: unknown; rollout?: unknown }
 }
 
 export type CodicUpdateFeedReadiness = {
   ready: boolean
   version: string | null
   sha512: string | null
+  rolloutPercentage?: number
+}
+
+function rolloutPercentage(value: unknown): number | undefined {
+  if (value === undefined) return undefined // legacy general availability
+  const {state, percentage} = (value ?? {}) as { state?: unknown; percentage?: unknown }
+  if (state === 'general' && percentage === 100) return 100
+  if (state === 'staged' && typeof percentage === 'number' && Number.isInteger(percentage) && percentage > 0 && percentage < 100) return percentage
+  return 0
+}
+
+// An installation already eligible at the earlier percentage remains eligible
+// as a cohort grows. After a reduction, let the updater reevaluate membership.
+export function stillEligible(previous: CodicUpdateFeedReadiness, current: CodicUpdateFeedReadiness) {
+  return previous.ready && current.ready && !!previous.sha512 && previous.sha512 === current.sha512 &&
+    previous.version === current.version && (current.rolloutPercentage ?? 100) >= (previous.rolloutPercentage ?? 100)
 }
 
 /** Only the top-level publisher entry is used by electron-updater's NSIS verifier. */
@@ -64,11 +80,13 @@ const isSha512 = (value: unknown): value is string =>
 
 export function inspectCodicUpdateCatalog(catalog: CodicReleaseCatalog): CodicUpdateFeedReadiness {
   const release = catalog?.windows
+  const percentage = rolloutPercentage(release?.rollout)
+  if (percentage === 0) return {ready:false, version:null, sha512:null, rolloutPercentage:0}
   const version = release?.available === true && isVersion(release.version) ? release.version : null
   const sha512 = isSha512(release?.sha512) ? release.sha512 : null
   return {
     ready: version !== null && release?.signed === true && sha512 !== null,
-    version, sha512,
+    version, sha512, ...(percentage === undefined ? {} : {rolloutPercentage:percentage}),
   }
 }
 
@@ -106,9 +124,10 @@ export function isNewStableVersion(candidate: string | null, current: string): b
 }
 
 export function matchesUpdateManifest(catalog: CodicUpdateFeedReadiness, info: {
-  version: string; files?: readonly { url: string; sha512: string }[]
+  version: string; stagingPercentage?: number; files?: readonly { url: string; sha512: string }[]
 }): boolean {
   const file = info.files?.[0]
+  if ((catalog.rolloutPercentage ?? 100) !== (info.stagingPercentage ?? 100)) return false
   return catalog.ready && info.version === catalog.version && info.files?.length === 1 &&
     !!file && /^[a-zA-Z0-9._ -]+\.exe$/i.test(file.url) && !file.url.includes('..') && file.sha512 === catalog.sha512
 }

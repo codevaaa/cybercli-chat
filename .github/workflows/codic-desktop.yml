@@ -13,6 +13,8 @@ on:
     paths:
       - 'scripts/codic-stability.mjs'
       - 'backend/scripts/desktop-fixture.mjs'
+      - 'backend/src/routes/downloads.routes.js'
+      - 'backend/src/services/downloads/codicRelease.js'
       - 'scripts/ide/glob-compat/**'
       - 'codic/desktop/**'
       - 'cybercoder/**'
@@ -87,6 +89,9 @@ jobs:
           npm ci
           if ($LASTEXITCODE) { throw 'Backend dependency installation failed' }
           node --input-type=module -e "import {MongoBinary} from 'mongodb-memory-server'; import {appendFileSync} from 'node:fs'; appendFileSync(process.env.GITHUB_ENV, 'MONGOMS_SYSTEM_BINARY=' + await MongoBinary.getPath() + '\n')"
+      - name: Verify staged updates against the release API
+        if: matrix.name == 'windows' && github.event_name != 'pull_request'
+        run: node --test scripts/verify-rollout.mjs
       - name: End-to-end walkthrough (Windows, packaged app)
         if: matrix.name == 'windows'
         env:

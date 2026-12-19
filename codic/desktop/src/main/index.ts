@@ -23,7 +23,7 @@ import { MIN_WINDOW } from '../shared/layout.js'
 import { findCodicAuthCallback, parseCodicAuthCallback } from '../shared/authHandoff.js'
 import { listThreadSummaries, loadThreadHistory } from './history.js'
 import { toCodicApiPlatform } from './device-platform.js'
-import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule, updateFailureMessage, updateRecovery, acceptsDownload } from './updateFeed.js'
+import { type CodicUpdateFeedReadiness, stillEligible, fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule, updateFailureMessage, updateRecovery, acceptsDownload } from './updateFeed.js'
 import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses, countSpawnFailure, workspaceActivity, cancelQueuedCommands } from './workspace-tools.js'
 import { cancelProjectScans, listProjectFiles, resolveInsideProject, scanForWindow, searchProject } from './projectFiles.js'
 import { EDITORS, FILE_MANAGER_ID, isShellSafePath, probeEditors, editorLauncher } from './editors.js'
@@ -117,7 +117,8 @@ let updateRetryScheduledIn: number | null = null
 let updateCheckInFlight = false
 let stopUpdateSchedule: (() => void) | undefined
 let idleInstallTimer: NodeJS.Timeout | undefined
-let verifiedUpdate = false
+let verifiedUpdate: CodicUpdateFeedReadiness | null = null
+let installInProgress = false
 const automaticChecks = () => desktopIntegration?.settings.get<boolean>('automaticUpdateChecks') === true
 
 let codicUpdateState: CodicUpdateCheck = {
@@ -174,7 +175,7 @@ const scheduleUpdateRetry = (error: unknown) => {
 const handleUpdateError = (error: unknown) => {
   // electron-updater can both emit an error and reject the same operation.
   if (codicUpdateState.phase === 'error') return codicUpdateState
-  verifiedUpdate = false
+  verifiedUpdate = null
   const recovery = updateRecovery(error)
   if (!recovery && codicUpdateState.phase === 'checking' && isUnpublishedUpdateError(error)) {
     clearUpdateRetry(true)
@@ -226,7 +227,7 @@ const configureAutoUpdater = () => {
     })
   })
   autoUpdater.on('update-downloaded', (info) => {
-    if (!acceptsDownload(codicUpdateState, verifiedUpdate, info.version)) {
+    if (!acceptsDownload(codicUpdateState, !!verifiedUpdate, info.version)) {
       if (codicUpdateState.phase === 'downloading') handleUpdateError({ code:'ERR_CODIC_RELEASE_CHANGED' })
       return
     }
@@ -259,7 +260,7 @@ const checkForCodicUpdates = async (isRetry = false, background = false) => {
     message: 'Automatic updates require a signed Windows installation. See downloads for other builds.',
   })
   updateCheckInFlight = true
-  verifiedUpdate = false
+  verifiedUpdate = null
   emitUpdateState({
     phase: 'checking', available: false, latestVersion: null, checkedAt: Date.now(),
     message: 'Checking the Codeva release catalog…',
@@ -271,7 +272,8 @@ const checkForCodicUpdates = async (isRetry = false, background = false) => {
       return emitUpdateState({
         phase: 'not-available', available: false, latestVersion: catalog.version, percent: null,
         transferredBytes: null, totalBytes: null, bytesPerSecond: null,
-        message: catalog.version ? 'No newer stable version is available.' : 'No Windows installer is currently published.',
+        message: catalog.rolloutPercentage === 0 ? 'Windows updates are paused. Keep using your installed version.'
+          : catalog.version ? 'No newer stable version is available.' : 'No Windows installer is currently published.',
       })
     }
     if (!catalog.ready || !codicUpdateState.canAutoUpdate) {
@@ -284,11 +286,13 @@ const checkForCodicUpdates = async (isRetry = false, background = false) => {
     }
     const result = await autoUpdater.checkForUpdates()
     if (!result?.isUpdateAvailable) {
-      return emitUpdateState({ phase: 'not-available', available: false, message: 'No applicable update is available.' })
+      return emitUpdateState({ phase: 'not-available', available: false, message:
+        catalog.rolloutPercentage && catalog.rolloutPercentage < 100
+          ? 'This version is rolling out gradually. Check again later.' : 'No applicable update is available.' })
     }
     if (!matchesUpdateManifest(catalog, result.updateInfo)) throw new Error('The release details changed. Check again before downloading.')
     clearUpdateRetry(true)
-    verifiedUpdate = true
+    verifiedUpdate = catalog
     emitUpdateState({
       phase: 'available', available: true, latestVersion: catalog.version, percent: 0,
       transferredBytes: 0, totalBytes: null, bytesPerSecond: 0, message: 'Codic ' + catalog.version + ' is available.',
@@ -311,28 +315,48 @@ const configureUpdateSchedule = () => {
   if (automaticChecks()) stopUpdateSchedule = startUpdateSchedule(() => { void checkForCodicUpdates(false, true) })
 }
 
-const installCodicUpdate = (idle = false) => {
-  if (!verifiedUpdate || !codicUpdateState.canAutoUpdate || codicUpdateState.phase !== 'downloaded') {
+const idleInstallAllowed = () => mayRestartWhenIdle({
+  enabled: desktopIntegration?.settings.get<boolean>('autoInstallUpdatesWhenIdle') === true,
+  idleSeconds: powerMonitor.getSystemIdleTime(),
+  activeRuns: runtimeBridge?.activePrimaryRunCount() ?? 0,
+  terminals: terminalSessions.size,
+  windowsVisible: BrowserWindow.getAllWindows().some(window => window !== companionWindow && window.isVisible()),
+})
+
+const installCodicUpdate = async (idle = false) => {
+  if (installInProgress || appIsQuitting) return
+  const previous = verifiedUpdate
+  if (!previous || !codicUpdateState.canAutoUpdate || codicUpdateState.phase !== 'downloaded') {
     throw new Error('Download a verified update before installing it.')
   }
-  if (runtimeBridge?.activePrimaryRunCount() || desktopIntegration?.engine?.hasActiveRun() || terminalSessions.size) {
-    throw new Error('Finish active tasks and close terminals before restarting Codic.')
+  installInProgress = true
+  try {
+    const current = await fetchCodicUpdateFeedReadiness(apiBase + '/downloads/codic').catch(() => null)
+    if (!current) throw new Error('Cannot confirm this update. Reconnect and try again.')
+    if (appIsQuitting || previous !== verifiedUpdate || codicUpdateState.phase !== 'downloaded') return
+    if (!stillEligible(previous, current)) {
+      verifiedUpdate = null
+      const message = current.rolloutPercentage === 0 ? 'Windows updates are paused. Keep using your installed version.'
+        : 'The release changed. Check for updates again before installing.'
+      emitUpdateState({ phase:'not-available', available:false, latestVersion:null, percent:null, message })
+      throw new Error(message)
+    }
+    // Fetching the catalog can take several seconds. Recheck work and user activity after it returns.
+    if (idle && !idleInstallAllowed()) return
+    if (runtimeBridge?.activePrimaryRunCount() || desktopIntegration?.engine?.hasActiveRun() || terminalSessions.size) {
+      throw new Error('Finish active tasks and close terminals before restarting Codic.')
+    }
+    autoUpdater.quitAndInstall(idle, true)
+  } finally {
+    installInProgress = false
   }
-  autoUpdater.quitAndInstall(idle, true)
 }
 
 const checkIdleInstall = () => {
-  if (codicUpdateState.phase !== 'downloaded' || appIsQuitting) return
-  if (!mayRestartWhenIdle({
-    enabled: desktopIntegration?.settings.get<boolean>('autoInstallUpdatesWhenIdle') === true,
-    idleSeconds: powerMonitor.getSystemIdleTime(),
-    activeRuns: runtimeBridge?.activePrimaryRunCount() ?? 0,
-    terminals: terminalSessions.size,
-    windowsVisible: BrowserWindow.getAllWindows().some(window => window !== companionWindow && window.isVisible()),
-  })) return
-  try { installCodicUpdate(true) } catch (error) {
+  if (codicUpdateState.phase !== 'downloaded' || appIsQuitting || !idleInstallAllowed()) return
+  void installCodicUpdate(true).catch(error => {
     emitUpdateState({ message: error instanceof Error ? error.message : 'Open settings to restart Codic.' })
-  }
+  })
 }
 
 const getExpectedRendererPath = () => path.resolve(app.getAppPath(), 'dist/renderer/index.html')
@@ -1005,7 +1029,7 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:install-update', (event) => {
       assertTrustedSender(event)
-      installCodicUpdate()
+      return installCodicUpdate()
     })
     const sampleResources = () => {
       if (!localStore?.recordingEnabled()) return

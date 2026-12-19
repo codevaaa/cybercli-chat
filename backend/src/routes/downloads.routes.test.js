@@ -48,7 +48,7 @@ test('main desktop download and Chrome extension update endpoints still work', a
 })
 
 test('Codic Windows release stays pending until a checksummed HTTPS artifact is reachable', async t => {
-  const keys = ['CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_WINDOWS_SIGNED', 'CODEVA_CODIC_WINDOWS_FILENAME', 'CODEVA_CODIC_WINDOWS_VERSION', 'CODEVA_CODIC_WINDOWS_SHA256', 'CODEVA_CODIC_WINDOWS_SHA512', 'CODEVA_CODIC_WINDOWS_SIZE', 'CODEVA_CODIC_WINDOWS_URL']
+  const keys = ['CODEVA_CODIC_WINDOWS_ROLLOUT_PERCENT', 'CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_WINDOWS_SIGNED', 'CODEVA_CODIC_WINDOWS_FILENAME', 'CODEVA_CODIC_WINDOWS_VERSION', 'CODEVA_CODIC_WINDOWS_SHA256', 'CODEVA_CODIC_WINDOWS_SHA512', 'CODEVA_CODIC_WINDOWS_SIZE', 'CODEVA_CODIC_WINDOWS_URL']
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]))
   t.after(() => { for (const key of keys) if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key] })
   keys.forEach(key => delete process.env[key])
@@ -61,6 +61,7 @@ test('Codic Windows release stays pending until a checksummed HTTPS artifact is 
   await request(app).get('/downloads/codic/macos').expect(404)
   await request(app).get('/downloads/codic/linux').expect(404)
 
+  delete process.env.CODEVA_CODIC_WINDOWS_ROLLOUT_PERCENT
   process.env.CODEVA_CODIC_WINDOWS_FILENAME = 'Codic Setup 0.1.0.exe'
   process.env.CODEVA_CODIC_PUBLIC_RELEASE = 'true'
   process.env.CODEVA_CODIC_WINDOWS_VERSION = '0.1.0'
@@ -222,10 +223,11 @@ test('Codic R2 artifacts stay unavailable unless their generated public URL is s
 })
 
 test('Codic updater publishes a checksum-backed generic manifest and only redirects the configured installer', async t => {
-  const keys = ['CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_WINDOWS_SIGNED', 'CODEVA_CODIC_WINDOWS_FILENAME', 'CODEVA_CODIC_WINDOWS_VERSION', 'CODEVA_CODIC_WINDOWS_SHA256', 'CODEVA_CODIC_WINDOWS_SHA512', 'CODEVA_CODIC_WINDOWS_SIZE', 'CODEVA_CODIC_WINDOWS_URL', 'CODEVA_CODIC_WINDOWS_RELEASE_DATE']
+  const keys = ['CODEVA_CODIC_WINDOWS_ROLLOUT_PERCENT', 'CODEVA_CODIC_PUBLIC_RELEASE', 'CODEVA_CODIC_WINDOWS_SIGNED', 'CODEVA_CODIC_WINDOWS_FILENAME', 'CODEVA_CODIC_WINDOWS_VERSION', 'CODEVA_CODIC_WINDOWS_SHA256', 'CODEVA_CODIC_WINDOWS_SHA512', 'CODEVA_CODIC_WINDOWS_SIZE', 'CODEVA_CODIC_WINDOWS_URL', 'CODEVA_CODIC_WINDOWS_RELEASE_DATE']
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]))
   t.after(() => { for (const key of keys) if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key] })
   process.env.CODEVA_CODIC_PUBLIC_RELEASE = 'true'
+  delete process.env.CODEVA_CODIC_WINDOWS_ROLLOUT_PERCENT
   process.env.CODEVA_CODIC_WINDOWS_FILENAME = 'Codic Setup 0.2.0.exe'
   process.env.CODEVA_CODIC_WINDOWS_VERSION = '0.2.0'
   process.env.CODEVA_CODIC_WINDOWS_SHA256 = 'b'.repeat(64)
@@ -252,6 +254,23 @@ test('Codic updater publishes a checksum-backed generic manifest and only redire
   assert.doesNotMatch(manifest.text, /files: \[\]/)
   await request(app).get('/downloads/codic/updates/Codic%20Setup%200.2.0.exe').expect(302).expect('Location', process.env.CODEVA_CODIC_WINDOWS_URL)
   await request(app).get('/downloads/codic/updates/other.exe').expect(404)
+  assert.doesNotMatch(manifest.text, /stagingPercentage/)
+  for (const percentage of [1, 25, 99, 100]) {
+    process.env.CODEVA_CODIC_WINDOWS_ROLLOUT_PERCENT = String(percentage)
+    const status = await request(app).get('/downloads/codic').expect(200)
+    assert.deepEqual(status.body.windows.rollout, { state: percentage === 100 ? 'general' : 'staged', percentage })
+    const feed = await request(app).get('/downloads/codic/updates/latest.yml').expect('Cache-Control', 'no-store').expect(200)
+    if (percentage === 100) assert.doesNotMatch(feed.text, /stagingPercentage/)
+    else assert.ok(feed.text.split('\n').includes('stagingPercentage: ' + percentage))
+  }
+  for (const invalid of ['0', '', '101', '-1', '0.5', '5%', '5\nfiles: []']) {
+    process.env.CODEVA_CODIC_WINDOWS_ROLLOUT_PERCENT = invalid
+    const paused = await request(app).get('/downloads/codic').expect(200)
+    assert.deepEqual(paused.body.windows, { available:false, signed:false, platform:'windows', arch:'x64', rollout:{state:'paused', percentage:0} })
+    for (const suffix of ['windows','updates/latest.yml','updates/Codic%20Setup%200.2.0.exe']) {
+      await request(app).get('/downloads/codic/' + suffix).expect('Cache-Control','no-store').expect(404)
+    }
+  }
 })
 
 test('split mac installers require matching architecture and separate notarization', async t => {

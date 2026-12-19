@@ -74,9 +74,19 @@ function releaseUrl(platform, config) {
   return value ? requirePublicHttpsUrl(value, platform) : null
 }
 
+// An omitted setting preserves the existing feed. An invalid explicit value
+// must never accidentally promote a candidate to every installation.
+export function windowsRollout() {
+  const raw = process.env.CODEVA_CODIC_WINDOWS_ROLLOUT_PERCENT?.trim() ?? '100'
+  const percentage = /^(?:[1-9]\d?|100)$/.test(raw) ? Number(raw) : 0
+  return { state: percentage === 100 ? 'general' : percentage ? 'staged' : 'paused', percentage }
+}
+
 export async function codicPlatformArtifact(platform) {
   const config = PLATFORM_RELEASES[platform]
   if (!Object.hasOwn(PLATFORM_RELEASES, platform) || process.env.CODEVA_CODIC_PUBLIC_RELEASE !== 'true') return null
+  const rollout = platform === 'windows' ? windowsRollout() : null
+  if (rollout?.state === 'paused') return null
   // These are explicit publisher attestations, populated only after OS verification.
   if (process.env[config.signedEnv] !== 'true') return null
   if (config.notarizedEnv && process.env[config.notarizedEnv] !== 'true') return null
@@ -135,6 +145,7 @@ export async function codicPlatformArtifact(platform) {
 
   return {
     filename,
+    ...(rollout ? { rollout } : {}),
     version,
     platform,
     arch: config.arch,
@@ -152,12 +163,16 @@ export async function codicReleaseCatalog() {
   const releases = await Promise.all(platforms.map(async platform => [platform, await codicPlatformArtifact(platform)]))
   // Preserve the existing three-platform response for deployments without split Mac builds.
   const visible = releases.filter(([platform, release]) => !platform.startsWith('macos-') || release)
-  return Object.fromEntries(visible.map(([platform, release]) => [
+  const catalog = Object.fromEntries(visible.map(([platform, release]) => [
     platform,
     release
       ? { ...release, available: true, url: '/api/v1/downloads/codic/' + platform }
       : { platform, arch: PLATFORM_RELEASES[platform].arch, available: false, signed: false },
   ]))
+  if (process.env.CODEVA_CODIC_PUBLIC_RELEASE === 'true' && windowsRollout().state === 'paused') {
+    catalog.windows.rollout = windowsRollout()
+  }
+  return catalog
 }
 
 // Keep the updater endpoint Windows-specific; electron-updater uses its own

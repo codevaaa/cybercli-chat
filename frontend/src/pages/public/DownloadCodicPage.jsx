@@ -15,7 +15,7 @@ const defaultPlatforms = [
 ]
 
 function safeDownloadUrl(platform, artifact) {
-  if (!artifact || artifact.available !== true || typeof artifact.url !== 'string') return null
+  if (typeof artifact.url !== 'string') return null
   try {
     const apiBase = API_BASE.replace(/\/+$/, '')
     const expected = new URL(`${apiBase}/downloads/codic/${platform}`)
@@ -25,6 +25,63 @@ function safeDownloadUrl(platform, artifact) {
   } catch {
     return null
   }
+}
+
+function downloadDetails(platform, artifact, catalogState) {
+  if (catalogState === 'loading') {
+    return { status: 'Checking release catalog', detail: 'Reading current published release information…' }
+  }
+  if (catalogState === 'error') {
+    return { status: 'Availability not checked', detail: 'We couldn’t reach the release catalog. Downloads stay disabled until availability can be verified.' }
+  }
+
+  const rollout = platform.id === 'windows' ? artifact?.rollout : undefined
+  if (rollout?.state === 'paused') {
+    return { status: 'Release paused', detail: 'Windows downloads and automatic updates are paused.' }
+  }
+  if (artifact?.available !== true) {
+    return { status: 'Coming soon', detail: `A ${platform.label} installer will appear here after it is published.` }
+  }
+  const isMac = platform.id.startsWith('macos')
+  if (artifact.signed !== true || (isMac && artifact.notarized !== true)) {
+    return {
+      status: 'Verification required',
+      detail: isMac
+        ? 'The catalog must confirm both signing and notarization for macOS downloads.'
+        : 'The catalog must confirm that this installer is signed before you can download it.',
+    }
+  }
+  const url = safeDownloadUrl(platform.id, artifact)
+  if (!url) {
+    return { status: 'Download link unavailable', detail: 'The catalog lists a release but did not provide its expected Codic download path.', invalidUrl: true }
+  }
+
+  let detail
+  if (rollout !== undefined) {
+    const { state, percentage } = rollout ?? {}
+    if (state === 'staged' && Number.isInteger(percentage) && percentage > 0 && percentage < 100) {
+      detail = `Automatic updates are rolling out to ${percentage}% of Windows installations. You can download the installer manually now.`
+    } else if (state === 'general' && percentage === 100) {
+      detail = 'Automatic updates are available to all Windows installations.'
+    } else {
+      return { status: 'Rollout unconfirmed', detail: 'Refresh the catalog to check whether Windows downloads are available.' }
+    }
+  }
+  return { status: 'Published preview', url, detail }
+}
+
+function summarizeCatalog(catalogState, cards, availableCount, splitMac) {
+  if (catalogState === 'loading') return 'Checking the live release catalog…'
+  if (catalogState === 'error') return 'Release availability could not be checked.'
+  if (cards.some(({ release }) => release.invalidUrl)) {
+    return 'A catalog entry needs a valid Codic download link before it can be offered.'
+  }
+  if (availableCount === 0) {
+    const withheld = cards.some(({ artifact }) => artifact?.available === true || artifact?.rollout?.state === 'paused')
+    return withheld ? 'No Codic installers are available for download right now.' : 'No Codic installers are currently published.'
+  }
+  if (splitMac) return `${availableCount} published installer${availableCount === 1 ? '' : 's'}. Choose the build for your processor.`
+  return availableCount === 1 ? '1 platform currently has a published installer.' : `${availableCount} platforms currently have a published installer.`
 }
 
 function formatArtifactSize(size) {
@@ -53,28 +110,18 @@ async function copyToClipboard(text) {
   if (!copied) throw new Error('Clipboard is unavailable')
 }
 
-function PlatformDownloadCard({ platform, catalogState, artifact }) {
+function PlatformDownloadCard({ platform, catalogState, artifact, release }) {
   const Icon = platform.icon
   const [checksumCopied, setChecksumCopied] = useState(false)
-  const url = safeDownloadUrl(platform.id, artifact)
+  const { status, detail, url } = release
   const sha256 = typeof artifact?.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(artifact.sha256)
     ? artifact.sha256.toLowerCase()
     : null
   const available = Boolean(url)
-  const listedWithoutUrl = catalogState === 'ready' && artifact?.available === true && !url
   const loading = catalogState === 'loading'
   const failed = catalogState === 'error'
   const version = safeArtifactLabel(artifact?.version, 48)
   const architecture = safeArtifactLabel(artifact?.arch, 64)
-  const status = loading
-    ? 'Checking release catalog'
-    : failed
-      ? 'Availability not checked'
-      : available
-        ? 'Published preview'
-        : listedWithoutUrl
-          ? 'Download link unavailable'
-          : 'Coming soon'
 
   const copyChecksum = async () => {
     if (!sha256) return
@@ -87,33 +134,30 @@ function PlatformDownloadCard({ platform, catalogState, artifact }) {
   }
 
   return (
-    <article className={`group relative flex min-h-[242px] flex-col overflow-hidden rounded-2xl border p-5 transition-colors sm:p-6 ${available ? 'border-[#d99575]/35 bg-[#241f1b]' : 'border-white/[0.09] bg-[#1d1e1b]'}`}>
+    <article aria-labelledby={`codic-${platform.id}-title`} className={`group relative flex min-h-[242px] flex-col overflow-hidden rounded-2xl border p-5 transition-colors sm:p-6 ${available ? 'border-[#d99575]/35 bg-[#241f1b]' : 'border-white/[0.09] bg-[#1d1e1b]'}`}>
       <div aria-hidden="true" className={`pointer-events-none absolute -right-12 -top-14 h-36 w-36 rounded-full blur-3xl transition-opacity ${available ? 'bg-[#d99575]/[0.12] opacity-100' : 'bg-white/[0.025] opacity-60'}`} />
       <div className="relative flex items-start justify-between gap-3">
         <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl border ${available ? 'border-[#d99575]/25 bg-[#d99575]/[0.1] text-[#e5a184]' : 'border-white/[0.08] bg-white/[0.035] text-[#a9aa9f]'}`}>
           <Icon size={19} aria-hidden="true" />
         </span>
         <span className={`inline-flex min-h-7 items-center gap-1.5 rounded-full border px-2.5 text-[10px] font-medium tracking-[.02em] ${available ? 'border-[#90c4a0]/20 bg-[#90c4a0]/[0.08] text-[#a8d5b4]' : 'border-white/[0.09] bg-white/[0.025] text-[#a0a197]'}`}>
-          {loading ? <LoaderCircle size={12} className="animate-spin" aria-hidden="true" /> : available ? <CheckCircle2 size={12} aria-hidden="true" /> : failed || listedWithoutUrl ? <AlertCircle size={12} aria-hidden="true" /> : null}
+          {loading ? <LoaderCircle size={12} className="animate-spin" aria-hidden="true" /> : available ? <CheckCircle2 size={12} aria-hidden="true" /> : failed || artifact?.available === true ? <AlertCircle size={12} aria-hidden="true" /> : null}
           {status}
         </span>
       </div>
       <div className="relative mt-5">
-        <h3 className="text-lg font-semibold tracking-[-.02em] text-[#f2f0e9]">{platform.label}</h3>
+        <h3 id={`codic-${platform.id}-title`} className="text-lg font-semibold tracking-[-.02em] text-[#f2f0e9]">{platform.label}</h3>
         <p className="mt-1 text-xs text-[#8e9087]">{platform.detail}</p>
-        {available ? (
+        {available && (
           <p className="mt-3 flex flex-wrap gap-x-2 gap-y-1 text-[11px] leading-5 text-[#a9aaa0]">
             {version && <span>Version {version}</span>}
             {architecture && <span>{architecture}</span>}
             {formatArtifactSize(artifact.size) && <span>{formatArtifactSize(artifact.size)}</span>}
-            {artifact.signed === true ? <span>Signed installer</span> : artifact.signed === false ? <span>Unsigned preview installer</span> : null}
-            {artifact.notarized === true ? <span>Notarized</span> : artifact.notarized === false ? <span>Not notarized</span> : null}
-          </p>
-        ) : (
-          <p className="mt-3 max-w-[34ch] text-xs leading-5 text-[#92948a]">
-            {loading ? 'Reading current published release information…' : failed ? 'We couldn’t reach the release catalog. Downloads stay disabled until availability can be verified.' : listedWithoutUrl ? 'The catalog lists a release but did not provide its expected Codic download path.' : `A ${platform.label} installer will appear here after it is published.`}
+            <span>Signed installer</span>
+            {platform.id.startsWith('macos') && <span>Notarized</span>}
           </p>
         )}
+        {detail && <p id={`codic-${platform.id}-detail`} className="mt-3 max-w-[34ch] text-xs leading-5 text-[#a9aaa0]">{detail}</p>}
       </div>
       {available && sha256 && <div className="relative mt-3 flex min-w-0 items-center gap-2 rounded-lg border border-white/[0.07] bg-black/15 px-2.5 py-2">
         <code className="min-w-0 flex-1 break-all font-mono text-[9px] leading-4 text-[#b5b6ad]" title={sha256}>SHA-256&nbsp; {sha256}</code>
@@ -124,7 +168,7 @@ function PlatformDownloadCard({ platform, catalogState, artifact }) {
       </div>}
       <div className="relative mt-auto pt-5">
         {available ? (
-          <a href={url} download className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#d99575] px-4 text-sm font-semibold text-[#201814] transition-colors hover:bg-[#e5a184] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f3c1a7]">
+          <a href={url} download aria-describedby={detail ? `codic-${platform.id}-detail` : undefined} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#d99575] px-4 text-sm font-semibold text-[#201814] transition-colors hover:bg-[#e5a184] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f3c1a7]">
             <Download size={15} aria-hidden="true" />Download for {platform.label}<ArrowRight size={14} aria-hidden="true" />
           </a>
         ) : (
@@ -197,26 +241,20 @@ export default function DownloadCodicPage() {
     return () => controller.abort()
   }, [refreshKey])
 
-  const splitMac = !!(catalog?.['macos-arm64']?.available || catalog?.['macos-x64']?.available)
+  const splitMac = catalog?.['macos-arm64']?.available === true || catalog?.['macos-x64']?.available === true
   const downloadPlatforms = splitMac ? [
     defaultPlatforms[0],
     { id: 'macos-arm64', label: 'Mac · Apple silicon', detail: 'macOS · arm64', icon: Apple },
     { id: 'macos-x64', label: 'Mac · Intel', detail: 'macOS · x64', icon: Apple },
-    ...(catalog.macos?.available ? [defaultPlatforms[1]] : []),
+    ...(catalog.macos?.available === true ? [defaultPlatforms[1]] : []),
     defaultPlatforms[2],
   ] : defaultPlatforms
-  const listedCount = downloadPlatforms.filter(({ id }) => catalog?.[id]?.available === true).length
-  const availableCount = downloadPlatforms.filter(({ id }) => Boolean(safeDownloadUrl(id, catalog?.[id]))).length
-  const catalogSummary = catalogState === 'loading'
-    ? 'Checking the live release catalog…'
-    : catalogState === 'error'
-      ? 'Release availability could not be checked.'
-      : listedCount > availableCount
-        ? 'A catalog entry needs a valid Codic download link before it can be offered.'
-        : splitMac ? availableCount + " published installers. Choose the build for your processor."
-        : availableCount > 0
-        ? `${availableCount} platform${availableCount === 1 ? '' : 's'} currently ${availableCount === 1 ? 'has' : 'have'} a published installer.`
-        : 'No Codic installers are currently published.'
+  const cards = downloadPlatforms.map(platform => {
+    const artifact = catalog?.[platform.id]
+    return { platform, artifact, release: downloadDetails(platform, artifact, catalogState) }
+  })
+  const availableCount = cards.filter(({ release }) => release.url).length
+  const catalogSummary = summarizeCatalog(catalogState, cards, availableCount, splitMac)
 
   return (
     <div className="codic-launch">
@@ -259,7 +297,7 @@ export default function DownloadCodicPage() {
           </p>
           {catalogState === 'error' && <p className="mt-1 text-xs text-[#d0a18a]" role="alert">{catalogNotice || 'Downloads are disabled until the catalog responds.'}</p>}
           <div className={'mt-6 grid gap-3 sm:grid-cols-2 sm:gap-4 ' + (splitMac ? 'xl:grid-cols-4' : 'lg:grid-cols-3')}>
-            {downloadPlatforms.map((platform) => <PlatformDownloadCard key={platform.id + refreshKey} platform={platform} catalogState={catalogState} artifact={catalog?.[platform.id]} />)}
+            {cards.map(card => <PlatformDownloadCard key={card.platform.id + refreshKey} {...card} catalogState={catalogState} />)}
           </div>
         </section>
 

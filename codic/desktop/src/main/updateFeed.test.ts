@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { updateRecovery, acceptsDownload, matchesUpdateManifest, mayRestartWhenIdle, isNewStableVersion, startUpdateSchedule, updateFailureMessage } from './updateFeed.js'
+import { stillEligible, updateRecovery, acceptsDownload, matchesUpdateManifest, mayRestartWhenIdle, isNewStableVersion, startUpdateSchedule, updateFailureMessage } from './updateFeed.js'
 import { fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, inspectCodicUpdateCatalog } from './updateFeed.js'
 
 const sha512 = Buffer.alloc(64, 7).toString('base64')
@@ -22,6 +22,25 @@ describe('Codic update feed readiness', () => {
     const idle={enabled:true,idleSeconds:901,activeRuns:0,terminals:0,windowsVisible:false}
     expect(mayRestartWhenIdle(idle)).toBe(true)
     for(const change of [{terminals:1},{enabled:false},{windowsVisible:true},{idleSeconds:60},{activeRuns:1}]) expect(mayRestartWhenIdle({...idle,...change})).toBe(false)
+  })
+  it('requires a matching rollout and rechecks the release before restart', () => {
+    const windows = { available:true, signed:true, version:'0.4.0', sha512 }
+    const release = (rollout?: unknown) => inspectCodicUpdateCatalog({windows:{...windows,rollout}})
+    const cohort = (percentage:number) => release({state:'staged',percentage})
+    const feed = { version: windows.version, files:[{url:'Codic Setup 0.4.0.exe', sha512}] }
+    expect(matchesUpdateManifest(cohort(10),feed)).toBe(false)
+    expect(matchesUpdateManifest(cohort(10),{...feed,stagingPercentage:10})).toBe(true)
+    expect(matchesUpdateManifest(release(),{...feed,stagingPercentage:10})).toBe(false)
+    expect(stillEligible(cohort(10),cohort(25))).toBe(true)
+    expect(stillEligible(cohort(25),cohort(10))).toBe(false)
+    expect(stillEligible(cohort(25),release({state:'general',percentage:100}))).toBe(true)
+    expect(stillEligible(release(),cohort(25))).toBe(false)
+    expect(stillEligible(release(),{...release(),sha512:'other'})).toBe(false)
+    expect(stillEligible(release(),{...release(),version:'0.5.0'})).toBe(false)
+    for (const rollout of [null,{}, {state:'paused',percentage:0}, {state:'staged',percentage:5.5}, {state:'general',percentage:50}]) {
+      expect(release(rollout)).toEqual({ready:false,version:null,sha512:null,rolloutPercentage:0})
+      expect(stillEligible(release(),release(rollout))).toBe(false)
+    }
   })
   it('checks on launch and every six hours until disabled',()=>{
     vi.useFakeTimers()

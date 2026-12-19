@@ -34,6 +34,8 @@ Use [RFC 8252 on native app authorization](https://www.rfc-editor.org/rfc/rfc825
 11. **Stage updates by cohort.** Send a candidate to internal machines first. Pause promotion on a crash spike and show the paused state in the release dashboard.
 12. **Rehearse recovery from an interrupted update.** Test partial download, disk full and a bad digest. Keep the installed build runnable with an actionable retry and a verified recovery installer.
 
+Windows now has [percentage staging and an operator pause](releases.md#windows-rollout-controls) across the API, download page and desktop. The automatic crash threshold, a staff-only deployment and signed upgrade rehearsal remain open.
+
 ### Check an installer candidate
 
 Use the [Codic Desktop workflow](https://github.com/codevaaa/cybercli-chat/actions/workflows/codic-desktop.yml) on main, via manual dispatch or with a dedicated `codic-v*` tag. Generic `v*` tags still target the legacy Codeva desktop. No Codic QA build publishes an update.

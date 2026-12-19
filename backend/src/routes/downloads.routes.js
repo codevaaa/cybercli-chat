@@ -50,9 +50,12 @@ router.get('/editor/:filename', async (req, res, next) => {
 
 // Codic installers are opt-in and only advertised after their configured
 // SHA-256 metadata and reachable safe HTTPS artifacts are configured per platform.
+router.use('/codic', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store')
+  next()
+})
 router.get('/codic', async (_req, res, next) => {
   try {
-    res.setHeader('Cache-Control', 'no-store')
     res.json(await codicReleaseCatalog())
   } catch (error) { next(error) }
 })
@@ -61,7 +64,6 @@ router.get('/codic/:platform', async (req, res, next) => {
     const platform = req.params.platform
     const release = await codicPlatformArtifact(platform)
     if (!release) return res.status(404).json({ error: 'The Codic ' + platform + ' installer has not been published.' })
-    res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('X-Checksum-SHA256', release.sha256)
     return res.redirect(302, release.url)
@@ -77,6 +79,7 @@ router.get('/codic/updates/latest.yml', async (_req, res, next) => {
     const quote = value => `'${String(value).replace(/'/g, "''")}'`
     const manifest = [
       `version: ${release.version}`,
+      ...(release.rollout.state === 'staged' ? ['stagingPercentage: ' + release.rollout.percentage] : []),
       'files:',
       `  - url: ${quote(release.filename)}`,
       `    sha512: ${quote(release.sha512)}`,
@@ -86,7 +89,6 @@ router.get('/codic/updates/latest.yml', async (_req, res, next) => {
       `releaseDate: ${quote(codicWindowsReleaseDate())}`,
       '',
     ].join('\n')
-    res.setHeader('Cache-Control', 'no-store')
     res.type('text/yaml').send(manifest)
   } catch (error) { next(error) }
 })
@@ -94,7 +96,6 @@ router.get('/codic/updates/:filename', async (req, res, next) => {
   try {
     const release = await codicWindowsArtifact()
     if (!release?.sha512 || req.params.filename !== release.filename) return res.status(404).json({ error: 'The Codic update artifact was not found.' })
-    res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     return res.redirect(302, release.url)
   } catch (error) { return next(error) }
