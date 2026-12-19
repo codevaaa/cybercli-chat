@@ -143,10 +143,151 @@ test('native spec commands create through authenticated API, review tasks and re
   assert.equal((await provider.getChildren())[0].description, '1/2 complete');
   await run('toggleTask', task);
   assert.match(errors.pop(), /checklist changed/);
+  await run('openSpecPage', task);
+  assert.match(errors.pop(), /checklist changed/);
   vscode.workspace.isTrusted = false;
   assert.match((await provider.getChildren())[0].label, /trusted/);
   await run('askTask', task);
   assert.match(errors.pop(), /trusted/);
+});
+
+test('spec navigation follows the active root, preserves edits and stops at either end', async t => {
+  const first = await temp(t), second = await temp(t);
+  const other = await saveSpec(first, 'shared-id', fixture);
+  const start = await saveSpec(second, 'shared-id', localDraft('bugfix', 'Fix autosave'));
+  const h = harness(first);
+  const { workspace, window, Uri } = h.vscode;
+  workspace.workspaceFolders.push({ uri: Uri.file(second) });
+  workspace.getWorkspaceFolder = uri => workspace.workspaceFolders.find(f => uri.fsPath.startsWith(f.uri.fsPath + path.sep));
+  const opened = [], messages = [];
+  window.showInformationMessage = async message => messages.push(message);
+  window.showTextDocument = async (document, options) => {
+    assert.equal(options.preview, false);
+    opened.push(document.uri.fsPath);
+    window.activeTextEditor = { document };
+  };
+  const source = { uri: Uri.file(start), isDirty: true, version: 2, getText: () => 'Unsaved edits' };
+  window.activeTextEditor = { document: source };
+  await h.run('nextSpecPage', Uri.file(other));
+  assert.match(h.errors.pop(), /Activate/);
+  await h.run('previousSpecPage');
+  assert.match(messages.pop(), /first page/);
+  await h.run('nextSpecPage', source.uri);
+  await h.run('nextSpecPage');
+  await h.run('nextSpecPage');
+  assert.match(messages.pop(), /last page/);
+  await h.run('previousSpecPage');
+  h.picks.push(undefined, 1, 0);
+  await h.run('goToSpecPage');
+  await h.run('goToSpecPage');
+  await h.run('goToSpecPage');
+  assert.deepEqual(opened, ['design', 'tasks', 'design', 'requirements'].map(page => path.join(path.dirname(start), page + '.md')));
+  assert.match(await fs.readFile(start, 'utf8'), /Fix autosave/);
+  assert.equal(source.getText(), 'Unsaved edits');
+  assert.deepEqual(h.errors, []);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.actions, []);
+});
+
+test('opening a task reveals the current checklist row and ignores unrelated tree items', async t => {
+  const root = await temp(t);
+  await saveSpec(root, 'checklist', fixture);
+  const h = harness(root);
+  const spec = (await h.provider.getChildren())[0];
+  const tasks = (await h.provider.getChildren(spec))[2];
+  const item = (await h.provider.getChildren(tasks))[1];
+  assert.deepEqual(await h.provider.getChildren(item), []);
+  const range = { start: 0, end: item.task.raw.length };
+  let revealed;
+  const editor = {
+    document: { lineAt: line => { assert.equal(line, item.task.line); return { range }; } },
+    revealRange: value => { revealed = value; },
+  };
+  h.vscode.Selection = class { constructor(start, end) { Object.assign(this, { start, end }); } };
+  h.vscode.window.showTextDocument = async document => {
+    assert.equal(document.uri.fsPath, await pagePath(root, spec.id, 'tasks'));
+    return editor;
+  };
+  await h.run('openSpecPage', item);
+  assert.deepEqual(h.errors, []);
+  assert.equal(revealed, range);
+  assert.deepEqual({ ...editor.selection }, range);
+});
+
+test('spec page selection rechecks workspace, editor, document and selection after asynchronous operations', async t => {
+  const root = await temp(t), uri = { scheme: 'file', fsPath: await saveSpec(root, 'sync', fixture) };
+  const h = harness(root);
+  const { workspace, window } = h.vscode;
+  let shown = 0;
+  window.showTextDocument = async () => { shown++; };
+  for (const change of [
+    editor => { editor.document.version++; },
+    editor => { editor.selection = {}; },
+    editor => { window.activeTextEditor = { ...editor }; },
+    () => { workspace.isTrusted = false; },
+    () => { workspace.workspaceFolders = []; },
+  ]) {
+    workspace.isTrusted = true;
+    workspace.workspaceFolders = [{ uri: h.vscode.Uri.file(root) }];
+    window.activeTextEditor = { document: { uri, version: 1 }, selection: { isEqual: () => false } };
+    window.showQuickPick = async rows => { change(window.activeTextEditor); return rows[2]; };
+    await h.run('goToSpecPage');
+    assert.match(h.errors.pop(), /changed|trusted/);
+  }
+  workspace.workspaceFolders = [{ uri: h.vscode.Uri.file(root) }];
+  workspace.openTextDocument = async () => { window.activeTextEditor = undefined; return {}; };
+  await h.run('nextSpecPage');
+  assert.match(h.errors.pop(), /changed/);
+  await h.run('nextSpecPage');
+  assert.match(h.errors.pop(), /Activate/);
+  assert.equal(shown, 0);
+});
+
+test('spec navigation rejects unrelated files, missing neighbors and linked source or destination pages', async t => {
+  const root = await temp(t), outside = await temp(t);
+  const start = await saveSpec(root, 'safe', fixture);
+  const h = harness(root);
+  const { window, workspace, Uri } = h.vscode;
+  let opens = 0;
+  workspace.openTextDocument = async () => { opens++; };
+  for (const file of ['requirements.md', '.codeva/specs/safe/notes.md', 'sub/.codeva/specs/safe/requirements.md']) {
+    window.activeTextEditor = { document: { uri: Uri.file(path.join(root, file)) } };
+    await h.run('nextSpecPage');
+    assert.match(h.errors.pop(), /under .codeva/);
+  }
+  window.activeTextEditor = { document: { uri: Uri.file(start) } };
+  const design = await pagePath(root, 'safe', 'design');
+  await fs.unlink(design);
+  await h.run('nextSpecPage');
+  assert.match(h.errors.pop(), /missing/);
+  await fs.writeFile(path.join(outside, 'design.md'), 'Private');
+  await fs.link(path.join(outside, 'design.md'), design);
+  await h.run('nextSpecPage');
+  assert.match(h.errors.pop(), /regular/);
+  await fs.symlink(outside, path.join(path.dirname(start), '..', 'linked'), 'junction');
+  window.activeTextEditor.document.uri = Uri.file(path.join(path.dirname(start), '..', 'linked', 'design.md'));
+  await h.run('nextSpecPage');
+  assert.match(h.errors.pop(), /regular/);
+  assert.equal(opens, 0);
+});
+
+test('editor buttons and palette show only valid navigation directions on Studio page paths', () => {
+  const { menus } = require('./package.json').contributes;
+  for (const menu of ['editor/title', 'commandPalette']) {
+    const entries = menus[menu].filter(entry => entry.command.endsWith('SpecPage'));
+    assert.equal(entries.length, 3);
+    for (const { command, when } of entries) {
+      assert.match(when, /isWorkspaceTrusted && resourceScheme == file && !isInDiffEditor/);
+      const pattern = new RegExp(when.split(' =~ /')[1].slice(0, -1));
+      for (const sep of ['/', '\\']) {
+        const visible = page => pattern.test(['workspace', '.codeva', 'specs', 'db-2', page + '.md'].join(sep));
+        assert.equal(visible('requirements'), command !== 'codeva.previousSpecPage');
+        assert.equal(visible('design'), true);
+        assert.equal(visible('tasks'), command !== 'codeva.nextSpecPage');
+        assert.equal(visible('notes'), false);
+      }
+    }
+  }
 });
 
 test('local spec, selection workflows and opt-in review hook never send code automatically', async t => {

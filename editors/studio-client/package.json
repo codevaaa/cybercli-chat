@@ -27,6 +27,9 @@
       { "command": "codeva.manageAccount", "title": "MrCodevaa: Manage Codeva Account" },
       { "command": "codeva.newSpec", "title": "MrCodevaa: New Specification", "icon": "$(add)" },
       { "command": "codeva.openSpecs", "title": "MrCodevaa: Open Specifications", "icon": "$(checklist)" },
+      { "command": "codeva.previousSpecPage", "title": "MrCodevaa: Previous Specification Page", "icon": "$(arrow-left)" },
+      { "command": "codeva.goToSpecPage", "title": "MrCodevaa: Go to Specification Page", "icon": "$(list-selection)" },
+      { "command": "codeva.nextSpecPage", "title": "MrCodevaa: Next Specification Page", "icon": "$(arrow-right)" },
       { "command": "codeva.steering", "title": "MrCodevaa: Edit Project Steering", "icon": "$(compass)" },
       { "command": "codeva.useSkill", "title": "MrCodevaa: Review Project Skill", "icon": "$(book)" },
       { "command": "codeva.manageSkillVersions", "title": "MrCodevaa: Manage Skill Versions", "icon": "$(versions)" },
@@ -94,6 +97,9 @@
       ],
       "terminal/context": [{ "command": "codeva.askAboutTerminal", "when": "terminalFocus", "group": "1_codeva" }],
       "editor/title": [
+        { "command": "codeva.previousSpecPage", "when": "isWorkspaceTrusted && resourceScheme == file && !isInDiffEditor && resourcePath =~ /[\\\\/]\\.codeva[\\\\/]specs[\\\\/][a-z0-9-]+[\\\\/](design|tasks)\\.md$/", "group": "navigation@1" },
+        { "command": "codeva.goToSpecPage", "when": "isWorkspaceTrusted && resourceScheme == file && !isInDiffEditor && resourcePath =~ /[\\\\/]\\.codeva[\\\\/]specs[\\\\/][a-z0-9-]+[\\\\/](requirements|design|tasks)\\.md$/", "group": "navigation@2" },
+        { "command": "codeva.nextSpecPage", "when": "isWorkspaceTrusted && resourceScheme == file && !isInDiffEditor && resourcePath =~ /[\\\\/]\\.codeva[\\\\/]specs[\\\\/][a-z0-9-]+[\\\\/](requirements|design)\\.md$/", "group": "navigation@3" },
         { "command": "codeva.acceptChanges", "when": "resourceScheme == mrcodevaa-diff && codeva.hasReview", "group": "navigation" },
         { "command": "codeva.rejectChanges", "when": "resourceScheme == mrcodevaa-diff && codeva.hasReview", "group": "navigation" }
       ],
@@ -110,6 +116,9 @@
         { "command": "codeva.planSpec", "when": "view == codeva.specs && viewItem == spec", "group": "inline" }
       ],
       "commandPalette": [
+        { "command": "codeva.previousSpecPage", "when": "isWorkspaceTrusted && resourceScheme == file && !isInDiffEditor && resourcePath =~ /[\\\\/]\\.codeva[\\\\/]specs[\\\\/][a-z0-9-]+[\\\\/](design|tasks)\\.md$/" },
+        { "command": "codeva.goToSpecPage", "when": "isWorkspaceTrusted && resourceScheme == file && !isInDiffEditor && resourcePath =~ /[\\\\/]\\.codeva[\\\\/]specs[\\\\/][a-z0-9-]+[\\\\/](requirements|design|tasks)\\.md$/" },
+        { "command": "codeva.nextSpecPage", "when": "isWorkspaceTrusted && resourceScheme == file && !isInDiffEditor && resourcePath =~ /[\\\\/]\\.codeva[\\\\/]specs[\\\\/][a-z0-9-]+[\\\\/](requirements|design)\\.md$/" },
         { "command": "codeva.handoffTask", "when": "false" },
         { "command": "codeva.nextTask", "when": "false" },
         { "command": "codeva.toggleTask", "when": "false" },

@@ -14,14 +14,22 @@ The installed agent license identifies AWS-IPL. MrCodevaa implements its own com
 
 | Workflow | Available in Studio source | Remaining work |
 | --- | --- | --- |
-| Feature and bug specifications | Create local requirements, design and checklist files or request an authenticated draft. Review an individual task before handoff. | Show a full-document diff and coordinate multiple task reviews. |
-| Skills | Review Markdown from .codeva, .agents or .kiro project skill directories. Pin one revision, compare changes and restore the previous pin. | Cross-machine manifests and packaged editor validation. |
+| Feature and bug specifications | Create local requirements, design and checklist files or request an authenticated draft. Navigate between pages and review an individual task before handoff. | Show a full-document diff and coordinate multiple task reviews. |
+| Skills | Review Markdown from .codeva, .agents or .kiro project skill directories. Pin one revision, compare changes and restore the previous pin. | Cross-machine manifests. |
 | Steering and hooks | Project guidance and an opt-in prompt to prepare a review on save. | More lifecycle events with per-event consent and history. |
 | Agent workflows | Four built-in selection prompts and custom workspace prompts with create, edit and delete controls. | Saved runs, cancellation and resumable execution. |
 | MCP | Open the editor's MCP server list. | Per-tool controls and diagnostics. |
 | Sessions and project memory | Native chat and the studio project association. | A persistent multi-workspace tree, retention settings and inspectable memory. |
 | Review | Dossier reviews, task status, checkpoints and diff controls. | Threaded inline discussions and grouped suggested changes. |
 | Remote and sandbox execution | No Kiro cloud session or remote infrastructure is used. | A separate authenticated execution service, isolation and resource limits. |
+
+## Navigate a specification
+
+1. In a trusted local workspace, expand a specification under **Specs & workflows** and open one of its pages.
+2. Use the editor title arrows to move through **Requirements → Design → Tasks**. The first and last pages show only the available direction. For a bugfix, the requirements page contains the bug report.
+3. Use the list button between the arrows or run **MrCodevaa: Go to Specification Page** in the Command Palette. Choose a page by name or press Escape to stay where you are.
+
+Navigation follows the active file's workspace folder, even when another folder has a specification with the same name. It keeps unsaved edits in the editor and uses the existing Markdown files. If the active editor, document or selection changes while choosing a page, select it again. Missing or linked pages cannot be opened through these controls.
 
 ## Create a selection workflow
 
@@ -49,4 +57,4 @@ The editor stores at most two reviewed Markdown snapshots per skill in its local
 
 ### Windows acceptance check
 
-After packaging, run `node scripts/ide/verify-packaged-studio.mjs` from the repository root. It checks the setup digest and compares the unpacked Studio extension with its canonical files, then opens a disposable copy with a temporary profile. The native test pins a skill, edits the fixture, opens the comparison, replaces the pin while the previous notification can still be visible, rolls back and removes the pin. It verifies the workspace edit survives rollback. See `artifacts/codeva-editor/packaged-studio.json` for the local result. This check leaves setup execution, signing and live account testing to the release owner.
+After packaging, run `node scripts/ide/verify-packaged-studio.mjs` from the repository root. It checks the setup digest and compares the unpacked Studio extension with its canonical files, then opens a disposable copy with a temporary profile. The native test checks both page arrows and a direct jump to Tasks before exercising the checklist and task handoff. It also pins a skill, edits the fixture, opens the comparison, replaces the pin while the previous notification can still be visible, rolls back and removes the pin. It verifies the workspace edit survives rollback. See `artifacts/codeva-editor/packaged-studio.json` for the local result. This check leaves setup execution, signing and live account testing to the release owner.

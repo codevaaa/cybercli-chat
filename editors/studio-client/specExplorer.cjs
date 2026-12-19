@@ -1,6 +1,6 @@
 'use strict';
 const fs = require('node:fs/promises');
-const { pages, slug, specRequest, localDraft, checklist, listSpecs, pagePath, steeringPath, saveSpec, taskPrompt } = require('./specs.cjs');
+const { pages, slug, specRequest, localDraft, checklist, listSpecs, specLocation, pagePath, steeringPath, saveSpec, taskPrompt } = require('./specs.cjs');
 const { secretFile } = require('./chat.cjs');
 const { createHandoff } = require('./taskHandoff.cjs');
 const { secretText } = require('./features.cjs');
@@ -8,6 +8,7 @@ const { reviewSkill } = require('./skills.cjs');
 const { createSkillVersions } = require('./skillVersions.cjs');
 const { createWorkflows } = require('./workflows.cjs');
 const hookKey = 'codeva.reviewOnSave';
+const pageLabel = page => page[0].toUpperCase() + page.slice(1);
 function registerSpecs(vscode, context, { chatClient, client, openProject, controller = {} }) {
   const { workspace, window, commands } = vscode;
   const changed = new vscode.EventEmitter();
@@ -69,7 +70,7 @@ function registerSpecs(vscode, context, { chatClient, client, openProject, contr
       ]);
     }
     if (item.kind === 'spec') return pages.map((page, index) => ({
-      kind: 'page', root: item.root, id: item.id, page, label: page[0].toUpperCase() + page.slice(1),
+      kind: 'page', root: item.root, id: item.id, page, label: pageLabel(page),
       icon: ['book', 'symbol-structure', 'checklist'][index], expandable: page === 'tasks',
     }));
     if (item.kind === 'page' && item.page === 'tasks') {
@@ -98,13 +99,60 @@ function registerSpecs(vscode, context, { chatClient, client, openProject, contr
   subscriptions.push(watcher, watcher.onDidChange(refresh), watcher.onDidCreate(refresh), watcher.onDidDelete(refresh));
   handle('refreshSpecs', refresh);
   handle('openSpecs', async () => commands.executeCommand(workspace.workspaceFolders?.length ? 'codeva.specs.focus' : 'workbench.action.files.openFolder'));
+  async function navigate(resource, offset) {
+    const editor = window.activeTextEditor;
+    const uri = editor?.document.uri;
+    if (uri?.scheme !== 'file' || (resource && (resource.scheme !== 'file' || resource.fsPath !== uri.fsPath))) {
+      throw new Error('Activate a local specification page first.');
+    }
+    const root = rootFor(workspace.getWorkspaceFolder(uri)?.uri.fsPath);
+    const { id, page } = specLocation(root, uri.fsPath);
+    const { version } = editor.document;
+    const selection = editor.selection;
+    function checkSource() {
+      rootFor(root);
+      if (editor !== window.activeTextEditor || editor.document.version !== version ||
+        workspace.getWorkspaceFolder(uri)?.uri.fsPath !== root ||
+        (selection !== editor.selection && !selection?.isEqual(editor.selection))) {
+        throw new Error('The active specification or selection changed. Choose a page again.');
+      }
+    }
+    let target = pages[pages.indexOf(page) + offset];
+    if (!offset) {
+      const choices = pages.map(name => ({
+        label: pageLabel(name), page: name, description: name === page ? 'Current page' : undefined,
+      }));
+      const choice = await window.showQuickPick(choices, { title: id, placeHolder: 'Go to specification page' });
+      if (!choice || choice.page === page) return;
+      target = choice.page;
+    } else if (!target) {
+      return window.showInformationMessage(`${pageLabel(page)} is the ${offset < 0 ? 'first' : 'last'} page of ${id}.`);
+    }
+    checkSource();
+    try {
+      await pagePath(root, id, page);
+      const filename = await pagePath(root, id, target);
+      checkSource();
+      const document = await workspace.openTextDocument(vscode.Uri.file(filename));
+      checkSource();
+      await window.showTextDocument(document, { preview: false });
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new Error('A specification page is missing. Refresh the specification explorer.');
+      throw error;
+    }
+  }
+  handle('previousSpecPage', resource => navigate(resource, -1));
+  handle('goToSpecPage', resource => navigate(resource, 0));
+  handle('nextSpecPage', resource => navigate(resource, 1));
   handle('openSpecPage', async item => {
-    const editor = await open(await pagePath(rootFor(item.root), item.id, item.page));
     if (item.task) {
-      const range = editor.document.lineAt(item.task.line).range;
+      const { doc, task } = await currentTask(item);
+      rootFor(item.root);
+      const editor = await window.showTextDocument(doc, { preview: false });
+      const range = editor.document.lineAt(task.line).range;
       editor.selection = new vscode.Selection(range.start, range.end);
       editor.revealRange(range);
-    }
+    } else await open(await pagePath(rootFor(item.root), item.id, item.page));
   });
   handle('steering', async () => {
     const root = await chooseRoot();
