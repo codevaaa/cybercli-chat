@@ -1,3 +1,5 @@
+import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
+import { browserIntent } from '../../../shared/browserIntent'
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { usePopup } from '../usePopup'
 import { VoiceDraft } from './VoiceDraft'
@@ -193,6 +195,22 @@ export function Composer(props: ComposerProps) {
   const submit = async (choice?: FollowUpChoice) => {
     let text = draft.trim()
     if (!text || busy || voiceActive || props.disabled) return
+    const browser = browserIntent(text)
+    if (browser) {
+      if ('error' in browser) { setError(browser.error); return }
+      if (images.length || mentions.length || skill || props.browserPreview) {
+        setError('Remove attachments before opening a browser tab.')
+        return
+      }
+      if (props.needsSignIn) { window.location.hash = '#/login'; return }
+      window.dispatchEvent(new CustomEvent('codic-open-url', {
+        detail: {url: browser.url, model: current?.slug || selectedSlug || 'auto'}
+      }))
+      setDraft('')
+      if (key) sessionStorage.removeItem(key)
+      setError('')
+      return
+    }
     let selectedSkill=skill
     try {
       const command=parseSkill(text,skills.data?.data??[])
@@ -243,6 +261,7 @@ export function Composer(props: ComposerProps) {
 
   return (
     <div className="cx-composer" data-plan={planMode}>
+      {!isEndpoint(current?.slug ?? selectedSlug) && <ProviderStatusBanner model={current?.slug ?? selectedSlug}/> }
       {recoverable && !draft && !busy && !props.disabled && <div role="status" className="cx-tip">
         {recoveryError ? 'Could not verify your account. Retry when online.' : 'Restore unsent text here? Check the project before sending.'}{' '}
         <button type="button" className="cx-link" disabled={recovering} onClick={() => void recover('restore')}>Restore draft</button>{' '}
@@ -286,7 +305,7 @@ export function Composer(props: ComposerProps) {
         ref.current?.focus()
       }} />}
       <textarea ref={ref} className="cx-composer-input" aria-label="Message" rows={2} value={draft} disabled={props.disabled || busy || recovering}
-        placeholder={props.disabled ? props.disabledReason : props.placeholder ?? (props.running ? 'Send a follow-up' : 'Ask Codic to do anything')}
+        placeholder={props.disabled ? props.disabledReason : props.placeholder ?? (props.running ? 'Send a follow-up' : 'Ask Codic to do anything or /browse a website')}
         onChange={(e) => { setDraft(e.target.value); setSuggestionsHidden(false); setSlashIndex(0) }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return

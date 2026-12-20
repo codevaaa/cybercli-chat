@@ -13,6 +13,7 @@ import { useProjects } from './Screens'
 import { NEW_TAB_TOOLS, type NewTabTool, normalizeOmniboxInput } from './newTabLogic'
 
 export interface NewTabScreenProps {
+  initialModel?: string
   initialUrl?: string
   onConsumed?(): void
   onPreview?(jpeg: string): void
@@ -25,7 +26,7 @@ export interface NewTabScreenProps {
   onOpenPanel(panel: PanelTab): void
 }
 
-export function NewTabScreen({ initialUrl, onConsumed, onPreview, pairedChat, hasPreview, tabId, page, onClear, onNavigate, onOpenPanel }: NewTabScreenProps) {
+export function NewTabScreen({ initialModel, initialUrl, onConsumed, onPreview, pairedChat, hasPreview, tabId, page, onClear, onNavigate, onOpenPanel }: NewTabScreenProps) {
   const [capturing, setCapturing] = useState(false)
   const preview = async () => {
     if (!tabId || capturing || !onPreview) return
@@ -39,7 +40,8 @@ export function NewTabScreen({ initialUrl, onConsumed, onPreview, pairedChat, ha
   const [input, setInput] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [deviceOpen, setDeviceOpen] = useState(false)
-  const [guideOpen,setGuideOpen] = useState(false)
+  const [guideModel] = useState(initialModel || String(settingsClient.getSnapshot()['default-chat-model'] || 'auto'))
+  const [guideOpen,setGuideOpen] = useState(!!initialModel)
   const settings = useDesktopSettings()
   const [choice,setChoice]=useState<string>()
   const profiles=settings['browser-profiles'] as Record<string,string>
@@ -155,7 +157,7 @@ export function NewTabScreen({ initialUrl, onConsumed, onPreview, pairedChat, ha
       </form>
       {(error || page?.error) && <p className="cx-newtab-error" role="alert">{error || page?.error}</p>}
       {page?.loading && <progress className="cx-loading-line" aria-label="Loading page" />}
-      {browsing && guideOpen && tabId && <BrowserGuide id={tabId} page={page} onClose={()=>setGuideOpen(false)}/>}
+      {browsing && guideOpen && tabId && <BrowserGuide model={guideModel} id={tabId} page={page} onClose={()=>setGuideOpen(false)}/>}
 
       {browsing ? <div ref={viewport} className="cx-browser-viewport" data-size={String(settings['browser-viewport'])} /> : deviceOpen ? (
         <div className="cx-card cx-newtab-stub" role="region" aria-label="Device">

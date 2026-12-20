@@ -26,7 +26,12 @@ for (const entry of manifest.artifacts) {
 }
 assert.equal(sums.length,5)
 await writeFile('preview/SHA256SUMS.txt', sums.join('\n') + '\n')
-await writeFile('preview-notes.md', `Codic ${version} updates desktop sign-in, first-run setup and keyboard navigation in chat and project menus.
+await writeFile('preview-notes.md', `Codic ${version} adds in-app browsing from chat, native editor icons and six read-only public lookup plugins.
+
+- Type **/browse example.org** or **/search** followed by a query. Search sends the query to Google. In the browser, preview the text locally and choose **Send** to ask the selected model about that excerpt.
+- Snapshots are manual. Use **Snapshot** or **Ctrl+Shift+S**. Existing files stay on your device.
+- Enable public lookups individually in **Settings → Plugins**. Results are shared with a model only when you include them in your prompt.
+- Custom endpoints no longer show the hosted Auto warning. PowerShell error records are displayed as readable text.
 
 Start login or signup in the desktop app. After browser sign-in, wait for **Codic is connected**. If local return is blocked, compare all eight characters on both screens before choosing **Connect this computer**. If your browser offers no code, use **Open Codic** or paste the private one-time link into the waiting app on this computer.
 
@@ -43,5 +48,5 @@ The public version sequence starts at 0.0.1. Older 0.2.x test builds have higher
 
 Use a test workspace and review every proposed change. Website sign-in and model availability depend on service configuration. Hosted generation, long-duration Windows stability and signed upgrades still need production verification. This preview uses manual downloads and does not enable the automatic update feed.
 
-[Build and native checks](https://github.com/codevaaa/cybercli-chat/actions/runs/${run}) · [Source](https://github.com/codevaaa/cybercli-chat/commit/${source}) · [Release notes and recovery](https://github.com/codevaaa/cybercli-chat/blob/main/docs/codic/releases.md)
+[Installation and sign-in](https://www.cybermindcli.info/codic#codic-preview) · [Help center](https://www.cybermindcli.info/help)
 `)

@@ -1,3 +1,4 @@
+import { commandOutput } from '../../../shared/commandOutput'
 import { useState, type ReactNode } from 'react'
 import { Markdown } from '../markdown'
 import type { PendingServerRequest, PlanStep, ThreadItem } from '../protocol'
@@ -34,16 +35,19 @@ export function ItemView({ item, plain, diffView, onStopHelper }: { onStopHelper
       ) : null
     case 'plan':
       return <div className="cx-item" data-item={item.id}><Collapsible title="Plan" defaultOpen><Markdown text={item.text} plain={plain} /></Collapsible></div>
-    case 'commandExecution':
+    case 'commandExecution': {
+      const output = commandOutput(item.aggregatedOutput ?? '')
+      const status = output.failed ? 'failed' : item.status
       return (
         <div className="cx-item" data-item={item.id}>
-          <Collapsible title={item.command} defaultOpen={item.status === 'inProgress' || item.status === 'failed'}
-            meta={<span className={`cx-badge cx-status-${item.status}`}>{statusLabel[item.status]}{item.exitCode !== null && item.exitCode !== 0 ? ` (exit ${item.exitCode})` : ''}{item.durationMs !== null ? ` \u00b7 ${fmtMs(item.durationMs)}` : ''}</span>}>
+          <Collapsible title={item.command} defaultOpen={status === 'inProgress' || status === 'failed'}
+            meta={<span className={`cx-badge cx-status-${status}`}>{statusLabel[status]}{item.exitCode !== null && item.exitCode !== 0 ? ` (exit ${item.exitCode})` : ''}{item.durationMs !== null ? ` \u00b7 ${fmtMs(item.durationMs)}` : ''}</span>}>
             <div className="cx-muted cx-cwd">{item.cwd}</div>
-            <pre className="cx-output">{item.aggregatedOutput || (item.status === 'inProgress' ? 'Running...' : 'No output')}</pre>
+            <pre className="cx-output">{output.text || (status === 'inProgress' ? 'Running...' : 'No output')}</pre>
           </Collapsible>
         </div>
       )
+    }
     case 'fileChange': {
       const diff = item.changes.map((c) => c.diff.startsWith('---') || c.diff.startsWith('diff --git') ? c.diff : `--- a/${c.path}\n+++ b/${c.kind.movePath ?? c.path}\n${c.diff}`).join('\n')
       return (

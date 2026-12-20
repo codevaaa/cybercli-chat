@@ -1,3 +1,4 @@
+import type { ProviderStore } from './providerStore'
 import { BrowserWindow, WebContentsView, ipcMain, shell, type WebContents } from 'electron'
 import type { BrowserCommand, BrowserState } from '../shared/contracts'
 import type { BrowserGuideCommand, BrowserGuideResult } from '../shared/contracts'
@@ -13,7 +14,7 @@ function allowed(url: string) {
 }
 
 // Each workspace owns its child views. Hiding a tab preserves its history and page state.
-export function installBrowserTabs(authorize: (event: Electron.IpcMainInvokeEvent) => void, provider:Parameters<typeof askBrowser>[0]) {
+export function installBrowserTabs(authorize: (event: Electron.IpcMainInvokeEvent) => void, provider:Parameters<typeof askBrowser>[0], providers:Pick<ProviderStore,'resolve'>) {
   const owners = new Map<WebContents, Map<string, WebContentsView>>()
   const guides = new WeakMap<WebContents, { controller:AbortController; snapshot?:Awaited<ReturnType<typeof readBrowser>>; destination?:string }>()
   const cancel = (wc:WebContents) => {
@@ -56,7 +57,7 @@ export function installBrowserTabs(authorize: (event: Electron.IpcMainInvokeEven
       guide.destination=undefined
       guide.controller=new AbortController()
       const signal = AbortSignal.any([guide.controller.signal, AbortSignal.timeout(45000)])
-      const suggestion = await askBrowser(provider,cmd.question,snapshot.reading,snapshot.targets,signal)
+      const suggestion = await askBrowser(provider,cmd.question,snapshot.reading,snapshot.targets,signal,cmd.model,providers)
       if(signal.aborted || !ready() || wc.getURL()!==snapshot.url) throw new Error(changed)
       guide.destination=suggestion.destination
       return {suggestion}

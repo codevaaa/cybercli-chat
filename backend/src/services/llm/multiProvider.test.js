@@ -5,6 +5,7 @@ import request from 'supertest'
 import { getKey, reportFailure, getPoolStats } from './keyPool.js'
 import { configuredAlias } from './codevaRoutes.js'
 import { browserProviders, automaticBrowserModels } from './browserProviders.js'
+import { generationSnapshot } from './modelMetrics.js'
 
 Object.assign(process.env, {
   SEEK100_API_KEY1: 'fixture-main',
@@ -56,8 +57,32 @@ test('both alias and direct requests use the configured fixed endpoint and exact
     const tools = model === 'codeva/arjun' ? [{type:'function', function:{name:'lookup'}}] : undefined
     const result = await llmGateway.completeNonStream({ model, tools, plan:'max', messages:[{role:'user',content:'Hello'}] })
     assert.equal(result.content,'ok')
+    const reading = generationSnapshot(browserProviders().filter(item => item.configured)).models.find(item => item.model === upstream)
+    assert.equal(reading.completed, 1)
+    assert.equal(reading.rpm, 1)
     assert.deepEqual(calls.at(-1), { host: 'https://' + host + '/v1', redirect: 'error', model:upstream, tools })
   }
+})
+
+test('Auto requires a tool-capable free model when tools are requested', async t => {
+  const overrides = { SEEK100_AUTOMATIC: 'false', CROWLLM_SUPPORTS_TOOLS: 'false', BAZAARLINK_TIER: 'free', BAZAARLINK_AUTOMATIC: 'true', BAZAARLINK_SUPPORTS_TOOLS: 'true' }
+  for (const [name, value] of Object.entries(overrides)) {
+    const previous = process.env[name]
+    t.after(() => {
+      if (previous === undefined) delete process.env[name]
+      else process.env[name] = previous
+    })
+    process.env[name] = value
+  }
+  assert.equal(resolveModelForPlan('auto', 'free'), 'crowllm/default')
+  const request = { model: 'auto', plan: 'free', messages: [{ role: 'user', content: 'Hello' }], tools: [{type:'function', function:{name:'lookup'}}] }
+  const result = await llmGateway.completeNonStream(request)
+  assert.equal(result.provider, 'bazaarlink')
+  assert.deepEqual(calls.at(-1).tools, request.tools)
+  process.env.BAZAARLINK_SUPPORTS_TOOLS = 'false'
+  const before = calls.length
+  assert.ok((await llmGateway.completeNonStream(request)).error)
+  assert.equal(calls.length, before)
 })
 
 test('round robin de-duplicates keys and respects cooldown on every credential', () => {

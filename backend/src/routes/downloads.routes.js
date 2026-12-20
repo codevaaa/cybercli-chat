@@ -1,13 +1,40 @@
 import { Router } from 'express'
-import { Readable } from 'node:stream'
 import { r2FileExists, getR2PublicUrl, isR2Available } from '../services/downloads/r2Service.js'
 import { editorArtifact, editorCatalog } from '../services/downloads/editorRelease.js'
-import { codicPlatformArtifact, codicReleaseCatalog, codicWindowsArtifact } from '../services/downloads/codicRelease.js'
+import { windowsRollout, codicPlatformArtifact, codicReleaseCatalog, codicWindowsArtifact } from '../services/downloads/codicRelease.js'
 
 const router = Router()
 
 const GITHUB_REPO = 'https://github.com/codevaaa/cybercli-chat/releases'
-const GITHUB_RELEASE_BASE = `${GITHUB_REPO}/latest/download`
+
+// Resolve the release server-side. Give the client a short-lived asset URL
+// without a repository path. Keep range requests and large transfers on the CDN.
+async function releaseDownload(res, url) {
+  res.set('Cache-Control','no-store')
+  res.set('Referrer-Policy','no-referrer')
+  try {
+    const head = await fetch(url, { method:'HEAD', redirect:'manual', signal:AbortSignal.timeout(12000) })
+    if (head.status === 404) return res.status(404).json({error:'Installer not found.'})
+    if ([301,302,303,307,308].includes(head.status)) {
+      const asset = new URL(head.headers.get('location'))
+      if (asset.origin === 'https://release-assets.githubusercontent.com' && !asset.username &&
+          !asset.password && asset.pathname.startsWith('/github-production-release-asset/')) {
+        return res.status(302).set('Location',asset.href).end()
+      }
+    }
+  } catch { /* Never echo the upstream URL or query string. */ }
+  return res.status(503).json({error:'Installer temporarily unavailable. Try again shortly.'})
+}
+
+router.get('/preview/codic/:version/:filename',(req,res) => {
+  const {version,filename} = req.params
+  if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version) || ![
+    'Codic-Setup-'+version+'.exe','Codic-'+version+'-arm64.dmg',
+    'Codic-'+version+'-x64.dmg','Codic-'+version+'.AppImage','codic-desktop_'+version+'_amd64.deb',
+  ].includes(filename)) return res.status(404).end()
+  if (filename.endsWith('.exe') && windowsRollout().state === 'paused') return res.status(404).end()
+  return releaseDownload(res, GITHUB_REPO+'/download/codic-preview-'+version+'/'+filename)
+})
 
 // Download allowlist for the main desktop app.
 const FILE_MAP = {
@@ -108,7 +135,7 @@ router.get('/codic/updates/:filename', async (req, res, next) => {
 router.get('/:filename', async (req, res, next) => {
   try {
     const { filename } = req.params
-    const entry = FILE_MAP[filename]
+    const entry = Object.hasOwn(FILE_MAP,filename) && FILE_MAP[filename]
 
     if (!entry) {
       return res.status(404).json({ error: 'File not found' })
@@ -130,53 +157,7 @@ router.get('/:filename', async (req, res, next) => {
       ? `${GITHUB_REPO}/latest/download/${githubFilename}`
       : `${GITHUB_REPO}/download/${entry.tag}/${githubFilename}`
 
-    console.log(`[Download] Redirect to GitHub: ${githubUrl}`)
-
-    // Check if the release asset actually exists (HEAD request)
-    let head
-    try {
-      head = await fetch(githubUrl, { method: 'HEAD', redirect: 'follow' })
-    } catch {
-      head = { ok: false }
-    }
-
-    if (!head.ok) {
-      // Asset not built/uploaded yet — give a helpful message instead of raw 404
-      return res.status(404).json({ error: 'Release file not found on GitHub', releasesUrl: `${GITHUB_REPO}` })
-    }
-
-    // Redirect the browser straight to GitHub's CDN (faster, no proxy load)
-    return res.redirect(302, githubUrl)
-
-    // (Legacy proxy path below is unreachable but kept for reference)
-    // eslint-disable-next-line no-unreachable
-    const response = await fetch(githubUrl, {
-      headers: { 'Accept': 'application/octet-stream' },
-    })
-
-    if (!response.ok) {
-      return res.status(404).json({ error: 'Release file not found on GitHub' })
-    }
-
-    const contentLength = response.headers.get('content-length')
-    const contentType = response.headers.get('content-type') || 'application/octet-stream'
-
-    res.setHeader('Content-Type', contentType)
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
-    if (contentLength) {
-      res.setHeader('Content-Length', contentLength)
-    }
-
-    const nodeStream = Readable.fromWeb(response.body)
-    nodeStream.pipe(res)
-
-    nodeStream.on('error', (err) => {
-      console.error('Download stream error:', err)
-      if (!res.headersSent) {
-        res.status(500).json({ error: 'Download failed' })
-      }
-    })
-
+    return releaseDownload(res, githubUrl)
   } catch (error) {
     next(error)
   }

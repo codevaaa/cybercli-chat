@@ -26,3 +26,22 @@ it('limits questions and requests no tools or destination URLs from the model',a
   await expect(ask('a'.repeat(1201))).rejects.toThrow()
   await expect(ask('Help')).resolves.toEqual({answer:'A guide'})
 })
+
+it('asks the selected custom model without requesting a hosted token or tools',async()=>{
+  const opts = {apiBaseUrl:'https://example.org',getAccessToken:async():Promise<string>=>{throw Error('no hosted token')}}
+  const input = {text:'Local excerpt',links:[]}
+  const signal = new AbortController().signal
+  const slug = 'endpoint:demo:fixture'
+  await expect(askBrowser(opts,'Read',input,[],signal,slug)).rejects.toThrow('Reconnect')
+  const providers={resolve(id:string){
+    expect(id).toBe(slug)
+    return {model:'fixture',provider:{async *chat(req:{model:string;tools?:unknown;messages:unknown}){
+      expect(req.model).toBe('fixture')
+      expect(req.tools).toBeUndefined()
+      expect(JSON.stringify(req.messages)).toContain('Local excerpt')
+      yield {type:'text',text:'Read the excerpt'}
+      yield {type:'done',reason:'stop'}
+    }}}
+  }} as unknown as NonNullable<Parameters<typeof askBrowser>[6]>
+  await expect(askBrowser(opts,'Read',input,[],signal,slug,providers)).resolves.toEqual({answer:'Read the excerpt'})
+})

@@ -37,10 +37,11 @@ test('main desktop download and Chrome extension update endpoints still work', a
   let upstream
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     upstream = { url, method: options.method }
-    return { ok: true }
+    return new Response(null,{status:302,headers:{location:'https://release-assets.githubusercontent.com/github-production-release-asset/123/file'}})
   })
   const download = await request(app).get('/downloads/Codeva-win-x64.exe').expect(302)
-  assert.match(download.headers.location, /\/latest\/download\/Codeva-win-x64\.exe$/)
+  assert.match(upstream.url,/latest\/download\/Codeva-win-x64.exe$/)
+  assert.equal(download.headers.location,'https://release-assets.githubusercontent.com/github-production-release-asset/123/file')
   assert.equal(upstream.method, 'HEAD')
   const extension = await request(app).get('/downloads/extension/version').expect(200)
   assert.ok(extension.body.version)
@@ -294,4 +295,22 @@ test('split mac installers require matching architecture and separate notarizati
   await request(app).get('/downloads/codic/macos-x64').expect(302)
   process.env.CODEVA_CODIC_MACOS_X64_FILENAME=env.CODEVA_CODIC_MACOS_ARM64_FILENAME
   await request(app).get('/downloads/codic/macos-x64').expect(404)
+})
+
+test('preview allows only platform installers and redirects directly to the asset CDN',async t=>{
+  const base='/downloads/preview/codic/0.0.1/'
+  let target='https://release-assets.githubusercontent.com/github-production-release-asset/123/abc?token=test'
+  const fetcher=t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:302,headers:{location:target}}))
+  for (const path of ['package.json','Codic-Setup-0.0.2.exe','..%2Ffile','unlisted.dmg']) await request(app).get(base+path).expect(404)
+  assert.equal(fetcher.mock.callCount(),0)
+  for (const name of ['Codic-Setup-0.0.1.exe','Codic-0.0.1-arm64.dmg','Codic-0.0.1-x64.dmg','Codic-0.0.1.AppImage','codic-desktop_0.0.1_amd64.deb']){
+    const res=await request(app).get(base+name).expect(302)
+    assert.equal(res.headers.location,target)
+    assert.equal(res.headers['cache-control'],'no-store')
+    assert.equal(res.text,'')
+  }
+  target='https://example.org/unknown'
+  await request(app).get(base+'Codic-0.0.1.AppImage').expect(503)
+  t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:404}))
+  await request(app).get(base+'Codic-0.0.1.AppImage').expect(404)
 })

@@ -78,7 +78,12 @@ export function TopMenu({ cwd, onNewThread, onAddAction, onEditAction, onIconDia
             if (e.kind === 'label') return <li key={e.id} className="cx-menu-label" role="presentation">{e.label}</li>
             if (e.kind === 'note') return <li key={e.id} className="cx-muted" role="presentation">{e.label}</li>
             if (e.kind === 'radio') return <li key={e.id} role="menuitemradio" aria-checked={e.checked}>{e.label}</li>
-            if (e.kind === 'editor') return <li key={e.id} role="menuitem" tabIndex={-1} onClick={() => openEditor(e.editorId, e.label)}>{e.label}</li>
+            if (e.kind === 'editor') {
+              const icon = editors.find(editor => editor.id === e.editorId)?.icon
+              return <li key={e.id} role="menuitem" tabIndex={-1} onClick={() => openEditor(e.editorId, e.label)}>
+                {icon && <img className="cx-editor-icon" src={icon} alt="" draggable={false}/>}{e.label}
+              </li>
+            }
             if (e.kind === 'script') return (
               <li key={e.id} role="menuitem" tabIndex={-1} onClick={() => runScript({ id: e.scriptId, name: e.name, command: e.command })}>
                 {e.label} <button type="button" className="cx-link" aria-label={`Edit ${e.name}`} onClick={(ev) => { ev.stopPropagation(); close(); onEditAction({ id: e.scriptId, name: e.name, command: e.command }) }}>Edit</button>

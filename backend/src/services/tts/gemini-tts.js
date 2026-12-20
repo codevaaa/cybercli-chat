@@ -55,6 +55,7 @@ const VOICE_MAP = {
 
   // Mythological character voices
   saraswati: 'Aoede',   // Warm goddess voice
+  lakshmi:   'Kore',
   madhav:    'Charon',  // Deep omniscient voice
   ravan:     'Fenrir',  // Bold authoritative voice
   arjun:     'Puck',    // Swift energetic voice
@@ -73,17 +74,16 @@ const VOICE_MAP = {
   breeze:  'Zephyr',
 }
 
-export async function generateGeminiTTS(text, voiceId = 'gemini_flash', speed = 1.0, clientApiKey = null) {
-  const activeKey = clientApiKey || getKey('gemini')
+export async function generateGeminiTTS(text, voiceId = 'gemini_flash', activeKey = process.env.GEMINI_VOICE_API_KEY?.trim() || getKey('gemini')) {
   if (!activeKey) {
     throw new Error('Gemini API key not configured')
   }
 
-  const genAI = new GoogleGenAI({ apiKey: activeKey, httpOptions: { timeout: 25_000 } })
+  const genAI = new GoogleGenAI({ apiKey: activeKey, httpOptions: { apiVersion: 'v1beta', timeout: 25_000 } })
   const voiceName = VOICE_MAP[voiceId] || VOICE_MAP[voiceId.toLowerCase()] || 'Aoede'
 
   const response = await genAI.models.generateContent({
-    model: 'gemini-2.5-flash-preview-tts',
+    model: process.env.GEMINI_TTS_MODEL?.trim() || 'gemini-3.1-flash-tts-preview',
     contents: [{ parts: [{ text }] }],
     config: {
       responseModalities: ['AUDIO'],
@@ -91,12 +91,16 @@ export async function generateGeminiTTS(text, voiceId = 'gemini_flash', speed = 
         voiceConfig: {
           prebuiltVoiceConfig: { voiceName },
         },
-        ...(speed !== 1.0 ? { speakingRate: Math.max(0.25, Math.min(4.0, speed)) } : {}),
       },
     },
   })
 
-  const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData
+  const inlineData = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data)?.inlineData
   if (!inlineData?.data) throw new Error('No audio data received from Gemini TTS')
-  return createWavBuffer(Buffer.from(inlineData.data, 'base64'))
+  const audio = Buffer.from(inlineData.data, 'base64')
+  if (audio.length > 44 && audio.toString('latin1', 0, 4) === 'RIFF' && audio.toString('latin1', 8, 12) === 'WAVE') return audio
+  if (!audio.length || audio.length % 2 || (inlineData.mimeType && !/^audio\/(?:l16|pcm)(?:;|$)/i.test(inlineData.mimeType))) {
+    throw new Error('Unsupported audio response')
+  }
+  return createWavBuffer(audio)
 }

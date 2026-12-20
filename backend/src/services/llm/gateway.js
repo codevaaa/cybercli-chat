@@ -1,4 +1,5 @@
 import OpenAI from 'openai'
+import { beginGeneration } from './modelMetrics.js'
 import { aliasName, configuredAlias } from './codevaRoutes.js'
 import { browserProviders, browserProviderMap, browserProvider, automaticBrowserModels, providerModelTier, TOOL_CAPABLE_PROVIDERS } from './browserProviders.js'
 import { APINEX_BASE_URL, APINEX_MODELS, apinexId } from './apinex.js'
@@ -342,7 +343,7 @@ const OPENROUTER_FALLBACK_MAP = {
 // the selected model is free or quota-limited. Keep it opt-in at the server
 // level so a transient failure never silently spends from another account.
 const automaticFailoverEnabled = () => process.env.LLM_AUTOMATIC_FAILOVER?.trim().toLowerCase() === 'true'
-const paidFallbackEnabled = () => process.env.LLM_PAID_FALLBACKS?.trim().toLowerCase() === 'true'
+const paidFallbackEnabled = () => automaticFailoverEnabled() && process.env.LLM_PAID_FALLBACKS?.trim().toLowerCase() === 'true'
 
 const FALLBACK_CHAIN = [
   'openrouter/gpt-4o-mini',
@@ -443,7 +444,7 @@ export function classifyTier(text = '') {
  * their plan allows. If they request a specific model their plan can't access,
  * we transparently downgrade to the strongest allowed tier.
  */
-export function resolveModelForPlan(requestedId, planName, lastUserText = '', { preferApinex = true } = {}) {
+export function resolveModelForPlan(requestedId, planName, lastUserText = '', { preferApinex = true, requireTools = false } = {}) {
   if (requestedId === 'codeva/unavailable') return requestedId
   if (requestedId === 'brahma/v1') requestedId = 'brahma-v1'
   const plan = getPlan(planName)
@@ -461,7 +462,8 @@ export function resolveModelForPlan(requestedId, planName, lastUserText = '', { 
   }
   const allowed = id => plan.allowedTiers.includes(modelTier(id))
   const candidates = routes.filter(item => item.configured && item.automatic &&
-    (preferApinex || item.provider !== 'apinex') && allowed(item.id)).map(item => item.id)
+    (preferApinex || item.provider !== 'apinex') && allowed(item.id) &&
+    (!requireTools || TOOL_CAPABLE_PROVIDERS.has(item.provider) || item.supportsTools)).map(item => item.id)
   if (!requestedId || requestedId === 'auto') {
     return candidates[0] || 'codeva/unavailable'
   }
@@ -739,7 +741,7 @@ export const llmGateway = {
     // and picks the best model the user's plan allows; explicit models that
     // exceed the plan are downgraded transparently.
     const lastUserText = contentText([...workingMessages].reverse().find((m) => m.role === 'user')?.content || '')
-    const resolvedId = resolveModelForPlan(activeModelId === 'council' ? 'auto' : activeModelId, plan, lastUserText, { preferApinex: !isKaliKal })
+    const resolvedId = resolveModelForPlan(activeModelId === 'council' ? 'auto' : activeModelId, plan, lastUserText, { preferApinex: !isKaliKal, requireTools: hasTools })
 
     // Notify the user if their chosen model was downgraded due to plan limits
     if (resolvedId !== activeModelId && activeModelId !== 'auto' && activeModelId !== 'council') {
@@ -810,6 +812,8 @@ export const llmGateway = {
     let directGeminiFailed = false
     const directGeminiKey = targetModel.provider === 'gemini' ? getRawKey('gemini') : null
     if (!routePolicy && !hasTools && targetModel.provider === 'gemini' && directGeminiKey) {
+      const finish = beginGeneration('gemini', targetModel.model, signal)
+      let directOutputStarted = false
       try {
         const { streamCompletion } = await import('./gemini.js')
         const stream = streamCompletion({
@@ -820,18 +824,25 @@ export const llmGateway = {
           maxOutputTokens: tokenLimit,
           signal,
         })
-        let directOutputStarted = false
         for await (const chunk of stream) {
           if (chunk.type === 'token' && chunk.content) directOutputStarted = true
-          yield chunk
+          if (chunk.type !== 'done') yield chunk
         }
         if (!directOutputStarted) throw Object.assign(new Error('Gemini returned an empty stream'), { status: 502 })
+        finish(true)
         reportSuccess('gemini', directGeminiKey)
+        if (auditRoutes) yield { type: 'route', phase: 'success', provider: 'gemini', model: targetModel.model, reason: 'primary' }
+        yield { type: 'done' }
         return
       } catch (err) {
         if (signal?.aborted) return
+        finish(false)
         console.error('Direct Gemini SDK stream completion failed:', safeProviderStatus(err))
         reportFailure('gemini', directGeminiKey, err.status || 403)
+        if (directOutputStarted) {
+          yield { type: 'error', content: 'The response was interrupted. Please retry.' }
+          return
+        }
         directGeminiFailed = true
       }
     }
@@ -867,12 +878,14 @@ export const llmGateway = {
 
     const toolParams = buildToolParams(tools, tool_choice, activeProvider, activeModelName)
     let primaryOutputStarted = false
+    let finishPrimary
 
     try {
       if (routePolicy && !routePolicy(activeProvider, activeModelName)) throw Object.assign(new Error('Route excluded by dossier policy'), { routeExcluded: true })
       if (!client) throw Object.assign(new Error('Provider key unavailable'), { status: 503, keyUnavailable: true })
       if (hasTools && !providerSupportsTools(activeProvider, activeModelName)) throw Object.assign(new Error('Selected provider does not support tool calls'), { status: 400 })
       if (auditRoutes) yield { type: 'route', phase: 'attempt', provider: activeProvider, model: activeModelName, reason: 'primary' }
+      finishPrimary = beginGeneration(activeProvider, activeModelName, signal)
       const stream = await createChatStream(client, {
         model: activeModelName,
         messages: enriched,
@@ -906,11 +919,13 @@ export const llmGateway = {
       }
 
       if (browserProvider(`${activeProvider}/default`) && !primaryOutputStarted) throw Object.assign(new Error('Provider returned an empty stream'), { status: 502 })
+      finishPrimary(true)
       reportSuccess(activeProvider, activeKey)
       if (auditRoutes) yield { type: 'route', phase: 'success', provider: activeProvider, model: activeModelName, reason: 'primary' }
       yield { type: 'done' }
     } catch (error) {
       if (signal?.aborted) return
+      finishPrimary?.(false)
       if (auditRoutes) yield { type: 'route', phase: 'failure', provider: activeProvider, model: activeModelName, reason: error.routeExcluded ? 'route_excluded' : error.keyUnavailable ? 'provider_key_unavailable' : `provider_status_${safeProviderStatus(error)}` }
       if (!error.routeExcluded) {
         console.error(`Provider ${activeProvider} failed:`, safeProviderStatus(error))
@@ -928,15 +943,18 @@ export const llmGateway = {
         return
       }
 
-      if (activeProvider !== 'openrouter' && ['huggingface', 'nvidia', 'opencode', 'apifreellm', 'cerebras', 'mistral', 'gemini', 'llm7', 'cloudflare'].includes(targetModel.provider)) {
+      if (paidFallbackEnabled() && activeProvider !== 'openrouter' && ['huggingface', 'nvidia', 'opencode', 'apifreellm', 'cerebras', 'mistral', 'gemini', 'llm7', 'cloudflare'].includes(targetModel.provider)) {
+        let finishProxy, fallbackKey, proxyOutputStarted = false
         try {
-          const { client: fallbackClient, key: fallbackKey } = getClient('openrouter')
+          const { client: fallbackClient, key } = getClient('openrouter')
+          fallbackKey = key
           if (fallbackClient) {
             const fallbackModelName = OPENROUTER_FALLBACK_MAP[activeModelId] || targetModel.model
             if (routePolicy && !routePolicy('openrouter', fallbackModelName)) throw Object.assign(new Error('Route excluded by dossier policy'), { routeExcluded: true })
             if (auditRoutes) yield { type: 'route', phase: 'attempt', provider: 'openrouter', model: fallbackModelName, reason: 'proxy_fallback' }
             yield { type: 'info', content: `Direct route failed. Switching to OpenRouter...` }
             const orToolParams = buildToolParams(tools, tool_choice, 'openrouter')
+            finishProxy = beginGeneration('openrouter', fallbackModelName, signal)
             const stream = await createChatStream(fallbackClient, {
               model: fallbackModelName,
               messages: enriched,
@@ -951,10 +969,13 @@ export const llmGateway = {
               yield* streamMetaEvents(chunk, wantMeta, 'openrouter', fallbackModelName)
               const choice = chunk.choices?.[0]
               const delta = choice?.delta
+              if (delta?.content || delta?.tool_calls?.length) proxyOutputStarted = true
               if (delta?.content) yield { type: 'token', content: delta.content }
               if (delta?.tool_calls?.length) yield { type: 'tool_calls_delta', tool_calls: delta.tool_calls }
               if (choice?.finish_reason) yield { type: 'finish', finish_reason: choice.finish_reason }
             }
+            if (!proxyOutputStarted) throw Object.assign(new Error('Provider returned an empty stream'), { status: 502 })
+            finishProxy(true)
             reportSuccess('openrouter', fallbackKey)
             if (auditRoutes) yield { type: 'route', phase: 'success', provider: 'openrouter', model: fallbackModelName, reason: 'proxy_fallback' }
             yield { type: 'done' }
@@ -964,9 +985,13 @@ export const llmGateway = {
           if (signal?.aborted) return
           if (auditRoutes) yield { type: 'route', phase: 'failure', provider: 'openrouter', model: OPENROUTER_FALLBACK_MAP[activeModelId] || targetModel.model, reason: fallbackError.routeExcluded ? 'route_excluded' : `provider_status_${safeProviderStatus(fallbackError)}` }
           if (!fallbackError.routeExcluded) console.error(`Fallback to OpenRouter for ${activeModelId} failed:`, safeProviderStatus(fallbackError))
-          const { key: fallbackKey } = getClient('openrouter')
+          finishProxy?.(false)
           if (fallbackKey && !fallbackError.routeExcluded) {
             reportFailure('openrouter', fallbackKey, fallbackError.status || 500)
+          }
+          if (proxyOutputStarted) {
+            yield { type: 'error', content: 'The response was interrupted. Please retry.' }
+            return
           }
         }
       }
@@ -997,26 +1022,41 @@ export const llmGateway = {
         if (fallback.provider === activeProvider && fallback.model === activeModelName) continue
 
         // Direct SDK fallback for Gemini if possible (no tools)
-        if (!routePolicy && !hasTools && fallback.provider === 'gemini' && getRawKey('gemini')) {
+        const geminiKey = !routePolicy && !hasTools && fallback.provider === 'gemini' && getRawKey('gemini')
+        if (geminiKey) {
+          let outputStarted = false
+          const finish = beginGeneration('gemini', fallback.model, signal)
           try {
             yield { type: 'info', content: `Switching providers for best response...` }
             const { streamCompletion } = await import('./gemini.js')
             const stream = streamCompletion({
               messages: enriched,
               model: fallback.model,
+              apiKey: geminiKey,
               temperature,
               maxOutputTokens: tokenLimit,
               signal,
             })
             for await (const chunk of stream) {
-              yield chunk
+              if (chunk.type === 'token' && chunk.content) outputStarted = true
+              if (chunk.type !== 'done') yield chunk
             }
-            reportSuccess('gemini', getRawKey('gemini'))
+            if (!outputStarted) throw Object.assign(new Error('Gemini returned an empty stream'), { status: 502 })
+            finish(true)
+            reportSuccess('gemini', geminiKey)
+            if (auditRoutes) yield { type: 'route', phase: 'success', provider: 'gemini', model: fallback.model, reason: 'provider_failover' }
+            yield { type: 'done' }
             return
           } catch (geminiErr) {
             if (signal?.aborted) return
+            finish(false)
             console.error('Gemini fallback direct SDK failed:', safeProviderStatus(geminiErr))
-            reportFailure('gemini', getRawKey('gemini'), geminiErr.status || 403)
+            reportFailure('gemini', geminiKey, geminiErr.status || 403)
+            if (outputStarted) {
+              yield { type: 'error', content: 'The response was interrupted. Please retry.' }
+              return
+            }
+            continue
           }
         }
 
@@ -1039,11 +1079,13 @@ export const llmGateway = {
         if (routePolicy && !routePolicy(fbProvider, fbModel)) continue
 
         let fallbackOutputStarted = false
+        let finishFallback
         try {
           if (auditRoutes) yield { type: 'route', phase: 'attempt', provider: fbProvider, model: fbModel, reason: 'provider_failover' }
           yield { type: 'info', content: `Switching providers for best response...` }
           const fbToolParams = buildToolParams(tools, tool_choice, fbProvider, fbModel)
 
+          finishFallback = beginGeneration(fbProvider, fbModel, signal)
           const stream = await createChatStream(fallbackClient, {
             model: fbModel,
             messages: enriched,
@@ -1073,12 +1115,14 @@ export const llmGateway = {
           }
 
           if (browserProvider(`${fbProvider}/default`) && !fallbackOutputStarted) throw Object.assign(new Error('Provider returned an empty stream'), { status: 502 })
+          finishFallback(true)
           reportSuccess(fbProvider, fallbackKey)
           if (auditRoutes) yield { type: 'route', phase: 'success', provider: fbProvider, model: fbModel, reason: 'provider_failover' }
           yield { type: 'done' }
           return
         } catch (fallbackError) {
           if (signal?.aborted) return
+          finishFallback?.(false)
           if (auditRoutes) yield { type: 'route', phase: 'failure', provider: fbProvider, model: fbModel, reason: `provider_status_${safeProviderStatus(fallbackError)}` }
           console.error(`Fallback ${fbProvider} failed:`, safeProviderStatus(fallbackError))
           reportFailure(fbProvider, fallbackKey, fallbackError.status || 500)
@@ -1095,7 +1139,8 @@ export const llmGateway = {
 
   async completeNonStream({ messages, model: modelId = 'auto', temperature = 0.7, plan = 'free', effort = 'low', thinking = false, isKaliKal = false, tools, tool_choice, max_tokens, task, signal }) {
     if (signal?.aborted) return { error: 'The request timed out or was cancelled. Please try again.' }
-    const requested = resolveModelForPlan(modelId, plan, contentText([...messages].reverse().find(m => m.role === 'user')?.content || ''), { preferApinex: !isKaliKal })
+    const requested = resolveModelForPlan(modelId, plan, contentText([...messages].reverse().find(m => m.role === 'user')?.content || ''), { preferApinex: !isKaliKal, requireTools: Array.isArray(tools) && tools.length > 0 })
+    if (requested === 'codeva/unavailable') return { error: 'No automatic route is available for this request. Choose a configured model that supports the requested features.' }
     // Share the streaming failover path so APINEX has the same OpenRouter and
     // remaining-provider recovery in chat, Council and non-stream tool calls.
     if (task === 'writing' || browserProvider(requested) || requested === 'brahma-v1' || !isKaliKal && (requested.startsWith('apinex/') || /^codeva-(?!kali)/.test(requested) && hasKeys('apinex'))) {
@@ -1143,6 +1188,7 @@ export const llmGateway = {
     let directGeminiFailed = false
     const directGeminiKey = targetModel.provider === 'gemini' ? getRawKey('gemini') : null
     if (!hasTools && targetModel.provider === 'gemini' && directGeminiKey) {
+      const finish = beginGeneration('gemini', targetModel.model, signal)
       try {
         const { GoogleGenAI } = await import('@google/genai')
         const genAI = new GoogleGenAI({ apiKey: directGeminiKey })
@@ -1175,6 +1221,7 @@ export const llmGateway = {
         signal?.throwIfAborted()
         const responseText = typeof response.text === 'string' ? response.text : ''
         if (!responseText.trim()) throw Object.assign(new Error('Gemini returned an empty response'), { status: 502 })
+        finish(true)
         reportSuccess('gemini', directGeminiKey)
         return {
           content: responseText,
@@ -1186,6 +1233,7 @@ export const llmGateway = {
         }
       } catch (err) {
         if (signal?.aborted) return { error: 'The request was cancelled.' }
+        finish(false)
         console.error('Direct Gemini SDK non-stream completion failed:', safeProviderStatus(err))
         reportFailure('gemini', directGeminiKey, err.status || 403)
         directGeminiFailed = true
@@ -1229,6 +1277,7 @@ export const llmGateway = {
 
     const toolParams = buildToolParams(tools, tool_choice, activeProvider, activeModelName)
 
+    const finish = beginGeneration(activeProvider, activeModelName, signal)
     try {
       const response = await client.chat.completions.create({
         model: activeModelName,
@@ -1238,13 +1287,13 @@ export const llmGateway = {
         ...toolParams,
       }, { signal })
 
-      reportSuccess(activeProvider, activeKey)
-
       const choice = response.choices?.[0]
       const message = choice?.message || {}
       if (!(typeof message.content === 'string' && message.content.trim()) && !message.tool_calls?.length) {
         throw Object.assign(new Error('Provider returned an empty response'), { status: 502 })
       }
+      finish(true)
+      reportSuccess(activeProvider, activeKey)
       return {
         content: message.content ?? '',
         tool_calls: message.tool_calls || undefined,
@@ -1256,6 +1305,7 @@ export const llmGateway = {
       }
     } catch (error) {
       if (signal?.aborted) return { error: 'The request was cancelled.' }
+      finish(false)
       console.error(`Provider ${activeProvider} failed:`, safeProviderStatus(error))
       reportFailure(activeProvider, activeKey, error.status || 500)
 
@@ -1264,11 +1314,14 @@ export const llmGateway = {
       }
 
       if (paidFallbackEnabled() && activeProvider !== 'openrouter' && ['huggingface', 'nvidia', 'opencode', 'apifreellm', 'cerebras', 'mistral', 'gemini', 'llm7', 'cloudflare'].includes(targetModel.provider) && OPENROUTER_FALLBACK_MAP[activeModelId]) {
+        let finishProxy, fallbackKey
         try {
-          const { client: fallbackClient, key: fallbackKey } = getClient('openrouter')
+          const { client: fallbackClient, key } = getClient('openrouter')
+          fallbackKey = key
           if (fallbackClient) {
             const fallbackModelName = OPENROUTER_FALLBACK_MAP[activeModelId]
             const orToolParams = buildToolParams(tools, tool_choice, 'openrouter')
+            finishProxy = beginGeneration('openrouter', fallbackModelName, signal)
             const response = await fallbackClient.chat.completions.create({
               model: fallbackModelName,
               messages: enriched,
@@ -1276,9 +1329,13 @@ export const llmGateway = {
               max_tokens: tokenLimit,
               ...orToolParams,
             }, { signal })
-            reportSuccess('openrouter', fallbackKey)
             const choice = response.choices?.[0]
             const message = choice?.message || {}
+            if (!(typeof message.content === 'string' && message.content.trim()) && !message.tool_calls?.length) {
+              throw Object.assign(new Error('Provider returned an empty response'), { status: 502 })
+            }
+            finishProxy(true)
+            reportSuccess('openrouter', fallbackKey)
             return {
               content: message.content ?? '',
               tool_calls: message.tool_calls || undefined,
@@ -1292,7 +1349,7 @@ export const llmGateway = {
         } catch (fallbackErr) {
           if (signal?.aborted) return { error: 'The request was cancelled.' }
           console.error(`Non-stream fallback to OpenRouter failed:`, safeProviderStatus(fallbackErr))
-          const { key: fallbackKey } = getClient('openrouter')
+          finishProxy?.(false)
           if (fallbackKey) {
             reportFailure('openrouter', fallbackKey, fallbackErr.status || 500)
           }

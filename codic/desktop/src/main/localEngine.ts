@@ -1,9 +1,11 @@
+import { commandOutput } from '../shared/commandOutput'
 import { budgetMessage, budgetReached, parseGoal } from '../shared/goalLogic.js'
 import { explicitSwarmQuestion, helperLimit } from '../shared/swarm.js'
 import { isEndpoint, modelSlug, type ProviderInput } from '../shared/providers.js'
 import type { ProviderStore } from './providerStore.js'
 import { contextForTask, imagesForTask, listSkills, withSkillScope } from './taskContext.js'
 import { importSkills } from './skillImport.js'
+import { lookupPlugin } from './plugins.js'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
@@ -297,7 +299,8 @@ export class LocalEngine {
       case 'permissionProfile/list': return { data: [{ id: 'default' }, { id: 'read-only' }, { id: 'full-access' }] }
       case 'collaborationMode/list': return { data: [{ id: 'default', name: 'Code' }, { id: 'plan', name: 'Plan' }] }
       case 'experimentalFeature/list': return { data: [] }
-      case 'config/read': return { config: this.config, origins: {}, customProviders: !!this.opts.providers }
+      case 'codic/plugins/lookup': return lookupPlugin(p.id, p.query, this.config.public_plugins)
+      case 'config/read': return { config: this.config, origins: {}, customProviders: !!this.opts.providers, publicPlugins: true, mcpConfigOnly: true }
       case 'config/value/write': this.writeConfig(p.keyPath, p.value); return { status: 'ok' }
       case 'config/batchWrite': {
         const edits = Array.isArray(p.edits) ? p.edits : []
@@ -610,12 +613,13 @@ export class LocalEngine {
         if (!tool) return
         const current = this.storedTurn(run)?.items.find((i) => i.id === tool.itemId)
         if (!current) return
-        const ok = e.ok !== false
-        const output = typeof e.output === 'string' ? e.output.slice(0, 200_000) : ''
+        const raw = typeof e.output === 'string' ? e.output.slice(0, 200_000) : ''
+        const {text:output,failed} = current.type === 'commandExecution' ? commandOutput(raw) : {text:raw,failed:false}
+        const ok = e.ok !== false && !failed
         const durationMs = this.now() - tool.startedAt
         const status = ok ? 'completed' : 'failed'
         const next = current.type === 'commandExecution'
-          ? { ...current, status, aggregatedOutput: output, exitCode: ok ? 0 : 1, durationMs }
+          ? { ...current, status, aggregatedOutput: output, exitCode: failed && e.ok !== false ? null : ok ? 0 : 1, durationMs }
           : current.type === 'fileChange' ? { ...current, status }
             : current.type === 'mcpToolCall' ? { ...current, status, durationMs, result: ok ? { output } : undefined, error: ok ? null : { message: output.slice(0, 500) } }
               : current

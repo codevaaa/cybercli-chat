@@ -16,6 +16,7 @@ export const APP_SERVER_ALLOWED_METHODS: ReadonlySet<string> = new Set([
   'command/exec', 'review/start', 'gitDiffToRemote',
   // Codic extensions answered by the in-process engine.
   'codic/providers/change',
+  'codic/plugins/lookup',
   'codic/subagent/cancel', 'codic/checkpoint/list', 'codic/checkpoint/restore',
   'codic/thread/move',
 ])

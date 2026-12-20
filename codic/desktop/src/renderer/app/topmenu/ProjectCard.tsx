@@ -10,10 +10,8 @@ import { effectiveKeys, formatAccelerator, getCommand, sanitizeOverrides } from 
 import { preferredEditor } from './topMenuModel'
 
 function editorGlyph(editor:CodicEditorInfo) {
-  const colors: Record<string,string> = {vscode:'#087ac1',kiro:'#845be6',antigravity:'#157d81',trae:'#24844d',mrcodevaa:'#a25630'}
-  if(editor.id==='file-manager') return <Icon name="folder"/>
-  const color = colors[editor.id]
-  return color ? <span className="cx-editor-icon" aria-hidden="true" style={{background:color}}>{editor.label.charAt(0)}</span> : <Icon name="window"/>
+  if (editor.icon) return <img className="cx-editor-icon" src={editor.icon} alt="" draggable={false}/>
+  return <Icon name={editor.id === 'file-manager' ? 'folder' : 'window'}/>
 }
 
 interface Props {
@@ -51,11 +49,15 @@ export function ProjectCard({ cwd,title,threadId,usage,running,onCommit,onClose,
     const update = () => {
       void window.codic.git.status(cwd).then(g => { if (active) setGit(g) }).catch(() => { if (active) setGit(null) })
     }
-    void window.codic.project.probeEditors().then(list => { if (active) setEditors(list) }).catch(() => {})
     update()
     window.addEventListener('focus',update)
     return () => { active = false; window.removeEventListener('focus',update) }
   }, [cwd,running])
+  useEffect(() => {
+    let active = true
+    if (cwd) void window.codic.project.probeEditors().then(list => { if (active) setEditors(list) }).catch(() => {})
+    return () => { active = false }
+  }, [cwd])
   const fail = (e:unknown) => notify(e instanceof Error ? e.message : String(e),'error')
   const folder = cwd?.split(/[\\/]/).pop()
   const limit = usage?.contextWindow

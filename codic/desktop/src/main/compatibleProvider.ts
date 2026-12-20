@@ -134,8 +134,13 @@ export class CompatibleProvider implements LLMProvider {
   }
   async listModels() {return this.connection.models.map(m=>m.id)}
   async *chat(req:ChatRequest):AsyncGenerator<ChatChunk> {
+    const guidance = req.tools?.length ? [
+      'Only report work actually completed by available tools. Never claim to have searched, opened a page, or checked its availability without a result. For in-app browsing suggest /browse followed by a URL, or /search followed by a query. Do not substitute shell commands for in-app browsing.',
+      process.platform === 'win32' ? "The shell is Windows PowerShell. Use native cmdlets such as Select-Object -First, no Unix pipelines or Bash aliases. Set $ErrorActionPreference = 'Stop' and check native exit codes." : ''
+    ].join(' ') : ''
+    const system = [req.systemPrompt,guidance].filter(Boolean).join('\n')
     const messages=[
-      ...(req.systemPrompt?[{role:'system',content:req.systemPrompt}]:[]),
+      ...(system?[{role:'system',content:system}]:[]),
       ...req.messages.map(m=>({
         role:m.role,content:m.images?.length ? [{type:'text',text:m.content},...m.images.map(url=>({type:'image_url',image_url:{url}}))] : m.content,
         ...(m.toolCallId?{tool_call_id:m.toolCallId}:{}),

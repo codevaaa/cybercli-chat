@@ -250,6 +250,13 @@ services:
         sync: false
       - key: OPENCODE_AUTOMATIC
         sync: false
+      # Optional dedicated voice key. Otherwise uses the Gemini pool.
+      - key: GEMINI_VOICE_API_KEY
+        sync: false
+      - key: GEMINI_TTS_MODEL
+        value: gemini-3.1-flash-tts-preview
+      - key: GEMINI_STT_MODEL
+        value: gemini-3.1-flash-lite
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_API_KEY1

@@ -107,7 +107,7 @@ export function Shell({ route, petDraft, onDraftPlaced }: { route: Route; petDra
       return next
     })
   }, [route.name, tabs.tabs, draftStore])
-  const requestedUrl = useRef<{id:string; url:string} | null>(null)
+  const requestedUrl = useRef<{id:string; url:string; model?:string} | null>(null)
   const lastPetDraft = useRef<{text:string} | null>(null)
   const tabsRef = useRef(tabs)
   tabsRef.current = tabs
@@ -124,7 +124,8 @@ export function Shell({ route, petDraft, onDraftPlaced }: { route: Route; petDra
   useEffect(()=>{
     const open = (event:Event) => {
       const next = openTab(tabsRef.current)
-      requestedUrl.current = {id:next.activeId!,url:(event as CustomEvent<string>).detail}
+      const detail = (event as CustomEvent<string | {url:string;model:string}>).detail
+      requestedUrl.current = {id:next.activeId!,...(typeof detail === 'string' ? {url:detail} : {url:detail.url,model:detail.model})}
       applyTabs(()=>next)
     }
     window.addEventListener('codic-open-url',open)
@@ -232,7 +233,7 @@ export function Shell({ route, petDraft, onDraftPlaced }: { route: Route; petDra
       case 'plugins': return <PluginsScreen />
       case 'automations': return <AutomationsScreen />
       case 'pull-requests': return <PullRequestsScreen />
-      case 'new-tab': return <NewTabScreen key={id} tabId={id} initialUrl={requestedUrl.current?.id===id ? requestedUrl.current.url : undefined} onConsumed={()=>{ requestedUrl.current=null }} page={pages[id]} onClear={() => clear(id)} onNavigate={(h) => { window.location.hash = h }} onOpenPanel={openPanel}
+      case 'new-tab': return <NewTabScreen key={id} tabId={id} initialModel={requestedUrl.current?.id===id ? requestedUrl.current.model : undefined} initialUrl={requestedUrl.current?.id===id ? requestedUrl.current.url : undefined} onConsumed={()=>{ requestedUrl.current=null }} page={pages[id]} onClear={() => clear(id)} onNavigate={(h) => { window.location.hash = h }} onOpenPanel={openPanel}
         pairedChat={pairedChat?.title} hasPreview={!!pairedChat && !!previews[pairedChat.id]}
         onPreview={jpeg=>{
           const current = tabsRef.current

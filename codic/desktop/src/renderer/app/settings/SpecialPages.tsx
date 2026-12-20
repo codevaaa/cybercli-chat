@@ -126,7 +126,7 @@ export function PersonalizationPage() {
 
 export function McpPage() {
   const status = useAppServerQuery<{ data: Rec[] }>('mcpServerStatus/list', {})
-  const cfg = useAppServerQuery<{ config: Rec }>('config/read', {})
+  const cfg = useAppServerQuery<{ config: Rec; mcpConfigOnly?: boolean }>('config/read', {})
   const [draft, setDraft] = useState<{ id: string; type: 'stdio' | 'http'; command: string; args: string; url: string; bearer: string } | null>(null)
   const [msg, setMsg] = useState('')
   const servers = (getPath(cfg.data?.config, 'mcp_servers') ?? {}) as Record<string, Rec>
@@ -150,6 +150,7 @@ export function McpPage() {
     <>
       {cfg.error && <Unavailable error={cfg.error} />}
       {status.error && !cfg.error && <p className="cx-muted">Live status is unavailable ({status.error}). Showing configured servers.</p>}
+      {cfg.data?.mcpConfigOnly && <p className="cx-notice">The built-in runtime stores MCP settings only. It does not start servers or call their tools. For public package and issue lookups, use Plugins.</p>}
       <Section title="Servers">
         {Object.keys(servers).length === 0 && <p className="cx-empty">No MCP servers configured.</p>}
         {Object.entries(servers).map(([id, s]) => {

@@ -1,8 +1,10 @@
 import { Router } from 'express'
 import mongoose from 'mongoose'
-import { getPoolStats, getKey } from '../services/llm/keyPool.js'
+import { getPoolStats, getKey, hasKeys } from '../services/llm/keyPool.js'
 import { requireAuth } from '../middleware/auth.js'
-import { automaticBrowserModels, providerDefinitions, providerReadiness } from '../services/llm/browserProviders.js'
+import { automaticBrowserModels, browserProviders, providerDefinitions, providerReadiness } from '../services/llm/browserProviders.js'
+import { generationSnapshot } from '../services/llm/modelMetrics.js'
+import { APINEX_MODELS, apinexId } from '../services/llm/apinex.js'
 import { automaticStatus, canaryReports } from '../services/llm/providerCanary.js'
 
 const router = Router()
@@ -225,6 +227,21 @@ router.get('/', async (req, res) => {
       timestamp: new Date().toISOString(),
     })
   }
+})
+
+// No outbound probes on dashboard refresh. Only public models from /models
+// are eligible, never local routes, internal aliases or client credentials.
+router.get('/models', (req, res) => {
+  const catalog = browserProviders().filter(route => route.configured)
+  if (hasKeys('apinex')) {
+    for (const model of APINEX_MODELS) {
+      catalog.push({ id: apinexId(model), provider: 'apinex', name: 'APINex', model })
+    }
+  }
+  const snapshot = generationSnapshot(catalog)
+  const automaticCount = snapshot.models.filter(item => item.automatic).length
+  res.set('Cache-Control', 'no-store')
+  res.json({ ...snapshot, routing: { automaticCount, automatic: automaticStatus(automaticCount) } })
 })
 
 const requireStatusAdmin = (req, res, next) => {

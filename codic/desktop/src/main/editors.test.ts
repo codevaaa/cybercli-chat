@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EDITORS, editorLauncher, isShellSafePath, probeEditors, resolveLauncher } from './editors'
+import { EDITORS, editorLauncher, editorMenu, isShellSafePath, probeEditors, resolveLauncher } from './editors'
 describe('editors', () => {
   const have = new Set(['C:\\bin\\code.cmd', 'C:\\bin\\zed.exe'])
   const env = { PATH: 'C:\\x;C:\\bin', PATHEXT: '.EXE;.CMD' }
@@ -26,5 +26,14 @@ describe('editors', () => {
     expect(isShellSafePath('C:\\Users\\me\\my project')).toBe(true)
     expect(isShellSafePath('C:\\a&calc')).toBe(false)
     expect(isShellSafePath('C:\\a"b')).toBe(false)
+  })
+  it('returns native icons for installed apps without sharing their paths or dropping failed lookups', async () => {
+    const icon = 'data:image/png;base64,AAAA'
+    const entries = await editorMenu({ ...env, SystemRoot:'C:\\Windows' }, 'win32', async file => {
+      if (file === 'C:\\Windows\\explorer.exe') return icon
+      throw new Error('Icon not found')
+    }, file => have.has(file))
+    expect(entries).toEqual([{id:'vscode',label:'VS Code'}, {id:'zed',label:'Zed'}, {id:'file-manager',label:'File Explorer',icon}])
+    expect(await editorMenu(env, 'win32', async () => 'https://example.org/icon', file => have.has(file))).toEqual(probeEditors(env, 'win32', file => have.has(file)))
   })
 })

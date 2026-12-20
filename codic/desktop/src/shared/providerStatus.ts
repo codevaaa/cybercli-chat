@@ -1,6 +1,7 @@
 export type ProviderLevel = 'ok' | 'degraded' | 'down' | 'unknown'
 
 export interface ProviderStatusSummary {
+  autoOnly?: boolean
   level: ProviderLevel
   affected: Array<{ name: string; reason: string }>
   message: string
@@ -26,10 +27,10 @@ export function summarizeProviderStatus(payload: unknown): ProviderStatusSummary
     return { level: 'down', affected, message: 'Codeva services are having an outage. New tasks may fail until it is resolved. See the status page.' }
   }
   if (p.routing?.automatic === 'unavailable') {
-    return { level: 'degraded', affected, message: 'Auto is paused after repeated provider failures. Choose another model or try again later.' }
+    return { level: 'degraded', autoOnly: true, affected, message: 'Auto is paused after repeated provider failures. Choose another model or try again later.' }
   }
   if (p.routing?.automatic === 'unconfigured') {
-    return { level: 'degraded', affected, message: 'Auto has no configured model. Choose a connected provider in Settings or ask the server admin to enable an automatic route.' }
+    return { level: 'degraded', autoOnly: true, affected, message: 'Auto has no configured model. Choose a connected provider in Settings or ask the server admin to enable an automatic route.' }
   }
   if (affected.length || p.overall === 'degraded') {
     const names = affected.map((a) => a.name)

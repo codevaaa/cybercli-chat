@@ -491,6 +491,7 @@ test('packaged workbench sends voice and selected project context, reviews and a
   await expect(chat.getByText('Fixture draft created', { exact: true })).toBeVisible({ timeout: 15000 })
   expect(readFileSync(path.join(scratch, 'review.txt'), 'utf8')).toBe('Checked by Codic')
   await page.screenshot({ path: path.join(shots, 'review-complete.png') })
+  expect(await page.evaluate(()=>window.codic.snapshots.list())).toHaveLength(0)
   await chat.getByRole('button',{name:'Snapshot',exact:true}).click()
   await expect.poll(async () => page.evaluate(()=>window.codic.snapshots.list())).toHaveLength(1)
   const [saved] = await page.evaluate(()=>window.codic.snapshots.list())
@@ -533,14 +534,26 @@ test('packaged workbench sends voice and selected project context, reviews and a
   await expect(page.locator('.cx-turn-preview')).toBeVisible()
   await page.screenshot({path:path.join(shots,'timeline.png')})
   page.setDefaultTimeout(7000)
+  let guideRequests = 0
   let partialRequests = 0
   const local=createServer(async(req,res)=>{
+    if(req.url==='/article'){
+      res.writeHead(200,{'Content-Type':'text/html'})
+      res.end('<!doctype html><title>Local article</title><main>Ferns need indirect light.</main>')
+      return
+    }
     if(req.headers.authorization!=='Bearer local-fixture') {res.writeHead(401);res.end();return}
     if(req.url==='/v1/models'){res.end(JSON.stringify({data:[{id:'fixture-model',context_length:65536}]}));return}
     let body=''
     for await(const part of req) body+=part
     const request=JSON.parse(body)
     if(req.url!=='/v1/chat/completions'||request.model!=='fixture-model'){res.writeHead(400);res.end();return}
+    if (JSON.stringify(request.messages).includes('Ferns need indirect light.') && !request.tools) {
+      guideRequests++
+      res.writeHead(200,{'Content-Type':'text/event-stream'})
+      res.end('data: '+JSON.stringify({choices:[{delta:{content:'Indirect light'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n')
+      return
+    }
     if (JSON.stringify(request.messages).includes('Exercise interrupted stream')) {
       partialRequests++
       res.writeHead(200,{'Content-Type':'text/event-stream'})
@@ -642,6 +655,27 @@ test('packaged workbench sends voice and selected project context, reviews and a
       return (await response.json()).totals
     }).toEqual({requests:2,inputTokens:24,outputTokens:8})
     await page.screenshot({path:path.join(shots,'endpoint-chat.png')})
+    await expect(composer.locator('.cx-notice[data-level]')).toHaveCount(0)
+    // Confirm the original destination, then navigate the same tab to our local fixture.
+    await message.fill('could you plz open the web insdie you and serch for example.invalid')
+    await composer.getByRole('button',{name:'Submit message'}).click()
+    const pageGuide=page.getByRole('region',{name:'Browser guide'})
+    await expect(pageGuide).toContainText('fixture-model')
+    await expect(page.locator('.cx-tab.active')).toContainText('example.invalid')
+    const guideAddress=page.getByRole('textbox',{name:'Address'})
+    await guideAddress.fill('http://127.0.0.1:'+address.port+'/article')
+    await guideAddress.press('Enter')
+    await expect(page.locator('.cx-tab.active')).toContainText('Local article')
+    await pageGuide.getByRole('button',{name:'Preview text'}).click()
+    await expect(pageGuide).toContainText('Ferns need indirect light.')
+    expect(guideRequests).toBe(0)
+    await pageGuide.getByLabel('Browser question').fill('How much light?')
+    await pageGuide.getByRole('button',{name:'Send'}).click()
+    await expect(pageGuide.getByRole('status')).toContainText('Indirect light')
+    expect(guideRequests).toBe(1)
+    await page.getByRole('button',{name:'Close Local article'}).click()
+    await expect(message).toBeVisible()
+    expect(await page.evaluate(()=>window.codic.snapshots.list())).toHaveLength(1)
     await message.fill('Exercise interrupted stream')
     await composer.getByRole('button',{name:'Submit message'}).click()
     await expect(chat.getByRole('alert').filter({hasText:'partial reply'})).toBeVisible()

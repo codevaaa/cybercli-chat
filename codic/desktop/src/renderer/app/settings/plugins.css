@@ -1,0 +1,32 @@
+.cx-settings-content > .cx-plugins { max-width:960px; margin-block:18px; overflow-wrap:anywhere; }
+.cx-plugins-toolbar,.cx-plugins-toolbar > div,.cx-plugins-buttons,.cx-plugins nav {
+  display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+}
+.cx-plugins-toolbar { justify-content:space-between; margin-bottom:14px; }
+.cx-plugins-toolbar .cx-button[aria-pressed="false"] { background:none; border-color:transparent; color:var(--cx-muted); }
+.cx-plugins-search { position:relative; display:flex; align-items:center; }
+.cx-plugins-search svg { position:absolute; left:12px; pointer-events:none; color:var(--cx-muted); }
+.cx-plugins-search .cx-input { width:100%; padding:9px 12px 9px 38px; }
+.cx-plugins-grid {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr)); gap:12px; align-items:start;
+}
+.cx-plugins-grid article {
+  display:flex; flex-direction:column; gap:13px; min-width:0; padding:17px;
+  background:var(--cx-surface); border:1px solid var(--cx-border); border-radius:var(--cx-radius-md);
+}
+.cx-plugins-grid article:has(form) { border-color:var(--cx-accent); }
+.cx-plugins-grid header { display:flex; align-items:center; gap:10px; }
+.cx-plugins-grid strong { display:block; }
+.cx-plugins-grid p { margin:0; line-height:1.45; min-height:4.35em; color:var(--cx-muted); }
+.cx-plugins-brand { flex:none; background:white; color:#141414; padding:7px; border-radius:10px; }
+.cx-plugins-brand > span { display:block; width:24px; height:24px; background:currentColor; mask:center/contain no-repeat; }
+.cx-plugins-brand.gitlab { color:#e24329; }
+.cx-plugins-brand.pypi { color:#3776ab; }
+.cx-plugins-brand.npm, .cx-plugins-brand.rubygems { color:#cb3837; }
+.cx-plugins-grid form,.cx-plugins-grid label { display:flex; flex-direction:column; gap:9px; }
+.cx-plugins-grid form { padding-top:14px; border-top:1px solid var(--cx-border); }
+.cx-plugins-grid ul { list-style:none; margin:0; padding:0; user-select:text; }
+.cx-plugins-grid li { border-top:1px solid var(--cx-border); padding-block:7px; }
+.cx-plugins nav { margin-top:20px; gap:16px; }
+.cx-plugins nav a { color:var(--cx-muted); text-underline-offset:4px; }
+.cx-plugins nav a:hover { color:var(--cx-fg); }

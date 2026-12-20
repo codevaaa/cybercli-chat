@@ -153,7 +153,6 @@ export const DESKTOP_SETTINGS: readonly SettingDef[] = [
   def('pet-visibility', 'persisted-atom', 'read-write', 'always-visible', oneOf('always-visible', 'on-demand'), 'Whether the companion stays visible'),
   // Snapshots (SnapShots settings page)
   def('snapshotFormat', 'persisted-atom', 'read-write', 'png', oneOf('png', 'jpeg', 'markdown'), 'Format used when saving a workspace snapshot'),
-  def('snapshotAutoCapture', 'persisted-atom', 'read-write', false, bool, 'Capture a snapshot automatically when a turn finishes'),
   // Hooks, environments and personalisation live in config.toml and project files, not here.
 ]
 

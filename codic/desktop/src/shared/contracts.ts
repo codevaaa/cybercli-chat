@@ -2,7 +2,7 @@ import type { PetLibrary } from './pets.js'
 export type CompanionState = { enabled:boolean; activity:CompanionActivity; library:PetLibrary; shortcut:string | null }
 export type BrowserReading = { text:string; links:string[] }
 export type BrowserSuggestion = { answer:string; link?:number; destination?:string }
-export type BrowserGuideCommand = {type:'read'|'cancel'} | {type:'ask'; question:string; reading:BrowserReading} | {type:'follow'; destination:string}
+export type BrowserGuideCommand = {type:'read'|'cancel'} | {type:'ask'; model?:string; question:string; reading:BrowserReading} | {type:'follow'; destination:string}
 export type BrowserGuideResult = {reading?: BrowserReading; suggestion?: BrowserSuggestion}
 export type BrowserCommand =
   | { type: 'navigate'; url: string; private: boolean; profile?:string }
@@ -225,7 +225,7 @@ export interface GithubConnectionInfo { connected: boolean; login: string | null
 export interface GithubPullSummary { number: number; title: string; state: 'open' | 'closed' | 'merged'; draft: boolean; author: string; updatedAt: string; url: string; headRef: string; baseRef: string }
 export interface GithubPullFile { filename: string; status: string; additions: number; deletions: number; patch: string | null }
 export interface GithubPullDetail extends GithubPullSummary { body: string; additions: number; deletions: number; changedFiles: number; mergeable: boolean | null; files: GithubPullFile[] }
-export interface CodicEditorInfo { id: string; label: string }
+export interface CodicEditorInfo { id: string; label: string; icon?: string }
 export interface CodicSearchHit { file: string; line: number; text: string }
 export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/codic/account' | '/community' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
 export interface CodicBridge {

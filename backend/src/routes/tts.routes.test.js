@@ -33,6 +33,7 @@ const app = express()
 app.use(express.json({ limit: '10mb' }))
 app.use('/api/v1/tts', (await import('./tts.routes.js')).default)
 const transcribe = () => request(app).post('/api/v1/tts/stt').set('Authorization', 'Bearer demo')
+const speak = () => request(app).post('/api/v1/tts').set('Authorization', 'Bearer demo')
 
 function wav(size = 46) {
   const audio = Buffer.alloc(size)
@@ -52,13 +53,17 @@ function wav(size = 46) {
 }
 
 beforeEach(() => {
+  delete process.env.GEMINI_VOICE_API_KEY
+  delete process.env.GEMINI_STT_MODEL
+  delete process.env.GEMINI_TTS_MODEL
   calls.length = 0
   serverKey = 'fixture'
   response = { candidates: [{ content: { parts: [{ text: '  नमस्ते दुनिया\n' }] } }] }
 })
 
 test('speech output still serves WAV and signals browser fallback when unconfigured', async () => {
-  const speak = () => request(app).post('/api/v1/tts')
+  await request(app).post('/api/v1/tts').send({ text: 'hello' }).expect(401)
+  await speak().send({ text: 'a'.repeat(4001) }).expect(413)
   response = { candidates: [{ content: { parts: [{ inlineData: { data: 'AAAAAA==' } }] } }] }
   await speak().send({ text: ' ' }).expect(400)
   await speak().send({ text: {} }).expect(400)
@@ -67,7 +72,9 @@ test('speech output still serves WAV and signals browser fallback when unconfigu
   const spoken = await speak().send({ text: 'hello', speed: 1.25 }).expect('Content-Type', 'audio/wav')
     .expect('Cache-Control', 'private, no-store').expect(200)
   assert.equal(Number(spoken.headers['content-length']), 48)
-  assert.equal(calls[0].input.config.speechConfig.speakingRate, 1.25)
+  assert.equal(calls[0].input.config.speechConfig.speakingRate, undefined)
+  assert.equal(calls[0].input.model, 'gemini-3.1-flash-tts-preview')
+  assert.equal(calls[0].options.httpOptions.apiVersion, 'v1beta')
   serverKey = null
   const result = await speak().send({ text: 'hello' }).expect(503)
   assert.equal(result.body.fallback, 'browser')
@@ -76,7 +83,7 @@ test('speech output still serves WAV and signals browser fallback when unconfigu
 test('speech synthesis masks upstream errors and retains the browser fallback', async () => {
   for (const status of [403, 500]) {
     response = Object.assign(new Error('upstream private detail'), { status })
-    const result = await request(app).post('/api/v1/tts').send({ text: 'hello' }).expect(status === 403 ? 503 : 502)
+    const result = await speak().send({ text: 'hello' }).expect(status === 403 ? 503 : 502)
     assert.equal(result.body.fallback, 'browser')
     assert.doesNotMatch(result.text, /upstream private detail/)
   }
@@ -95,8 +102,8 @@ test('speech input sends the original WAV to Gemini and returns trimmed Unicode 
     .expect(200, { text: 'नमस्ते दुनिया', language: 'auto' })
   assert.equal(calls.length, 1)
   const [{ options, input }] = calls
-  assert.deepEqual(options, { apiKey: serverKey, httpOptions: { timeout: 25000 } })
-  assert.equal(input.model, 'gemini-2.5-flash')
+  assert.deepEqual(options, { apiKey: serverKey, httpOptions: { apiVersion: 'v1beta', timeout: 25000 } })
+  assert.equal(input.model, 'gemini-3.1-flash-lite')
   assert.deepEqual(input.contents[0].parts[0].inlineData, { mimeType: 'audio/wav', data: recording.audio_base64 })
   assert.match(input.contents[0].parts[1].text, /transcribe/i)
 })
@@ -130,5 +137,42 @@ test('speech input allows exactly 6 MiB decoded and rejects one additional byte'
 test('speech input failures never expose the recording or upstream error detail', async () => {
   response = new Error('private diagnostic and provider token')
   await transcribe().send(wav()).expect('Cache-Control', 'private, no-store')
-    .expect(502, { error: 'Speech transcription is temporarily unavailable.' })
+    .expect(502, { error: 'Speech transcription is temporarily unavailable.', fallback: 'browser' })
+})
+
+test('both endpoints respect dedicated credentials and model IDs and never trust a browser key', async () => {
+  process.env.GEMINI_VOICE_API_KEY = 'dedicated'
+  process.env.GEMINI_TTS_MODEL = 'custom-speech'
+  process.env.GEMINI_STT_MODEL = 'custom-transcription'
+  response.candidates[0].content.parts.unshift({ thought: true, text: 'hidden' })
+  await transcribe().send({ mime_type: 'audio/mp4', audio_base64: 'YQ==' }).expect(200, { text: 'नमस्ते दुनिया', language: 'auto' })
+  assert.equal(calls[0].input.contents[0].parts[0].inlineData.mimeType, 'audio/m4a')
+  response = { candidates: [{ content: { parts: [{ inlineData: { data: wav().audio_base64, mimeType: 'audio/wav' } }] } }] }
+  await speak().set('X-Gemini-API-Key', 'dummy').send({ text: 'ok' }).expect(200).expect('Content-Length', '46')
+  assert.deepEqual(calls.map(c => [c.input.model, c.options.apiKey]), [
+    ['custom-transcription', 'dedicated'], ['custom-speech', 'dedicated'],
+  ])
+})
+
+test('quota errors are private and advertise a browser fallback with a retry delay', async () => {
+  response = Object.assign(new Error('private detail'), {status: 429})
+  for (const call of [speak().send({ text: 'ok' }), transcribe().send(wav())]) {
+    const result = await call.expect(429).expect('Retry-After', '60')
+    assert.equal(result.body.fallback, 'browser')
+    assert.doesNotMatch(result.text, /private detail/)
+  }
+})
+
+test('handles the installed SDK string-only quota and credential errors', async () => {
+  response = new Error('got status: 429 Too Many Requests. private data')
+  const result = await transcribe().send(wav()).expect(429).expect('Retry-After', '60')
+  assert.doesNotMatch(result.text, /private data/)
+  response = new Error('got status: 403 Forbidden. private data')
+  await speak().send({ text: 'hello' }).expect(503)
+})
+
+test('invalid provider audio falls back without returning an empty WAV', async () => {
+  await speak().send({ text: 'test' }).expect(502)
+  response = { candidates: [{ content: { parts: [{ inlineData: { data: 'YQ==' } }] } }] }
+  await speak().send({ text: 'test' }).expect(502)
 })

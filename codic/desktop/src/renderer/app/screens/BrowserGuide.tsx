@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { BrowserGuideCommand, BrowserReading, BrowserState, BrowserSuggestion } from '../../../shared/contracts'
 import { Icon } from '../Icon'
 
-export function BrowserGuide({id,page,onClose}:{id:string;page?:BrowserState;onClose():void}) {
+export function BrowserGuide({id,page,onClose,model='auto'}:{model?:string;id:string;page?:BrowserState;onClose():void}) {
   const [question,setQuestion] = useState('')
   const [reading,setReading] = useState<BrowserReading>()
   const [suggestion,setSuggestion] = useState<BrowserSuggestion>()
@@ -42,8 +42,8 @@ export function BrowserGuide({id,page,onClose}:{id:string;page?:BrowserState;onC
     <div><strong>Ask about this page</strong>
       <button type="button" className="cx-link" onClick={onClose} aria-label="Close browser guide"><Icon name="close"/></button>
     </div>
-    <small className="cx-muted">Preview text locally. Sending shares the excerpt, link labels and question with your model and counts toward usage.</small>
-    <form onSubmit={event=>{event.preventDefault(); if(reading && !busy && question.trim()) void run({type:'ask',question,reading})}}>
+    <small className="cx-muted">Preview text locally. Sending shares the excerpt, link labels and question with <strong>{model.replace(/^endpoint:/,'')}</strong> and counts toward usage.</small>
+    <form onSubmit={event=>{event.preventDefault(); if(reading && !busy && question.trim()) void run({type:'ask',question,reading,model})}}>
       <input className="cx-input" placeholder="What would you like to find?" aria-label="Browser question" maxLength={1200} value={question} onChange={e=>setQuestion(e.target.value)} disabled={busy}/>
       {busy ? <button className="cx-button" type="button" onClick={()=>{cancel();setBusy(false);setReading(undefined)}}>Stop</button>
         : <button type="button" className="cx-button" disabled={!page || !!page.loading || !!page.error} onClick={()=>void run({type:'read'})}>{reading?'Refresh excerpt':'Preview text'}</button>}

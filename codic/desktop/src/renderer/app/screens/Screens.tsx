@@ -7,7 +7,6 @@ import { Icon } from '../Icon'
 import { usePopup } from '../usePopup'
 import { useSignedIn } from '../account/AccountChip'
 import { callAppServer, useAppServerQuery } from '../appServerClient'
-import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
 import { Composer, type ComposerSubmit } from '../composer/Composer'
 import { useDraftField } from '../composer/draftState'
 import { threadTitle, toMs, type Thread } from '../protocol'
@@ -149,7 +148,6 @@ export function HomeScreen({tabId = '', browserPreview,onRemovePreview}:{tabId?:
 
           {workspace?.name !== 'Scratchpad' && <button type="button" aria-label="start without a project" title="Start without a project" className="cx-link cx-home-scratch" onClick={() => void startScratch()}><Icon name="compose" size={15}/></button>}
         </div>
-        <ProviderStatusBanner />
         {goalOpen && <section className="cx-card cx-new-goal" aria-label="New chat goal">
           <input className="cx-input" aria-label="Goal" autoFocus value={goalText} onChange={e=>setGoalText(e.target.value)} placeholder="What should this chat accomplish?" maxLength={3000}/>
           <input className="cx-input" aria-label="Credit cap" type="number" min={1} max={MAX_BUDGET_CREDITS} value={cap} onChange={e=>setCap(e.target.value)} placeholder="Optional cap"/>

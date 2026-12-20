@@ -27,7 +27,7 @@ import { toCodicApiPlatform } from './device-platform.js'
 import { type CodicUpdateFeedReadiness, stillEligible, fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule, updateFailureMessage, updateRecovery, acceptsDownload } from './updateFeed.js'
 import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses, countSpawnFailure, workspaceActivity, cancelQueuedCommands } from './workspace-tools.js'
 import { cancelProjectScans, listProjectFiles, resolveInsideProject, scanForWindow, searchProject } from './projectFiles.js'
-import { EDITORS, FILE_MANAGER_ID, isShellSafePath, probeEditors, editorLauncher } from './editors.js'
+import { EDITORS, FILE_MANAGER_ID, isShellSafePath, editorMenu, editorLauncher } from './editors.js'
 import { formatContextFiles, MAX_CONTEXT_FILES, MAX_CONTEXT_TOTAL_BYTES, readSelectedContextFiles, readSelectedContextFolder } from './contextFiles.js'
 import { SecretScanner } from '../../../../cybercoder/packages/codic-runtime/src/shared-bridge.js'
 import { clampCompanionBounds, getInitialCompanionBounds, type CompanionBounds } from './companionWindow.js'
@@ -1158,7 +1158,7 @@ if (!protocolLock) {
         if (error) throw new Error(error)
       }
     })
-    const closeBrowserTabs = installBrowserTabs(assertSignedInSender, { apiBaseUrl:apiBase, getAccessToken:requireFreshToken })
+    const closeBrowserTabs = installBrowserTabs(assertSignedInSender, { apiBaseUrl:apiBase, getAccessToken:requireFreshToken }, providers)
     ipcMain.handle('codic:browser-open', async (event, requestedUrl: unknown) => {
       assertSignedInSender(event)
       const target = typeof requestedUrl === 'string' && requestedUrl ? requestedUrl : 'https://cybermindcli.info/help'
@@ -1770,7 +1770,7 @@ if (!protocolLock) {
     })
     ipcMain.handle('codic:project-probe-editors', (event) => {
       assertSignedInSender(event)
-      return probeEditors(process.env, process.platform)
+      return editorMenu(process.env, process.platform, async file => (await app.getFileIcon(file, { size: 'normal' })).toDataURL())
     })
     ipcMain.handle('codic:project-open-in-editor', async (event, request: unknown) => {
       assertSignedInSender(event)

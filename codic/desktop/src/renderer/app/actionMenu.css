@@ -22,4 +22,5 @@
 .cx-project-card .cx-launcher > button:first-child { flex:1; min-width:0; }
 .cx-project-card .cx-launcher > button:last-child { width:auto; border-left:1px solid var(--cx-border); }
 .cx-launcher svg { flex:none; }
-.cx-action-menu .cx-editor-icon,.cx-project-card .cx-editor-icon { flex:none; width:17px; height:17px; display:grid; place-items:center; border-radius:5px; color:white; font-size:12px; font-weight:700; }
+.cx-editor-icon { flex:none; width:18px; height:18px; object-fit:contain; vertical-align:middle; }
+.cx-topmenu-list .cx-editor-icon { margin-right:8px; }

@@ -18,9 +18,9 @@ export function useProviderStatus(): ProviderStatusSummary | null {
   return status
 }
 
-export function ProviderStatusBanner() {
+export function ProviderStatusBanner({model}:{model?:string|null}) {
   const status = useProviderStatus()
-  if (!status || (status.level !== 'degraded' && status.level !== 'down')) return null
+  if (!status || (status.autoOnly && model && model !== "auto") || (status.level !== 'degraded' && status.level !== 'down')) return null
   return (
     <div className="cx-notice" role="status" data-level={status.level}>
       {status.message}{' '}

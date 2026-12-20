@@ -11,7 +11,6 @@ import { discardFollowUp, resumeFollowUps, useFollowUps, interrupt, readThread, 
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { budgetReached, formatBudget, isValidBudget, MAX_BUDGET_CREDITS, parseGoal, serializeGoal, TOKENS_PER_CREDIT } from '../../../shared/goalLogic'
 import { threadItems, useThreadState } from '../threadStore'
-import { ProviderStatusBanner } from '../status/ProviderStatusBanner'
 import { ApprovalCard, ItemView, itemsToMarkdown, PlanChecklist, UserInputCard } from './ThreadItems'
 
 /** Text an item contributes to find-in-chat. */
@@ -153,27 +152,26 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
       else setNotice(settingsClient.lastError || 'Could not save the goal.')
     })
   }
-  const lastActive = useRef<string | null>(null)
+  const saving = useRef(false)
   const capture = async () => {
     const rect = scrollRef.current?.getBoundingClientRect()
-    if (!rect?.width || !rect.height || document.querySelector('.cx-overlay,.cx-palette,.cx-drawer-backdrop,.cx-modal-backdrop')) return
+    if (saving.current || !rect?.width || !rect.height || document.querySelector('.cx-overlay,.cx-palette,.cx-drawer-backdrop,.cx-modal-backdrop')) return
     try {
+      saving.current = true
       const {x,y,width,height} = rect
       const name = await window.codic.snapshots.capture({ x,y,width,height }, settings.snapshotFormat === 'markdown' ? itemsToMarkdown(allItems) : '')
       setNotice('Saved ' + name)
     } catch (e) { setNotice(e instanceof Error ? e.message : String(e)) }
+    finally { saving.current = false }
   }
   useEffect(() => {
-    const previous = lastActive.current
-    lastActive.current = activeTurn
-    if (previous && !activeTurn && settings.snapshotAutoCapture && state.turnStatus[previous] === 'completed') {
-      const frame = requestAnimationFrame(() => void capture())
-      return () => cancelAnimationFrame(frame)
-    }
-  }, [activeTurn])
+    if (!notice.startsWith('Saved ')) return
+    const timer = window.setTimeout(() => setNotice(''), 3200)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   useEffect(() => {
     const key = (e:KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyS' && scrollRef.current?.closest('[data-active=false]') == null) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.repeat && !e.defaultPrevented && e.code === 'KeyS' && scrollRef.current?.closest('[data-active=false]') == null) {
         e.preventDefault(); void capture()
       }
     }
@@ -279,7 +277,6 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
           {!item.sending && <button type="button" className="cx-link" onClick={() => discardFollowUp(threadId, item.id)}>Remove</button>}
         </div>)}
       </div>}
-      <ProviderStatusBanner />
       <Composer composerRef={recoveryComposer} browserPreview={browserPreview} onRemovePreview={onRemovePreview} onGoal={openGoal} draftKey={threadId} threadModel={thread?.model} cwd={thread?.cwd ?? null} running={!!activeTurn} onSubmit={onSubmit} onSlash={onSlash} onStop={() => void interrupt(threadId).catch((e) => setNotice(String(e.message)))}
         contextUsage={usage ? { used: usage.totalTokens, window: usage.contextWindow } : null} />
     </div>

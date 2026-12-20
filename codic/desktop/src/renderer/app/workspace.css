@@ -334,3 +334,26 @@
 
 .cx-turn-preview { position:fixed; z-index:5; pointer-events:none; transform:translateY(-50%); max-width:min(320px,40vw); overflow:hidden; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow-wrap:anywhere; padding:10px 13px; background:var(--cx-surface); color:var(--cx-fg); border:1px solid var(--cx-border); border-radius:13px; box-shadow:0 6px 18px #0002; font-size:13px; }
 .cx-turn-ticks:has(button:hover) button:not([aria-current]):has(+button:hover) span,.cx-turn-ticks button:hover+button:not([aria-current]) span { width:13px; opacity:.75 }
+
+/* Use the chat width, including when a dock or split view is open. */
+.cx-thread { container: conversation / inline-size; }
+.cx-thread .cx-thread-actions { gap: 2px; }
+.cx-thread .cx-thread-actions button { padding: 5px 7px; border-radius: 7px; }
+.cx-thread .cx-thread-actions button:hover { background: var(--cx-hover); }
+.cx-thread .cx-notice { max-width: min(var(--chat-measure,820px),calc(100% - 20px)); margin: 4px auto; overflow-wrap: anywhere; }
+.cx-shell .cx-composer > .cx-notice { border: 0; background: transparent; font-size: .88em; margin: 0; padding: 4px; }
+.cx-shell .cx-composer { min-width: 0; grid-template-columns: minmax(0,1fr); }
+.cx-shell .cx-composer-right { min-width: 0; max-width: 100%; }
+.cx-shell .cx-output { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cx-thread .cx-cwd, .cx-browser-guide strong { overflow-wrap:anywhere; }
+@container conversation (max-width: 740px) {
+  .cx-thread .cx-thread-head { gap: 4px; padding: 6px 10px; }
+  .cx-thread .cx-thread-cwd { display:none; }
+  .cx-thread .cx-thread-actions { width:100%; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; font-size:.9em; }
+  .cx-thread .cx-thread-title { max-width:100%; }
+}
+@container conversation (max-width: 510px) {
+  .cx-thread .cx-composer-bar { flex-wrap:wrap; }
+  .cx-thread .cx-composer-right { width:100%; }
+  .cx-thread .cx-composer-right .cx-menu-anchor { max-width:calc(100% - 100px); }
+}

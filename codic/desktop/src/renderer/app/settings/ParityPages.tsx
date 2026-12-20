@@ -8,7 +8,8 @@ import type { ScheduledTask } from '../../../shared/contracts'
 import { describeRecurrence, isLocalWebhookUrl, isSecretEnvName } from '../../../shared/scheduleTriggers'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
 import { useProviderStatus } from '../status/ProviderStatusBanner'
-import { McpPage, ProjectSelect, Row, Section, SkillsPage, Unavailable, useProjects } from './SpecialPages'
+import { ProjectSelect, Row, Section, Unavailable, useProjects } from './SpecialPages'
+export { PluginsPage } from './PluginsPage'
 
 const set = (patch: Record<string, unknown>) => void settingsClient.set(patch)
 
@@ -74,7 +75,6 @@ export function ProjectPage() {
 export function SnapshotsPage() {
   const values = useDesktopSettings()
   const format = typeof values.snapshotFormat === 'string' ? values.snapshotFormat : 'png'
-  const auto = values.snapshotAutoCapture === true
   const [recent,setRecent] = useState<string[]>([])
   const [error,setError] = useState('')
   const show = (file?:string) => void window.codic.snapshots.show(file).catch(e=>setError(e.message))
@@ -84,13 +84,12 @@ export function SnapshotsPage() {
   },[])
   return (
     <>
-      <Section title="Snapshots" hint="Use Snapshot or Ctrl+Shift+S in a chat. Images capture the visible transcript. Markdown saves the conversation text locally.">
+      <Section title="Snapshots" hint="Snapshots are manual. Use Snapshot or Ctrl+Shift+S in a chat. Images capture the visible transcript. Markdown saves the conversation text locally.">
         <Row label="Format">
           <select className="cx-select" aria-label="Snapshot format" value={format} onChange={(e) => set({ snapshotFormat: e.target.value })}>
             <option value="png">PNG image</option><option value="jpeg">JPEG image</option><option value="markdown">Markdown transcript</option>
           </select>
         </Row>
-        <Row label="Capture after each turn" desc="Save the visible chat on this device when a turn completes."><Switch checked={auto} label="Capture after each turn" onToggle={() => set({ snapshotAutoCapture: !auto })} /></Row>
         <Row label="Snapshot folder" desc="Snapshots are written to the Codic data folder."><button type="button" className="cx-button" disabled={!window.codic?.snapshots} onClick={() => show()}>Open folder</button></Row>
       </Section>
       <Section title="Recent snapshots">
@@ -218,16 +217,6 @@ export function IntegrationsPage() {
         <Devices key={msg}/>
       </Section>
       {msg && <p role="status" className="cx-muted">{msg}</p>}
-    </>
-  )
-}
-
-export function PluginsPage() {
-  return (
-    <>
-      <p className="cx-muted">Extend Codic with MCP servers and skills. MCP servers add tools the agent can call; skills add reusable instructions you mention with $name.</p>
-      <McpPage />
-      <SkillsPage />
     </>
   )
 }

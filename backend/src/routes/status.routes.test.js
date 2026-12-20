@@ -4,6 +4,7 @@ import express from 'express'
 import request from 'supertest'
 import { startProviderCanaries } from '../services/llm/providerCanary.js'
 import { providerDefinitions } from '../services/llm/browserProviders.js'
+import { beginGeneration } from '../services/llm/modelMetrics.js'
 
 // Isolate the catalog from the operator's shell. Node runs each test file in a
 // separate process. Do not initialize provider clients or load credential files.
@@ -47,6 +48,7 @@ mock.module('mongoose', {
 mock.module('../services/llm/keyPool.js', {
   namedExports: {
     getKey: provider => providerKeys.get(provider) || null,
+    hasKeys: provider => providerKeys.has(provider),
     getPoolStats: () => poolStats,
   },
 })
@@ -58,6 +60,25 @@ process.env.SUPABASE_SERVICE_KEY = 'test-service-key'
 const { default: statusRouter } = await import('./status.routes.js')
 const app = express()
 app.use('/status', statusRouter)
+
+test('model traffic is observed locally and projected onto configured public models only', async t => {
+  const fetches = t.mock.method(globalThis, 'fetch', async () => new Response('{}'))
+  const empty = await request(app).get('/status/models').expect(200)
+  assert.deepEqual(empty.body.models, [])
+  assert.equal(empty.body.totals.latencyMs, null)
+  process.env.SEEK100_API_KEY = 'test-credential'
+  t.after(() => { delete process.env.SEEK100_API_KEY })
+  beginGeneration('seek100', 'deepseek-v4.1-flash-free')(true)
+  beginGeneration('seek100', 'private-model')(true)
+  const response = await request(app).get('/status/models').expect(200)
+  assert.equal(response.headers['cache-control'], 'no-store')
+  assert.equal(response.body.models.length, 1)
+  assert.equal(response.body.models[0].rpm, 1)
+  assert.equal(response.body.totals.completed, 1)
+  assert.equal(response.body.routing.automatic, 'configured')
+  assert.doesNotMatch(response.text, /private-model|test-credential|API_KEY|https:/)
+  assert.equal(fetches.mock.callCount(), 0)
+})
 
 test('public status distinguishes provider configuration from completion availability', async () => {
   const originalFetch = globalThis.fetch
