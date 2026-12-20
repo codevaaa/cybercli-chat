@@ -10,7 +10,7 @@ export function useTTS() {
     speed: tts.currentSpeed,
     pitch: tts.currentPitch
   })
-  const [geminiApiKey, setGeminiApiKey] = useState(localStorage.getItem('gemini_api_key') || '')
+  const [fallback, setFallback] = useState(false)
 
   useEffect(() => {
     // Sync settings from local storage to tts service
@@ -35,6 +35,7 @@ export function useTTS() {
     tts.onStateChange = (state) => {
       setIsPlaying(state.isPlaying)
       setIsLoading(state.isLoading)
+      setFallback(state.fallback)
     }
 
     return () => {
@@ -77,11 +78,6 @@ export function useTTS() {
     setVoiceSettings(prev => ({ ...prev, pitch }))
   }, [])
 
-  const updateGeminiApiKey = useCallback((key) => {
-    localStorage.setItem('gemini_api_key', key)
-    setGeminiApiKey(key)
-  }, [])
-
   const getAvailableProviders = useCallback(() => tts.getProviders(), [])
   const getAvailableVoices = useCallback(provider => tts.getVoices(provider), [])
 
@@ -101,14 +97,13 @@ export function useTTS() {
     currentVoice: voiceSettings.voice,
     speed: voiceSettings.speed,
     pitch: voiceSettings.pitch,
-    geminiApiKey,
+    fallback,
     voices: getAvailableVoices(voiceSettings.provider),
     providers: getAvailableProviders(),
     updateProvider,
     updateVoice,
     updateSpeed,
     updatePitch,
-    updateGeminiApiKey,
     voiceSettings,
     updateVoiceSettings,
     getAvailableProviders,

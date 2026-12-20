@@ -315,7 +315,7 @@ export default function DownloadCodicPage() {
         <aside aria-label="Release verification" className="mt-6 rounded-2xl border border-white/10 p-5 text-sm text-[#d3d3ca] sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="flex items-center gap-2 font-medium text-white"><ShieldCheck className="text-[#d99575]" size={18}/> Verify your download</h3>
-            <a className="inline-flex items-center gap-1 text-[#f3bd9e] hover:underline" href="https://github.com/codevaaa/cybercli-chat/blob/main/docs/codic/releases.md" target="_blank" rel="noreferrer">Build records and known issues <ArrowUpRight size={15}/></a>
+            <a className="inline-flex items-center gap-1 text-[#f3bd9e] hover:underline" href="#codic-preview">Installation and verification <ArrowUpRight size={15}/></a>
           </div>
           <p className="mt-3 max-w-3xl leading-relaxed">Choose your processor, compare the SHA-256 checksum and check the publisher in your operating system. The unsigned public preview above is separate from this signed release channel.</p>
           <details className="mt-4 border-t border-white/10 pt-3">

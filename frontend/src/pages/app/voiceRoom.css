@@ -112,6 +112,9 @@
 .cv-room aside { gap: 12px; background: #201f1e; padding: clamp(18px,2.25vw,30px); }
 .cv-room aside h2 { font-size: 21px; font-weight: 600; letter-spacing: -.025em; }
 .cv-room aside h2+p { margin: -8px 0 10px; }
+.cv-room-source { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.cv-room-source button[aria-pressed=true] { border-color: var(--tint); background: var(--wash); }
+.cv-room-source + p { font-size: 13px; }
 .cv-room aside .cv-room-choice { padding: 14px 12px; gap: 12px; text-align: left; }
 .cv-room .cv-room-choice i { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; }
 .cv-room .cv-room-choice span { flex: 1; font-size: 15px; }

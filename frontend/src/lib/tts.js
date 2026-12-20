@@ -1,4 +1,4 @@
-import { API_BASE } from './api.js'
+import { API_BASE, getFreshToken } from './api.js'
 
 const TTS_PROVIDERS = {
   gemini: {
@@ -13,7 +13,7 @@ const TTS_PROVIDERS = {
   },
   browser: {
     name: 'Browser Native',
-    description: 'Browser built-in TTS (Web Speech API) - free, no internet',
+    description: 'Browser speech synthesis • availability depends on your device',
     voices: [], // Will be loaded from browser
   },
 }
@@ -26,7 +26,8 @@ class TTSService {
     this.currentSpeed = 1.15 // Fast but natural human speed
     this.currentPitch = 1.0 // Natural pitch
     this.browserVoices = []
-    this.geminiApiKey = null
+    this.retryAt = 0
+    this.fallback = false
 
     // Prefetching & Playback Queue
     this.queue = []
@@ -55,7 +56,8 @@ class TTSService {
       const isActuallyPlaying = this.isPlaying || (this.queue.length > 0)
       this.onStateChange({
         isPlaying: isActuallyPlaying,
-        isLoading: this.isFetching && !this.isPlaying
+        isLoading: this.isFetching && !this.isPlaying,
+        fallback: this.fallback && this.currentProvider === 'gemini'
       })
     }
   }
@@ -85,10 +87,6 @@ class TTSService {
     this.currentPitch = Math.min(Math.max(pitch, 0.5), 2.0)
   }
 
-  setGeminiApiKey(key) {
-    this.geminiApiKey = key
-  }
-
   getVoices(provider = this.currentProvider) {
     if (provider === 'gemini') {
       return TTS_PROVIDERS.gemini.voices
@@ -111,44 +109,36 @@ class TTSService {
   }
 
   async fetchGeminiAudio(text) {
-    if (this.stopped) return null
+    if (this.stopped || Date.now() < this.retryAt) return null
     const controller = new AbortController()
     this.activeFetchController = controller
     try {
-      const token = localStorage.getItem('sb-access-token')
-      const clientKey = this.geminiApiKey || localStorage.getItem('client_gemini_api_key')
+      const token = await getFreshToken()
+      if (!token || controller.signal.aborted) return null
 
       const response = await fetch(`${API_BASE}/tts`, {
         method: 'POST',
         signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...(clientKey ? { 'X-Gemini-API-Key': clientKey } : {}),
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           text,
           voice_id: this.currentVoice || 'gemini_female',
-          speed: this.currentSpeed,
         }),
       })
 
-      // If backend signals browser fallback (no Gemini key), switch provider automatically
-      if (response.status === 503) {
-        const data = await response.json().catch(() => ({}))
-        if (data.fallback === 'browser') {
-          console.warn('[TTS] Gemini key unavailable — switching to browser TTS permanently')
-          this.currentProvider = 'browser'
-          this._notifyState()
-          return null  // null signals caller to use browser TTS
-        }
+      if ([429, 502, 503].includes(response.status)) {
+        const seconds = Number(response.headers.get('Retry-After')) || 60
+        this.retryAt = Date.now() + 1000 * Math.min(600, Math.max(1, seconds))
+        return null
       }
 
       if (!response.ok) throw new Error(`Gemini TTS API status ${response.status}`)
       return await response.blob()
     } catch (error) {
       if (error?.name === 'AbortError' || this.stopped) return null
-      console.error('Gemini TTS fetch error:', error)
       throw error
     } finally {
       if (this.activeFetchController === controller) this.activeFetchController = null
@@ -216,6 +206,7 @@ class TTSService {
     const wavBlob = new Blob([audioBlob], { type: 'audio/wav' })
     const audioUrl = URL.createObjectURL(wavBlob)
     const audio = new Audio(audioUrl)
+    audio.playbackRate = this.currentSpeed
     this.activeAudio = audio
     this.activeAudioUrl = audioUrl
 
@@ -224,9 +215,9 @@ class TTSService {
         URL.revokeObjectURL(audioUrl)
         if (this.activeAudio === audio) { this.activeAudio = null; this.activeAudioUrl = null }
       }
-      audio.onended = () => { cleanup(); resolve() }
-      audio.onerror = () => { cleanup(); resolve() }
-      audio.play().catch(() => { cleanup(); resolve() })
+      audio.onended = () => { cleanup(); resolve(true) }
+      audio.onerror = () => { cleanup(); resolve(false) }
+      audio.play().catch(() => { cleanup(); resolve(false) })
     })
   }
 
@@ -251,12 +242,8 @@ class TTSService {
     this._notifyState()
     try {
       const blob = await this.fetchGeminiAudio(item.text)
-      if (blob === null && this.currentProvider === 'browser') {
-        // Backend switched us to browser — mark as error so _drainPlayback uses browser
-        item.error = true
-      } else {
-        item.blob = blob
-      }
+      item.error = !blob?.size
+      item.blob = item.error ? null : blob
     } catch {
       item.error = true
     } finally {
@@ -292,18 +279,25 @@ class TTSService {
     }
 
     if (item.blob) {
+      this.fallback = false
       this.isPlaying = true
       this._notifyState()
       this.queue.shift()
       // Start prefetching the next item immediately while this plays
       this._prefetchNext()
-      await this.playAudio(item.blob)
+      const played = await this.playAudio(item.blob)
+      if (!played && generation === this.generation) {
+        this.fallback = true
+        this._notifyState()
+        await this.speakWithBrowser(item.text)
+      }
       if (generation !== this.generation) return
       this.isPlaying = false
       this._notifyState()
       if (!this.stopped) this._drainPlayback()
     } else if (item.error) {
       // Fallback to browser TTS
+      this.fallback = true
       this.isPlaying = true
       this._notifyState()
       this.queue.shift()
@@ -322,6 +316,7 @@ class TTSService {
   }
 
   stop() {
+    this.fallback = false
     this.generation++
     this.stopped = true
     this.queue = []

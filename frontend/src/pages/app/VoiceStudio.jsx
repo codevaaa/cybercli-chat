@@ -11,7 +11,7 @@ export default function VoiceStudio({settings=false}) {
   const [index,select]=useState(savedVoiceIndex)
   const [sample,setSample]=useState('Welcome to Codeva. What would you like to work on today?')
   const [,refresh]=useState(0)
-  const {voiceSettings:voice,providers,voices,updateVoiceSettings:update,getAvailableVoices,speak,stop,isPlaying,isLoading}=useTTS()
+  const {voiceSettings:voice,providers,voices,updateVoiceSettings:update,getAvailableVoices,speak,stop,isPlaying,isLoading,fallback}=useTTS()
   const busy=isPlaying || isLoading
   const active=VOICE_MODELS[index]
   useEffect(()=>{
@@ -49,6 +49,7 @@ export default function VoiceStudio({settings=false}) {
             {Array.from({length:17},(_,i)=><i key={i} style={{height:12+48*Math.abs(Math.cos(i*1.8))+'px',animationDelay:-i*.21+'s'}}/>)}
           </div>
           <h2>{settings?'Read aloud':active.label}</h2>
+          {fallback && <p role="status">Gemini audio unavailable. Using browser speech where supported.</p>}
           <button onClick={preview} disabled={!sample.trim() || (settings && voice.provider==='browser' && !voices.length)}>
             {busy?<Square size={14}/>:<Play size={14}/>} {busy?'Stop preview':'Preview voice'}
           </button>

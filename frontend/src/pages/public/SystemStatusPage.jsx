@@ -1,65 +1,142 @@
-import {useState} from 'react'
-import {useQuery} from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { Activity, ArrowUpRight, CheckCircle2, Clock3, Pause, Play, RefreshCw, Search, Waypoints } from 'lucide-react'
+import SEOHead from '@components/seo/SEOHead'
 import api from '../../lib/api'
-import {Atlas,Group,Paths} from './Atlas'
+import './systemStatus.css'
 
-function useSnapshot(path){
-  return useQuery({queryKey:['service-directory',path],queryFn:async({signal})=>(await api.get(path,{signal})).data,
-    staleTime:55000,refetchInterval:60000,refetchIntervalInBackground:false,retry:1})
+function useSnapshot(path, interval, paused) {
+  return useQuery({
+    queryKey: ['service-activity', path],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get(path, { signal })
+      if (!data?.timestamp || (path === '/status/models' && (!Array.isArray(data.models) || !data.totals))) {
+        throw new Error('Missing service data')
+      }
+      return data
+    },
+    staleTime: interval - 1000,
+    refetchInterval: paused ? false : interval,
+    refetchOnWindowFocus: !paused,
+    refetchOnReconnect: !paused,
+    refetchIntervalInBackground: false,
+    retry: 1,
+  })
 }
-const readable = value => String(value||'unknown').replaceAll('_',' ')
-const latency = value => Number.isFinite(value) ? value+' ms' : '—'
 
-export default function SystemStatusPage(){
-  const health=useSnapshot('/status')
-  const catalog=useSnapshot('/models')
-  const [query,setQuery]=useState('')
-  const [filter,setFilter]=useState('All')
-  const data=health.data
-  const providers=(data?.clusters||[]).map(p=>({...p,models:(catalog.data?.models||[]).filter(m=>[p.provider,p.name].some(name=>name.toLowerCase()===m.provider?.toLowerCase()))}))
-  const matches=providers.filter(p=> (filter==='All'||(filter==='Configured'?p.configured===true:p.status==='degraded')) &&
-    [p.name,p.provider,...p.models.flatMap(m=>[m.name,m.id])].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-  const busy=health.isFetching||catalog.isFetching
-  return <Atlas category="Operations / Service health" title="Providers & status" art="stack" path="/status"
-    summary="Check the services behind a conversation, find a model and see when its provider last responded."
-    actions={[['Model catalog','/models'],['Get help','/help']]}>
-    <Group title="Automatic model routing">
-      <div role="status">
-        {catalog.isError ? 'Model catalog unavailable. Refresh to check routing.' :
-          !Array.isArray(catalog.data?.routing?.automatic) ? 'Checking configuration…' :
-          catalog.data.routing.automatic.length ? <>
-            <strong>Default · {catalog.data.routing.defaultModel}</strong>
-            <p>{catalog.data.routing.automatic.length} automatic routes configured. A live reply has not been verified by this check.</p>
-          </> : catalog.data.routing.status === 'unavailable' ? <>
-            <strong className="at-note">Automatic routing paused</strong>
-            <p>Recent test requests failed. Choose another provider manually while the service checks for recovery.</p>
-          </> : <>
-            <strong className="at-note">No automatic model is configured</strong>
-            <p>Choose a connected provider manually. Administrators can enable an eligible free model in the server environment and verify it with a test prompt.</p>
-          </>}
+const duration = ms => !Number.isFinite(ms) ? '—' : ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s'
+const count = value => Number.isFinite(value) ? value.toLocaleString() : '—'
+const time = stamp => new Date(stamp).toLocaleTimeString()
+const serviceNames = { api: 'Codeva API', mongodb: 'Database', supabase: 'Account services' }
+
+function Traffic({ activity, peak }) {
+  return <span className="ms-chart" role="img" aria-label={'Requests by minute, oldest first. ' + activity.join(', ')}>
+    {activity.map((value, i) => <i key={i} title={value + ' requests'} style={{ '--level': value / peak }} />)}
+  </span>
+}
+
+function ModelBoard({ models }) {
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('All')
+  const filters = {
+    All: () => true,
+    Active: model => model.completed + model.failed > 0,
+    'With errors': model => model.failed > 0,
+    Auto: model => model.automatic,
+  }
+  const matches = models.filter(model => filters[filter](model) &&
+    [model.provider, model.model, model.id].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+  const peak = Math.max(1, ...models.flatMap(model => model.activity))
+
+  if (!models.length) return <section id="providers" className="ms-board ms-offline" aria-labelledby="ms-disabled">
+    <Waypoints size={28} aria-hidden="true" />
+    <div>
+      <h2 id="ms-disabled">Hosted chat is unavailable</h2>
+      <p>No public chat models are connected to this server. Activity and latency will appear here when a model is connected.</p>
+      <p>In Codic, you can still use your own model. Open Settings → Providers → Add provider and choose Custom API Endpoint.</p>
+    </div>
+    <Link to="/help">Get help <ArrowUpRight size={16} aria-hidden="true" /></Link>
+  </section>
+  return <section id="providers" className="ms-board" aria-labelledby="ms-models">
+    <div className="ms-heading">
+      <h2 id="ms-models">Model activity <small>{matches.length} / {models.length}</small></h2>
+      <label className="ms-search"><Search size={17} aria-hidden="true" />
+        <input type="search" value={search} placeholder="Find model or provider" aria-label="Find model or provider" onChange={e => setSearch(e.target.value)} />
+      </label>
+    </div>
+    <div className="ms-filters" role="group" aria-label="Filter models">
+      {Object.keys(filters).map(key => <button key={key} aria-pressed={key === filter} onClick={() => setFilter(key)}>{key}</button>)}
+    </div>
+    {!matches.length ? <p className="ms-message" role="status">No matching models. <button onClick={() => { setFilter('All'); setSearch('') }}>Clear filters</button></p> :
+        <table aria-label="Completed model requests">
+          <thead><tr><th>Model</th><th>Last 5 min</th><th>RPM</th><th>Avg. latency</th><th>Replies</th><th>Errors</th></tr></thead>
+          <tbody>{matches.map(model => <tr key={model.id}>
+            <th scope="row"><span>{model.model}</span><small>{model.provider}{model.automatic && <em>Auto</em>}</small></th>
+            <td><Traffic activity={model.activity} peak={peak} /></td>
+            <td data-label="RPM">{count(model.rpm)}</td>
+            <td data-label="Avg. latency">{duration(model.latencyMs)}</td>
+            <td data-label="Replies">{count(model.completed)}</td>
+            <td data-label="Errors" className={model.failed ? 'ms-warn' : ''}>{count(model.failed)}</td>
+          </tr>)}</tbody>
+        </table>}
+    <p className="ms-caption">Each bar shows one minute of requests, oldest first. RPM counts replies and failures in the last 60 seconds. Latency measures successful requests from dispatch to the end of generation. A dash means no measurement.</p>
+  </section>
+}
+
+export default function SystemStatusPage() {
+  const [paused, setPaused] = useState(false)
+  const metrics = useSnapshot('/status/models', 15000, paused)
+  const health = useSnapshot('/status', 60000, paused)
+  const { models, totals, timestamp, routing } = metrics.data || {}
+  const pending = metrics.isFetching || health.isFetching
+  const services = health.data?.infrastructure || {}
+  const attempts = totals && totals.completed + totals.failed
+  const indicators = [
+    [Activity, 'Requests / min', count(totals?.rpm), 'Last 60 seconds'],
+    [Clock3, 'Avg. latency', duration(totals?.latencyMs), 'Full reply · 5 min'],
+    [CheckCircle2, 'Success rate', attempts ? (totals.completed / attempts * 100).toFixed(1) + '%' : '—', attempts ? count(attempts) + ' attempts · 5 min' : 'No recent samples'],
+    [Waypoints, 'Auto routes', count(routing?.automaticCount), routing?.automatic === 'unavailable' ? 'Temporarily paused' : 'Eligible models'],
+  ]
+  return <div className="model-status">
+    <SEOHead title="Model status" description="Track recent Codeva request volume, response times and service health." path="/status" />
+    <header>
+      <div>
+        <span className="ms-kicker">Codeva / Operations</span>
+        <h1>Model status</h1>
+        <p>Generation activity on the API instance serving this page.</p>
       </div>
-    </Group>
-    <Group title="Infrastructure">
-      <div role="status">{health.isError?'Refresh failed. Any visible readings are from the last successful check.':data?
-        'Checked '+new Date(data.timestamp).toLocaleString()+' · '+(data.overall==='unknown'?'End-to-end health unverified':readable(data.overall)):'Checking services…'}</div>
-      <div className="at-tabs"><button disabled={busy} onClick={()=>{health.refetch();catalog.refetch()}}>{busy?'Checking…':'Refresh'}</button><small>Results cached for one minute</small></div>
-      {Object.entries(data?.infrastructure||{}).map(([key,value])=><div className="at-row" key={key}>
-        <strong>{{api:'Codeva API',mongodb:'Database',supabase:'Account services'}[key]||key}</strong>
-        <span className={value.status==='operational'?'at-good':'at-note'}>{readable(value.status)}</span><code>{latency(value.latency)}</code>
+      <div className="ms-controls">
+        <button onClick={() => setPaused(value => !value)}>{paused ? <Play size={15} /> : <Pause size={15} />}{paused ? 'Resume updates' : 'Pause updates'}</button>
+        <button disabled={pending} onClick={() => { metrics.refetch(); health.refetch() }}><RefreshCw size={15} />Refresh</button>
+      </div>
+    </header>
+    <div className="ms-stamp" data-running={Boolean(timestamp && !metrics.isError && !paused)}>
+      <i />{timestamp ? 'Sampled ' + time(timestamp) : metrics.isError ? 'Data unavailable' : 'Fetching activity…'}
+      {paused ? ' · Updates paused' : !metrics.isError && ' · Every 15 seconds'}
+    </div>
+    {metrics.isError && <p className="ms-message ms-warn" role="alert">Model activity could not be refreshed. {timestamp ? 'Showing the last successful sample.' : 'Try again in a moment.'}</p>}
+    <dl className="ms-totals">
+      {indicators.map(([Icon, label, value, hint]) => <div key={label}>
+        <dt><Icon size={17} aria-hidden="true" />{label}</dt>
+        <dd>{value}<small>{totals ? hint : 'Awaiting data'}</small></dd>
       </div>)}
-    </Group>
-    <Group title="Provider directory" id="providers">
-      <p>These checks request model lists. A reachable list does not verify chat generation, billing access or the availability of an individual model.</p>
-      <div className="at-tabs">{['All','Configured','Degraded'].map(f=><button key={f} aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f}</button>)}
-        <input type="search" aria-label="Find a provider or model" placeholder="Search by provider or model ID" value={query} onChange={e=>setQuery(e.target.value)}/></div>
-      {catalog.isError&&<p role="alert">Model list unavailable. Try refreshing.</p>}
-      {data&&!matches.length&&<p>No providers match these filters.</p>}
-      {matches.map(p=><details key={p.provider}><summary>{p.name} · <span className={p.probe==='model_catalog_reachable'?'at-good':'at-note'}>{p.configured===false?'Not configured':readable(p.probe)}</span> · {latency(p.latency)}</summary>
-        <p>{p.type} · {readable(p.reason)}</p>
-        {p.models.map(m=><div className="at-row" key={m.id}><b>{m.name}</b><code>{m.id}</code><small>{m.tier}</small></div>)}
-        {!p.models.length&&<p>No matching public models listed.</p>}
-      </details>)}
-    </Group>
-    <Group title="If a request fails"><Paths items={[['Check the model','Confirm the selected ID and account access in the playground.','/playground'],['Check usage','Review your plan before retrying a rate-limited request.','/settings/usage'],['Contact support','Include the time, model and error code. Leave out API keys.','/contact']]}/></Group>
-  </Atlas>
+    </dl>
+    {models && <ModelBoard models={models} />}
+    <section className="ms-services">
+      <div className="ms-heading"><h2>Core services</h2>{health.data && <small>Checked {time(health.data.timestamp)} · Cached for 1 min</small>}</div>
+      {health.isError && <p className="ms-warn" role="alert">Service checks unavailable. Visible results may be out of date.</p>}
+      {!health.data && !health.isError && <p>Checking services…</p>}
+      {Object.entries(services).map(([key, { status, latency }]) => <div className="ms-service" key={key}>
+        <strong>{serviceNames[key] || key}</strong>
+        <span className={status === 'operational' ? 'ms-good' : 'ms-warn'}>{status.replaceAll('_', ' ')}</span>
+        {key !== 'api' && <span>{duration(latency)}</span>}
+      </div>)}
+    </section>
+    <footer>
+      <p>Counts reset on server restart. Retries count separately. Cancelled calls, local sessions and custom endpoints outside Codeva are excluded.</p>
+      <nav aria-label="Status resources">{[['Playground', '/playground'], ['Model catalog', '/models'], ['Get help', '/help']].map(([label, path]) =>
+        <Link key={path} to={path}>{label}<ArrowUpRight size={15} aria-hidden="true" /></Link>)}</nav>
+    </footer>
+  </div>
 }

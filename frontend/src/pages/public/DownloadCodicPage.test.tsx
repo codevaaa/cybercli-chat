@@ -284,7 +284,7 @@ it('keeps Intel and Apple silicon downloads distinct', async () => {
   expect(host.querySelectorAll('#codic-downloads a[href*="/codic/macos-"]')).toHaveLength(2)
 })
 
-it('separates five manual GitHub preview assets from the signed feed and honors a pause',async()=>{
+it('separates five manual preview assets from the signed feed and honors a pause',async()=>{
   const fetcher = vi.fn().mockResolvedValue({ok:true,json:async()=>({windows:{available:false}})})
   vi.stubGlobal('fetch',fetcher)
   await render()
@@ -300,7 +300,9 @@ it('separates five manual GitHub preview assets from the signed feed and honors 
   expect(box.textContent).toContain('Use email or Google')
   expect(box.textContent).toContain('Codic is connected')
   expect(v).toMatch(/^\d+\.\d+\.\d+$/)
-  const base='https://github.com/codevaaa/cybercli-chat/releases/download/codic-preview-'+v+'/'
+  expect(host.querySelector('a[href*="github.com"]')).toBeNull()
+  expect(box.textContent).not.toContain('Release notes')
+  const base=API_BASE.replace(/\/+$/, '')+'/downloads/preview/codic/'+v+'/'
   expect(await choose('Windows')).toEqual([base+'Codic-Setup-'+v+'.exe'])
   expect(box.querySelector('details code')?.textContent).toMatch(/^[a-f0-9]{64}$/)
   expect(await choose('macOS')).toEqual([base+'Codic-'+v+'-arm64.dmg',base+'Codic-'+v+'-x64.dmg'])

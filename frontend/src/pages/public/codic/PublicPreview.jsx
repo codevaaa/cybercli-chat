@@ -1,12 +1,11 @@
+import { API_BASE } from '@lib/api'
 import { useState } from 'react'
-import { Apple, ArrowUpRight, Download, MonitorDown, Terminal, Globe2, MonitorCheck, Laptop } from 'lucide-react'
+import { Apple, Download, MonitorDown, Terminal, Globe2, MonitorCheck, Laptop } from 'lucide-react'
 import './preview.css'
 import preview from './preview.json'
 
 const { version, files } = preview
-const releases = 'https://github.com/codevaaa/cybercli-chat/releases/'
-const tag = 'codic-preview-' + version
-const base = releases + 'download/' + tag + '/'
+const base = API_BASE.replace(/\/+$/, '') + '/downloads/preview/codic/' + version + '/'
 const systems = {
   windows: { title:'Windows', icon:MonitorDown, files:[['Windows x64', 'EXE', files['windows-x64-exe']]] },
   mac: { title:'macOS', icon:Apple, files:[
@@ -35,10 +34,7 @@ export default function PublicPreview({platform, paused = false}) {
       <span>Public preview · {version}</span>
       <h2 id="cp-release-title">Download Codic</h2>
       <p>For trying Codic in a test workspace. These installers are unsigned. Mac images are also unnotarized. If your system blocks installation, keep its protections enabled and wait for a signed build.</p>
-      <div className="cp-notes">
-        <a href={releases + 'tag/' + tag}>Release notes <ArrowUpRight size={14}/></a>
-        <a href={base + 'SHA256SUMS.txt'}>SHA-256 checksums <Download size={14}/></a>
-      </div>
+
     </header>
     <div className="cp-options">
       <div role="group" aria-label="Codic operating system">

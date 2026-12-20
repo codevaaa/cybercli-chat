@@ -1,6 +1,5 @@
 {
   "version": "0.0.1",
-  "commit": "9bfdaeafd79c2b8d5e339999b8fa795af4839bf4",
   "files": {
     "windows-x64-exe": {
       "name": "Codic-Setup-0.0.1.exe",

@@ -1,0 +1,110 @@
+.model-status {
+  --ms-border:#ffffff21;
+  --ms-muted:#bdb6af;
+  --ms-accent:#ffac81;
+  color-scheme:dark;
+  padding:clamp(108px,10vw,150px) max(5vw,(100% - 1150px)/2) 80px;
+  color:#fff7ef;
+  background:radial-gradient(ellipse 65% 480px at 77% 0,#37211b,transparent),#121211;
+  font-size:15px;
+  font-variant-numeric:tabular-nums;
+}
+.model-status :is(header, footer),.ms-heading,.ms-service {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:16px;
+}
+.model-status h1 {font:500 clamp(44px,5vw,76px)/1.05 Georgia,serif;letter-spacing:-.055em;margin:14px 0}
+.model-status h2 {font-size:clamp(21px,2vw,27px);font-weight:550;letter-spacing:-.035em}
+.model-status p,.model-status small,.ms-stamp,.ms-totals dt {color:var(--ms-muted)}
+.model-status small {font-size:13px;letter-spacing:0;font-weight:400}
+.ms-kicker,.model-status thead {font:12px/1.4 monospace;letter-spacing:.09em;text-transform:uppercase}
+.ms-kicker,.ms-totals svg,.model-status .ms-warn,.model-status footer a:hover {color:var(--ms-accent)}
+.ms-controls,.ms-filters,.ms-totals dt,.ms-stamp,.ms-search,.model-status footer nav,.model-status footer a {
+  display:flex;align-items:center;gap:9px;flex-wrap:wrap;
+}
+.model-status button,.ms-search {
+  display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border-radius:10px;
+  font-size:14px;background:#ffffff05;border:1px solid var(--ms-border);transition:background .2s,color .2s;
+}
+.model-status button:hover {background:#ffffff12}
+.model-status button:disabled {opacity:.55}
+.model-status button[aria-pressed=true],.ms-controls button:last-child {background:#fff2e4;color:#211b18}
+.model-status :is(a,button):focus-visible,.ms-search:focus-within {outline:2px solid var(--ms-accent);outline-offset:3px}
+.ms-stamp {margin:24px 0 12px;font-size:13px}
+.ms-stamp i {display:block;width:7px;height:7px;background:var(--ms-muted);border-radius:50%}
+.ms-good {color:#93dfbc}
+.ms-stamp[data-running=true] i {background:#93dfbc;animation:ms-pulse 1.6s ease-out 2}
+@keyframes ms-pulse {from{box-shadow:0 0 0 0 #93dfbc70}to{box-shadow:0 0 0 7px #93dfbc00}}
+.ms-totals {
+  display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#34302e;
+  border:1px solid var(--ms-border);border-radius:18px;overflow:hidden;
+}
+.ms-totals > div {padding:clamp(16px,2.1vw,28px);background:linear-gradient(125deg,#231f1d,#1b1a19)}
+.ms-totals dt {font-size:14px}
+.ms-totals dd {font-size:clamp(25px,3vw,40px);letter-spacing:-.045em;line-height:1.16;margin-top:14px}
+.ms-totals small {display:block;margin-top:7px}
+.ms-board,.ms-services {scroll-margin-top:98px;margin:48px 0 36px}
+.ms-offline {display:flex;flex-wrap:wrap;align-items:flex-start;gap:18px;padding:clamp(18px,3vw,32px);background:#231d19;border:1px solid #ffac8138;border-radius:18px}
+.ms-offline > div {flex:1 1 460px}
+.ms-offline > svg,.ms-offline a {color:var(--ms-accent)}
+.ms-offline a {display:inline-flex;align-items:center;gap:6px;padding-block:5px}
+.ms-offline p {max-width:70ch;line-height:1.55;margin-top:8px}
+.ms-heading {margin-bottom:18px}
+.ms-heading small {margin-left:6px;white-space:normal}
+.ms-search {width:min(100%,300px);flex-wrap:nowrap;color:var(--ms-muted)}
+.ms-search input {width:100%;min-width:0;background:none;color:#fff;border:none;outline:none;box-shadow:none}
+.ms-filters {margin-bottom:20px}
+.ms-filters button {border-radius:30px;padding:8px 15px}
+.model-status table {width:100%;border-collapse:collapse;text-align:right;table-layout:fixed}
+.model-status thead {color:var(--ms-muted)}
+.model-status th,.model-status td {padding:16px 9px;border-bottom:1px solid var(--ms-border);font-weight:450}
+.model-status th:first-child {width:35%;text-align:left;overflow-wrap:anywhere}
+.model-status tbody th small {display:block;margin-top:5px}
+.model-status tbody tr:hover {background:#ffffff05}
+.model-status em {font:12px monospace;padding:2px 7px;border-radius:6px;color:var(--ms-accent);background:#ffac8115;margin-left:10px}
+.ms-chart {display:inline-flex;align-items:flex-end;gap:4px;width:min(90px,100%);height:30px}
+.ms-chart i {flex:1;height:100%;border-radius:3px;background:#ffffff12;position:relative}
+.ms-chart i::after {
+  content:'';position:absolute;inset:0;background:#c17859;border-radius:3px;transform-origin:bottom;
+  transform:scaleY(var(--level));transition:transform .55s ease-out;
+}
+.ms-chart i:last-child::after {background:var(--ms-accent)}
+@starting-style {.ms-chart i::after {transform:scaleY(0)}}
+.ms-caption,.model-status footer p {font-size:13px;line-height:1.7;max-width:87ch;margin-top:18px}
+.ms-message {padding:18px;border-radius:10px;background:#ffffff07;margin:14px 0}
+.ms-service {padding:16px 0;border-bottom:1px solid var(--ms-border);font-size:14px}
+.ms-service strong {font-weight:500;margin-right:auto}
+.ms-service span {text-transform:capitalize}
+.model-status footer nav {gap:20px}
+.model-status footer a {font-size:14px;gap:5px}
+.model-status footer p {margin-top:0;max-width:63ch}
+@media(max-width:860px) {
+  .ms-totals {grid-template-columns:1fr 1fr}
+  .model-status table,.model-status tbody {display:block}
+  .model-status thead {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  .model-status tbody tr {
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 8px;
+    text-align:left;padding:20px 0;border-top:1px solid var(--ms-border);
+  }
+  .model-status tbody tr th,.model-status tbody tr td {padding:0;border-bottom:0;font-size:14px}
+  .model-status tbody th:first-child {grid-column:span 3;width:100%}
+  .model-status tbody td[data-label]::before {display:block;content:attr(data-label);color:var(--ms-muted);font-size:12px;margin-bottom:5px}
+  .model-status tbody td:nth-child(2) {text-align:right;align-self:center}
+  .ms-service {gap:10px}
+  .ms-heading small {margin-left:0}
+}
+@media(max-width:440px) {
+  .ms-controls,.ms-filters {gap:6px}
+  .model-status button {padding:9px 11px;font-size:13px}
+  .ms-totals > div {padding:15px 11px}
+  .ms-totals dt,.ms-totals small {font-size:12px}
+  .model-status tbody tr {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .model-status tbody th:first-child {grid-column:span 1}
+}
+@media(prefers-reduced-motion:reduce) {
+  .model-status button,.ms-chart i::after {transition:none}
+  .ms-stamp[data-running=true] i {animation:none}
+}

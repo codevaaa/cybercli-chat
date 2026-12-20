@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, Settings, Mic, MicOff, PhoneOff, Check, Download, AudioLines } from 'lucide-react'
 import { useTTS } from '../../hooks/useTTS.js'
 import { API_BASE, getFreshToken } from '../../lib/api.js'
+import { recordingFormat, recordTurn, transcribeTurn } from '../../lib/voiceInput.js'
 import { motion, useReducedMotion } from 'framer-motion'
 import './voiceRoom.css'
 
@@ -131,7 +132,14 @@ export default function VoiceChatPage() {
   const sessionTimerRef = useRef(null)
   const sessionStartRef = useRef(null)
 
-  const { speak, stop, isPlaying, isLoading: ttsLoading, updateProvider, updateVoice } = useTTS()
+  const { speak, stop, isPlaying, isLoading: ttsLoading, fallback, currentProvider, updateVoice } = useTTS()
+  const browserInput = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)
+  const canRecord = Boolean(recordingFormat())
+  const [geminiInput, setGeminiInput] = useState(() =>
+    canRecord && (!browserInput || localStorage.getItem('voice_input') !== 'browser'))
+  const [capture, setCapture] = useState('idle')
+  const recording = useRef(null)
+  const finishRecording = useRef(null)
 
   const selectedVoice = VOICE_MODELS[voiceIndex] || VOICE_MODELS[0]
   const reduced = useReducedMotion()
@@ -165,11 +173,10 @@ export default function VoiceChatPage() {
 
   // ── Sync voice choice to TTS hook when session becomes active ────────────
   useEffect(() => {
-    if (step === 'active') {
-      updateProvider('gemini')
+    if (step === 'active' && currentProvider === 'gemini') {
       updateVoice(selectedVoice.id)
     }
-  }, [step, selectedVoice.id, updateProvider, updateVoice])
+  }, [step, selectedVoice.id, currentProvider, updateVoice])
 
   // ── Core: send text to AI and stream back sentence-by-sentence ───────────
   const sendToAI = useCallback(async (text) => {
@@ -295,6 +302,55 @@ export default function VoiceChatPage() {
     }
   }, [speak]) // speak is stable from useTTS
 
+  async function record() {
+    if (recording.current || stepRef.current !== 'active') return
+    const controller = new AbortController()
+    recording.current = controller
+    setCapture('requesting')
+    setError(null)
+    try {
+      const clip = await recordTurn({
+        signal: controller.signal,
+        onStart: finish => {
+          finishRecording.current = finish
+          setCapture('recording')
+          setIsListening(true)
+        },
+        onSending: () => {
+          setCapture('sending')
+          setIsListening(false)
+        },
+      })
+      const text = await transcribeTurn(clip, controller.signal)
+      if (!controller.signal.aborted) sendToAI(text)
+    } catch (err) {
+      if (controller.signal.aborted) return
+      setError(err.name === 'NotAllowedError' ? 'Microphone permission denied. Allow access to record.'
+        : err.name === 'Error' ? err.message : 'Could not transcribe this turn. Check your connection and microphone.')
+    } finally {
+      if (recording.current === controller) {
+        recording.current = null
+        finishRecording.current = null
+        setCapture('idle')
+        setIsListening(false)
+      }
+    }
+  }
+
+  function chooseInput(gemini) {
+    setGeminiInput(gemini)
+    localStorage.setItem('voice_input', gemini ? 'gemini' : 'browser')
+    setError(null)
+  }
+
+  function cancelRecording() {
+    recording.current?.abort()
+    recording.current = null
+    finishRecording.current = null
+    setCapture('idle')
+    setIsListening(false)
+  }
+
   // ── Recognition lifecycle — created ONCE per session ─────────────────────
   const startRecognition = useCallback(() => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition
@@ -391,9 +447,7 @@ export default function VoiceChatPage() {
       recognitionRef.current=null
       isListeningRef.current=false
       setIsListening(false)
-      setTimeout(()=>{
-        if (stepRef.current==='active' && !recognitionRef.current) startRecognitionSafe()
-      },500)
+      // The session effect below restarts recognition only in browser mode.
     }
 
     recognitionRef.current = rec
@@ -413,16 +467,18 @@ export default function VoiceChatPage() {
 
   // Restart mic after AI finishes speaking
   useEffect(() => {
-    if (step === 'active' && !isPlaying && !ttsLoading && !isProcessing && !isListening) {
+    if (!geminiInput && step === 'active' && !isPlaying && !ttsLoading && !isProcessing && !isListening) {
       const t = setTimeout(() => startRecognitionSafe(), 300)
       return () => clearTimeout(t)
     }
-  }, [isPlaying, ttsLoading, isProcessing, isListening, step, startRecognitionSafe])
+  }, [geminiInput, isPlaying, ttsLoading, isProcessing, isListening, step, startRecognitionSafe])
 
   // ── Cleanup on unmount ───────────────────────────────────────────────────
   useEffect(() => {
     return () => {
       stepRef.current = "select"
+      recording.current?.abort()
+      recording.current = null
       startAttempt.current++
       clearTimeout(expiryTimer.current)
       try { recognitionRef.current?.stop() } catch {}
@@ -464,15 +520,17 @@ export default function VoiceChatPage() {
   const handleStartSession = async () => {
     if (starting) return
     setError(null)
-    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+    if (!geminiInput && !browserInput) {
       setError('Speech recognition is unavailable in this browser.')
       return
     }
     const attempt=++startAttempt.current
     setStarting(true)
     try {
-      const stream=await navigator.mediaDevices.getUserMedia({ audio:true })
-      stream.getTracks().forEach(track=>track.stop())
+      if (!geminiInput) {
+        const stream=await navigator.mediaDevices.getUserMedia({ audio:true })
+        stream.getTracks().forEach(track=>track.stop())
+      }
       if (attempt!==startAttempt.current) return
     } catch {
       if (attempt!==startAttempt.current) return
@@ -489,6 +547,7 @@ export default function VoiceChatPage() {
     finalTranscriptRef.current = ''
     stepRef.current='active'
     setStep('active')
+    if (geminiInput) record()
 
     // Start 40-minute session countdown
     sessionStartRef.current = Date.now()
@@ -508,11 +567,12 @@ export default function VoiceChatPage() {
       }
     }, 1000)
 
-    // The active-session effect starts recognition after permission is granted.
+    // Browser recognition resumes automatically after each spoken reply.
   }
 
   const handleEndSession = useCallback(() => {
     stepRef.current = "select"
+    cancelRecording()
     startAttempt.current++
     clearTimeout(expiryTimer.current)
     abortControllerRef.current?.abort()
@@ -533,7 +593,9 @@ export default function VoiceChatPage() {
   }, [stop])
 
   // ── Status label ─────────────────────────────────────────────────────────
-  const statusLabel = isProcessing || ttsLoading
+  const statusLabel = capture === 'sending' ? 'Transcribing…'
+    : capture === 'requesting' ? 'Waiting for microphone…'
+    : isProcessing || ttsLoading
     ? 'Thinking…'
     : isPlaying
     ? 'Speaking…'
@@ -561,14 +623,23 @@ export default function VoiceChatPage() {
         <p role="status">{active?muted&&!isPlaying&&!isProcessing?'Microphone muted':statusLabel:selectedVoice.desc}</p>
         <div aria-hidden><WaveformBars isActive={animate} color={selectedVoice.orbColors[2]}/></div>
         {active?<div className="cv-room-controls">
-          <button aria-pressed={muted} onClick={toggleMicrophone}>{muted?<MicOff size={18}/>:<Mic size={18}/>}{muted?'Unmute':'Mute'}</button>
+          {geminiInput ? <>
+            <button disabled={capture !== 'recording' && (isPlaying || ttsLoading || isProcessing || capture !== 'idle')}
+              onClick={() => capture === 'recording' ? finishRecording.current?.() : record()}>
+              <Mic size={18}/>{capture === 'recording' ? 'Send recording' : 'Record turn'}
+            </button>
+            {capture !== 'idle' && <button onClick={cancelRecording}>Cancel turn</button>}
+          </> : <button aria-pressed={muted} onClick={toggleMicrophone}>{muted?<MicOff size={18}/>:<Mic size={18}/>}{muted?'Unmute':'Mute'}</button>}
           <button className="cv-room-end" onClick={handleEndSession}><PhoneOff size={18}/> End session</button>
         </div>:<button className="cv-room-start" aria-label={'Start voice session with '+selectedVoice.label} disabled={starting} onClick={handleStartSession}><Mic size={18}/>{starting?'Connecting…':'Start conversation'}</button>}
         {error&&<p role="alert">{error}</p>}
+        {active && geminiInput && browserInput && error && capture === 'idle' &&
+          <button onClick={() => chooseInput(false)}>Switch to hands-free browser input</button>}
+        {active && fallback && <p>Gemini audio unavailable. Using browser speech where supported.</p>}
       </section>
       <aside>
         {active?<><h2>Live transcript</h2>
-          <p>Recent turns in this session</p>
+          <p>{geminiInput ? 'Tap Send recording to transcribe with Gemini. Turns send automatically at 45 seconds.' : 'Hands-free browser input'}</p>
           <div className="cv-room-log" ref={scroll} role="log">
             {!turns.length&&!transcript&&<p>Speak when you’re ready. Your words will appear here.</p>}
             {turns.map((turn,i)=><div key={i}><b>{turn.role==='user'?'You':selectedVoice.label}</b><p>{turn.content}</p></div>)}
@@ -576,8 +647,14 @@ export default function VoiceChatPage() {
           </div>
           <button disabled={!turns.length} onClick={saveTranscript}><Download size={16}/> Save visible turns</button>
         </>:<>
+          <h2>Microphone input</h2>
+          <div className="cv-room-source">
+            <button disabled={starting || !canRecord} aria-pressed={geminiInput} onClick={() => chooseInput(true)}>Gemini</button>
+            <button disabled={starting || !browserInput} aria-pressed={!geminiInput} onClick={() => chooseInput(false)}>Browser</button>
+          </div>
+          <p>{geminiInput ? 'Start to record. Audio goes to Google Gemini when you tap Send or after 45 seconds.' : 'Hands-free speech recognition. Your browser may send audio to its speech service.'}</p>
           <h2>Choose a voice</h2>
-          <p>Pick a speaking style for your conversation.</p>
+          <p>{currentProvider === 'browser' ? 'Your browser voice reads replies in the selected style.' : 'Google Gemini reads replies, with browser speech as a backup.'}</p>
           {VOICE_MODELS.map((v,i)=><button className="cv-room-choice" key={v.id} aria-pressed={i===voiceIndex} disabled={starting} onClick={()=>{setVoiceIndex(i);localStorage.setItem('voice_page_index',String(i))}}>
             <i style={{background:'radial-gradient(circle at 30% 25%, white, '+v.color+' 55%, #1a142a)'}}/>
             <span>{v.label}<small>{v.desc}</small></span>{i===voiceIndex&&<Check size={16}/>}

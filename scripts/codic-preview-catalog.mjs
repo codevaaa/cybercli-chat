@@ -48,6 +48,6 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
   })
   assert.ok(response.ok,'Public release lookup failed, status '+response.status)
   const catalog=previewCatalog(manifest,await response.json())
-  await writeFile('frontend/src/pages/public/codic/preview.json',JSON.stringify(catalog,null,2)+'\n')
+  await writeFile('frontend/src/pages/public/codic/preview.json',JSON.stringify({version:catalog.version,files:catalog.files},null,2)+'\n')
   console.log('Verified five public installers for Codic '+catalog.version)
 }
