@@ -34,11 +34,12 @@ export default function PublicPreview({platform, paused = false}) {
       <span>Public preview · {version}</span>
       <h2 id="cp-release-title">Download Codic</h2>
       <p>For trying Codic in a test workspace. These installers are unsigned. Mac images are also unnotarized. If your system blocks installation, keep its protections enabled and wait for a signed build.</p>
-      {version === '0.0.2' && <details className="cp-digests">
+      <details className="cp-digests">
         <summary>What’s new in {version}</summary>
-        <p>Open a site with <code>/browse example.org</code> or send a query to Google with <code>/search</code>. Preview the page text, then choose Send to share it with the selected model.</p>
-        <p>Enable read-only lookups for GitHub, GitLab, npm, PyPI, crates.io and RubyGems in Settings → Plugins. Snapshots now save only when you request them.</p>
-      </details>}
+        <p>Compare visible text from up to four tabs in Browser Guide. Review the excerpts before you send them and check quoted sources alongside the answer.</p>
+        <p>In Settings → Plugins, connect an HTTPS MCP server, inspect its tools and approve each request. External tools can change data.</p>
+        <p>Find related project files, combine read-only reviews and draft a follow-up after an interruption. Optional local diagnostics track memory and graphics process exits.</p>
+      </details>
     </header>
     <div className="cp-options">
       <div role="group" aria-label="Codic operating system">
