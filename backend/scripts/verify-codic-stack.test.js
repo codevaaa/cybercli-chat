@@ -348,7 +348,7 @@ test('Codic desktop, extension and editor share one protected account and accura
       assert.ok(log.body.activity.length <= 20)
       for (const entry of log.body.activity) assert.deepEqual(Object.keys(entry).sort(), ['at','device','kind'])
     })
-    await t.test('release check binds, renews, records one answer and rejects removed credentials',async()=>{
+    await t.test('release check relays, acknowledges, renews, records one answer and rejects removed credentials',async()=>{
       const {runCanary}=await import('./codic-canary.mjs')
       const config = {SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_ANON_KEY:'fixture',CODIC_CANARY_EMAIL:'demo@example.test',CODIC_CANARY_USER_ID:'demo-user',CODIC_CANARY_PASSWORD:'private-fixture'}
       let login, refreshed, logouts=0, failGeneration=false, revokes=0
@@ -368,9 +368,11 @@ test('Codic desktop, extension and editor share one protected account and accura
           return new Response(null,{status:204})
         }
         if(pathname.endsWith('/coder/text') && failGeneration)throw Error('private-fixture')
+        if (pathname.includes('/auth-handoffs/')) assert.equal(init.headers.Authorization,undefined)
         const req=api[init.method.toLowerCase()](pathname+search).set(init.headers)
         const result=await (init.body ? req.send(JSON.parse(init.body)) : req)
         if(init.method==='DELETE' && result.status===200)revokes++
+        if(result.status===204)return new Response(null,{status:204})
         return Response.json(result.body,{status:result.status})
       }
       await assert.rejects(runCanary({},driver),/Missing dedicated/)

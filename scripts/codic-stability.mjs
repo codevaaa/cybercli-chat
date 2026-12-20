@@ -18,9 +18,13 @@ const extended = process.argv[2] === '--eight-hours'
 assert.ok(!process.argv[2] || extended, 'Use no arguments for a short run or --eight-hours on a dedicated VM.')
 assert.equal(process.platform, 'win32', 'Requires an unpacked Windows QA build')
 const release = process.env.CODIC_RELEASE_DIRECTORY || 'release'
-assert.match(release, /^release(?:\/winqa-[a-z0-9-]+)?$/i)
-const unpacked = path.resolve(desktop, release, 'win-unpacked')
 const base = await realpath(tmpdir())
+if (path.isAbsolute(release)) {
+  assert.equal(await realpath(path.dirname(release)),base)
+  assert.match(path.basename(release),/^codic-001-qa-[a-f0-9]{32}$/i)
+  assert.equal(await realpath(release),path.join(base,path.basename(release)))
+} else assert.match(release, /^release(?:\/winqa-[a-z0-9-]+)?$/i)
+const unpacked = path.resolve(desktop, release, 'win-unpacked')
 const profile = await mkdtemp(path.join(base, 'codic-stability-'))
 const runtime = path.join(profile, 'runtime')
 const scratch = path.join(profile, 'scratchpad')
@@ -107,13 +111,16 @@ try {
     return url.hostname === '127.0.0.1' ? route.continue() : route.abort()
   })
   await page.locator('#root > *').first().waitFor({state:'attached'})
-  await page.evaluate(async ({user,token,exp}) => {
-    await window.codic.auth.setItem('codic-auth',JSON.stringify({access_token:token,refresh_token:'fixture',user,expires_at:exp,token_type:'bearer'}))
+  const encrypted = await app.evaluate(({safeStorage},session) =>
+    [...safeStorage.encryptString(JSON.stringify(session))],
+    {access_token:token,refresh_token:'fixture',user,expires_at:exp,token_type:'bearer'})
+  await writeFile(path.join(profile,'auth-store.bin'),Buffer.from(encrypted))
+  await page.evaluate(async () => {
     await window.codic.appServer.request('config/value/write',{keyPath:'sandbox_mode',value:'read-only'})
     location.hash = '#/new'
     window.dispatchEvent(new Event('codic-config-changed'))
     window.dispatchEvent(new Event('codic-session-ready'))
-  }, {user,token,exp})
+  })
   await page.getByRole('button',{name:'start without a project'}).click()
   await expect(page.getByRole('combobox',{name:'Project',exact:true})).toHaveValue(/scratchpad$/i)
   assert.equal(await realpath(scratch),scratch)

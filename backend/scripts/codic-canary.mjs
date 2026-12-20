@@ -43,9 +43,21 @@ export async function runCanary(env, send = fetch) {
     const challenge = createHash('sha256').update(verifier).digest('base64url')
     const {ticket} = await call('handoff','/codic/auth-handoffs',{method:'POST',status:201,body:{challenge,refreshToken:session.refresh_token}})
     check(ticket)
+    const bridge = (action, body, status=204) => call(action, '/codic/auth-handoffs/'+action, {
+      method:'POST', auth:null, body, status,
+    })
+    const relayKey = createHash('sha256').update('codic-relay-v1:'+verifier).digest('base64url')
+    await bridge('pickup',{verifier})
+    await bridge('relay',{challenge,ticket,relayKey})
+    check((await bridge('pickup',{verifier},200)).ticket === ticket)
     const {session: desktop} = await call('redeem','/codic/auth-handoffs/redeem',{method:'POST',auth:null,body:{device,ticket,verifier}})
     registered = true
     check(desktop.access_token === access && desktop.refresh_token.startsWith('codic1.'))
+    // Verify the receipt protocol. Encrypted disk persistence is checked in Electron.
+    await bridge('pickup',{verifier})
+    await bridge('status',{ticket})
+    await bridge('ack',{ticket,verifier})
+    check((await bridge('status',{ticket},200)).saved === true)
     const refresh = token => ({method:'POST',auth:null,body:{device,refresh_token:token}})
     const renewed = await call('refresh','/codic/session/refresh',refresh(desktop.refresh_token))
     check(renewed.user.id === userId && renewed.access_token && renewed.refresh_token.startsWith('codic1.'))
@@ -57,6 +69,7 @@ export async function runCanary(env, send = fetch) {
     const input = after.inputTokens - before.inputTokens, output = after.outputTokens - before.outputTokens
     check(after.requests === before.requests + 1 && input > 0 && output > 0)
     await revoke()
+    await bridge('status',{ticket})
     const denied = await call('revoked access','/coder/account',{status:401})
     check(denied.error_code === 'codic_device_revoked')
     const stale = await call('revoked refresh','/codic/session/refresh',{...refresh(renewed.refresh_token),status:401})
