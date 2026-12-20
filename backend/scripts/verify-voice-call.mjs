@@ -1,0 +1,200 @@
+// Run with node --experimental-test-module-mocks scripts/verify-voice-call.mjs.
+// Real React, Web Audio, Express and WebSocket bridge. No external accounts or microphone.
+import { mock } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+import path from 'node:path'
+import express from 'express'
+import { WebSocket, WebSocketServer } from 'ws'
+import { decode,encode } from '@msgpack/msgpack'
+import { installLiveVoice } from '../src/services/tts/live.js'
+
+const root=fileURLToPath(new URL('../../frontend/',import.meta.url))
+process.chdir(root)
+const {createServer:createVite}=await import('../../frontend/node_modules/vite/dist/node/index.js')
+const agents=['Saraswati','Lakshmi','Madhav']
+for (const agent of agents) process.env['FISH_AUDIO_VOICE_'+agent.toUpperCase()]=agent
+process.env.FISH_AUDIO_API_KEY_1='fixture'
+delete process.env.FISH_AUDIO_API_KEY_2
+delete process.env.FISH_AUDIO_API_KEY_3
+mock.module('../src/middleware/auth.js',{exports:{requireAuth(req,res,next){
+  if (req.headers.authorization!=='Bearer fixture') return res.sendStatus(401)
+  req.user={id:'local'}
+  next()
+}}})
+mock.module('../src/services/llm/keyPool.js',{exports:{getKey:()=>'fixture'}})
+mock.module('@google/genai',{exports:{GoogleGenAI:class {
+  models={generateContent:async input=>{
+    const data=Buffer.from(input.contents[0].parts[0].inlineData.data,'base64')
+    assert.equal(data.toString('ascii',0,4),'RIFF')
+    assert.equal(data.readUInt32LE(24),16000)
+    return {candidates:[{content:{parts:[{text:'Second turn'}]}}]}
+  }}
+}}})
+const app=express()
+const server=createServer(app)
+const asr=new WebSocketServer({port:0,host:'127.0.0.1'})
+await once(asr,'listening')
+const live=installLiveVoice(server,()=>new WebSocket('ws://127.0.0.1:'+asr.address().port))
+let active, frames=0, persona='', played=[], sent=0, mistakes=[], lastHistory=[]
+asr.on('connection',ws=>{
+  active=ws
+  ws.on('message',raw=>{
+    const event=decode(raw)
+    if (event.type==='config') {
+      assert.equal(event.audio.sample_rate,16000)
+      ws.send(encode({type:'session_started'}))
+    }
+    if (event.type==='audio') {
+      assert.equal(event.data.byteLength,1280)
+      frames++
+    }
+  })
+})
+const original=global.fetch
+global.fetch=async (url,options)=>{
+  if (String(url)!=='https://api.fish.audio/v1/tts') return original(url,options)
+  const body=JSON.parse(options.body)
+  assert.equal(body.format,'pcm')
+  played.push(body.reference_id)
+  return new Response(new ReadableStream({
+    start(out){
+      out.enqueue(new Uint8Array(24000))
+      setTimeout(()=>{if (!options.signal.aborted) {out.enqueue(new Uint8Array(48000));out.close()}},240)
+    },
+  }),{headers:{'Content-Type':'audio/pcm'}})
+}
+app.use(express.json())
+app.use('/api/v1/tts',(await import('../src/routes/tts.routes.js')).default)
+app.post('/api/v1/completions',(req,res)=>{
+  persona=req.body.messages[0].content
+  lastHistory=req.body.messages.slice(1).map(entry=>entry.content)
+  sent++
+  res.type('text/event-stream')
+  const event='data: {"type":"token","content":"Welcome back!"}'
+  // A proxy can leave the connection open after DONE or close without a final newline.
+  if (sent===4) res.write(event+'\n\ndata: [DONE]\n\n')
+  else if (sent===5) res.end(event)
+  else res.end(event+'\n\ndata: [DONE]\n\n')
+})
+app.get(['/voice','/voice-chat'],(_,res)=>res.type('html').send(`<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<div id="root"></div><script type="module" src="/voice-fixture.js"></script>`))
+const fixture=`
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {BrowserRouter,Routes,Route} from 'react-router-dom'
+import Studio from '/src/pages/app/VoicePage.jsx'
+import Call from '/src/pages/app/VoiceChatPage.jsx'
+import '/src/index.css'
+createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,
+  React.createElement(Routes,null,...[['/voice',Studio],['/voice-chat',Call]].map(([path,component])=>
+    React.createElement(Route,{key:path,path,element:React.createElement(component)})))))
+`
+const vite=await createVite({
+  root,configFile:false,envFile:false,appType:'custom',server:{middlewareMode:true,hmr:false},
+  cacheDir:'node_modules/.vite-voice-test',
+  esbuild:{jsx:'automatic'},optimizeDeps:{noDiscovery:true,include:['react','react/jsx-runtime','react/jsx-dev-runtime','react-dom/client','react-router-dom','lucide-react','framer-motion']},
+  plugins:[{name:'voice-fixture',enforce:'pre',resolveId(id){if(id==='/voice-fixture.js') return path.join(root,'voice-fixture.js')},load(id){
+    if (id.endsWith('voice-fixture.js')) return fixture
+    if (id.replaceAll('\\','/').endsWith('/src/lib/api.js')) return "export const API_BASE='/api/v1';export const getFreshToken=async()=>'fixture'"
+  }}],
+})
+app.use(vite.middlewares)
+server.listen(0,'127.0.0.1')
+await once(server,'listening')
+let browser
+try {
+  browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']})
+  const page=await browser.newPage({viewport:{width:1360,height:900}})
+  page.setDefaultTimeout(8500)
+  page.on('console',msg=>{if(msg.type()==='error') console.log(msg.text().slice(0,150))})
+  page.on('pageerror',err=>{mistakes.push(err.message);console.log(err.message.slice(0,160))})
+  page.on('response',r=>{if (r.status()>=400) console.log('HTTP',r.status(),new URL(r.url()).pathname)})
+  await page.route('https://**/*',route=>route.fulfill({status:200,contentType:'text/css',body:''}))
+  await page.addInitScript(()=>{
+    window.started=0
+    window.stopped=0
+    const stop=AudioBufferSourceNode.prototype.stop
+    AudioBufferSourceNode.prototype.stop=function(...args){window.stopped++;return stop.apply(this,args)}
+    // Feed deterministic speech and silence to the real microphone processor during fallback.
+    const create=AudioContext.prototype.createMediaStreamSource
+    AudioContext.prototype.createMediaStreamSource=function(stream){
+      if (!window.useTone) return create.call(this,stream)
+      const oscillator=this.createOscillator()
+      const gain=this.createGain()
+      oscillator.connect(gain)
+      gain.gain.value=0
+      oscillator.start()
+      window.say=()=>{gain.gain.setValueAtTime(0.1,this.currentTime);gain.gain.setValueAtTime(0,this.currentTime+0.55)}
+      return gain
+    }
+    const start=AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start=function(...args){window.started++;return start.apply(this,args)}
+  })
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const shot=name=>process.env.VOICE_SHOTS && page.screenshot({path:path.join(process.env.VOICE_SHOTS,name+'.png'),fullPage:true})
+  for (const agent of agents) {
+    await page.goto('http://127.0.0.1:'+server.address().port+'/voice')
+    await page.locator('.cv-voice-controls button').filter({hasText:agent}).click()
+    await page.getByLabel('Provider').selectOption('fish')
+    if (agent==='Saraswati') await shot('voice-studio')
+    await page.getByText('Open voice chat').click()
+    await button('Live call').click()
+    if (agent==='Saraswati') await shot('voice-select')
+    await button('Start voice session with '+agent).click()
+    await page.getByText(/Fish Audio live/).waitFor()
+    const previous=frames
+    await page.waitForTimeout(360)
+    assert.ok(frames>previous,'microphone frames')
+    active.send(encode({type:'draft',turn_index:0,text:'नमस्ते'}))
+    await page.getByText('नमस्ते',{exact:true}).waitFor()
+    active.send(encode({type:'committed',turn_index:0,text:'नमस्ते',user_turn:true}))
+    await page.waitForFunction(()=>window.started>0)
+    assert.ok(persona.includes(agent))
+    assert.equal(played.at(-1),agent)
+    if (agent==='Saraswati') await shot('voice-call')
+    active.send(encode({type:'user_turn_taken',turn_index:1}))
+    await button('Interrupt reply').waitFor({state:'hidden'})
+    assert.ok(await page.evaluate(()=>window.stopped>0))
+    await button('Mute').click()
+    active.send(encode({type:'committed',turn_index:1,text:'discard',user_turn:true}))
+    await page.waitForTimeout(100)
+    assert.equal(await page.getByText('discard').count(),0)
+    await button('Unmute').click()
+    await button('End session').click()
+    await page.waitForTimeout(200)
+    assert.equal(live.clients.size,0)
+    assert.equal(asr.clients.size,0)
+    console.log(agent,'passed')
+  }
+  assert.equal(sent,3)
+  await page.setViewportSize({width:390,height:844})
+  await shot('voice-mobile')
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
+  await page.evaluate(()=>{window.useTone=true})
+  await button('Start voice session with Madhav').click()
+  await page.getByText(/Fish Audio live/).waitFor()
+  active.send(encode({type:'committed',turn_index:0,text:'First turn',user_turn:true}))
+  await page.getByText('Welcome back!',{exact:true}).waitFor()
+  active.close()
+  await page.getByText(/Gemini hands-free/).waitFor()
+  await page.evaluate(()=>window.say())
+  await page.getByText('Second turn',{exact:true}).waitFor()
+  await page.getByText('Welcome back!',{exact:true}).nth(1).waitFor()
+  assert.deepEqual(lastHistory,['First turn','Welcome back!','Second turn'])
+  await button('End session').click()
+  console.log('Mid-call disconnect, hands-free Gemini transcription and history passed')
+  assert.deepEqual(mistakes,[])
+} finally {
+  await browser?.close()
+  await vite.close()
+  for (const client of [...live.clients,...asr.clients]) client.terminate()
+  live.close()
+  asr.close()
+  server.closeAllConnections()
+  server.close()
+}

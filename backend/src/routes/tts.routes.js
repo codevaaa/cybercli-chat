@@ -1,7 +1,11 @@
 import { Router } from 'express'
+import { once } from 'node:events'
+import { agentIds, fishSpeech } from '../services/tts/fish.js'
+import { murfSpeech } from '../services/tts/murf.js'
+import { issueTicket } from '../services/tts/live.js'
 import { rateLimit } from 'express-rate-limit'
 import { requireAuth } from '../middleware/auth.js'
-import { generateGeminiTTS } from '../services/tts/gemini-tts.js'
+import { generateGeminiTTS, geminiSpeech } from '../services/tts/gemini-tts.js'
 import { getKey } from '../services/llm/keyPool.js'
 
 const router = Router()
@@ -34,6 +38,50 @@ function unavailable(res, error, operation) {
     error: `Speech ${operation} is temporarily unavailable.`, fallback: 'browser',
   })
 }
+
+router.post('/live-ticket', requireAuth, rateLimit({
+  windowMs:60000, limit:10, keyGenerator:req=>String(req.user.id),
+}), issueTicket)
+
+router.post('/stream', requireAuth, rateLimit({
+  windowMs:60000, limit:60, keyGenerator:req=>String(req.user.id),
+}), async (req,res)=>{
+  const {text,voice_id,provider} = req.body ?? {}
+  res.set('Cache-Control','private, no-store, no-transform')
+  if (typeof text!=='string' || !text.trim() || text.length>4000 || !agentIds.includes(voice_id)
+      || !['fish','murf','gemini'].includes(provider)) return res.status(400).json({error:'Invalid speech request'})
+  const cancel = new AbortController()
+  res.once('close',()=>cancel.abort())
+  const sources = provider==='fish' ? [fishSpeech,geminiSpeech] : provider==='murf' ? [murfSpeech,geminiSpeech] : [geminiSpeech]
+  for (const source of sources) {
+    const deadline = new AbortController()
+    const signal = AbortSignal.any([cancel.signal,deadline.signal,AbortSignal.timeout(45000)])
+    const timer = setTimeout(()=>deadline.abort(),source===geminiSpeech?15000:5500)
+    let size = 0
+    try {
+      for await (const chunk of source(text.trim(),voice_id,signal)) {
+        if (!chunk.length) continue
+        clearTimeout(timer)
+        size += chunk.length
+        if (size>16*1024*1024) throw new Error('Response too large')
+        if (!res.headersSent) {
+          res.set({'Content-Type':'audio/pcm;rate=24000','X-Voice-Provider':source===geminiSpeech?'gemini':provider,
+            'Access-Control-Expose-Headers':'X-Voice-Provider','X-Accel-Buffering':'no'})
+        }
+        if (!res.write(chunk)) await once(res,'drain',{signal})
+      }
+      if (!size || size%2) throw new Error('Incomplete audio')
+      return res.end()
+    } catch {
+      if (cancel.signal.aborted) return
+      if (res.headersSent) return res.destroy()
+    } finally {
+      clearTimeout(timer)
+      deadline.abort()
+    }
+  }
+  return unavailable(res,{status:503},'generation')
+})
 
 router.post('/', requireAuth, async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store')

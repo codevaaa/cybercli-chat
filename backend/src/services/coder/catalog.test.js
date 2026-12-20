@@ -12,7 +12,7 @@ const FIELDS = ['slug', 'displayName', 'description', 'tier', 'locked', 'context
 
 test('every catalog entry carries every ModelInfo field with the right types', () => {
   const { models } = buildModelCatalog('pro')
-  assert.ok(models.length >= 11)
+  assert.equal(models.length, 7)
   for (const model of models) {
     for (const field of FIELDS) assert.ok(field in model, `${model.slug} is missing ${field}`)
     assert.equal(typeof model.locked, 'boolean')

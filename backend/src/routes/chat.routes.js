@@ -7,6 +7,7 @@ import { llmGateway } from '../services/llm/gateway.js'
 import { streamLifetime } from '../services/llm/streamLifetime.js'
 import { getPersonaById } from '../services/agents/registry.js'
 import { assistantPreferenceInstructions } from '../services/chat/assistantPreferences.js'
+import { modelProblem, publicId, publicMessage } from '../services/llm/publicModels.js'
 import Project from '../models/Project.js'
 import Thread from '../models/Thread.js'
 import Message from '../models/Message.js'
@@ -16,6 +17,10 @@ const isValidId = (id) => mongoose.Types.ObjectId.isValid(id) || useFallbackMode
 
 
 const router = Router()
+function publicThread(thread) {
+  const fields = thread.toObject?.() ?? thread
+  return { ...fields, model_id: fields.model_id === 'council' ? 'council' : publicId(fields.model_id) || 'auto' }
+}
 
 async function ownsProject(id, user_id) {
   return typeof id === 'string' && isValidId(id) && Boolean(await Project.exists({_id:id,user_id}))
@@ -49,7 +54,7 @@ router.post('/', requireAuth, async (req, res) => {
       style_id: data.style_id || null
     })
     await thread.save()
-    res.json(thread)
+    res.json(publicThread(thread))
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
@@ -60,7 +65,7 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const threads = await Thread.find({ user_id: req.user.id, is_archived: false })
       .sort({ last_message_at: -1 })
-    res.json({ threads })
+    res.json({ threads: threads.map(publicThread) })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
@@ -76,7 +81,7 @@ router.get('/:id', requireAuth, async (req, res) => {
     if (!thread) {
       return res.status(404).json({ error: 'Thread not found' })
     }
-    res.json(thread)
+    res.json(publicThread(thread))
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
@@ -107,7 +112,7 @@ router.patch('/:id', requireAuth, async (req, res) => {
     if (!thread) {
       return res.status(404).json({ error: 'Thread not found' })
     }
-    res.json(thread)
+    res.json(publicThread(thread))
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
@@ -210,7 +215,7 @@ router.post('/:id/fork', requireAuth, async (req, res) => {
     branchedThread.message_count = clonedMessages.length
     await branchedThread.save()
 
-    res.json(branchedThread)
+    res.json(publicThread(branchedThread))
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
@@ -294,7 +299,7 @@ router.post('/:id/messages/sync', requireAuth, async (req, res) => {
       }
     }
 
-    res.json({ success: true, message: newMsg })
+    res.json({ success: true, message: publicMessage(newMsg) })
   } catch (err) {
     console.error('Error syncing message:', err)
     res.status(500).json({ error: 'Failed to sync message' })
@@ -312,7 +317,7 @@ router.get('/:id/messages', requireAuth, async (req, res) => {
       return res.status(404).json({ error: 'Thread not found' })
     }
     const messages = await Message.find({ thread_id: req.params.id, user_id: req.user.id }).sort({ createdAt: 1 })
-    res.json({ messages })
+    res.json({ messages: messages.map(publicMessage) })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
@@ -363,6 +368,12 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
   if (!thread) {
     return res.status(404).json({ error: 'Thread not found' })
   }
+
+  // Preserve old conversations while retiring their former route identifiers.
+  const selection = model || (thread.model_id === 'council' ? 'council' : publicId(thread.model_id) || 'auto')
+  const problem = modelProblem(selection, req.user.plan, {council:true})
+  if (problem) return res.status(problem.status).json({ error: problem.error })
+  model = publicId(selection) || 'council'
 
   // --- Kali_Kal Mode Usage Enforcement (daily reset, plan-based limits) ---
   if (thread.mode === 'kali_kal' || thread.mode === 'kalikal') {
@@ -581,14 +592,12 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
       const { runCouncilStream } = await import('../services/llm/councilEngine.js')
       generator = runCouncilStream(history)
     } else {
-      generator = await llmGateway.complete({ messages: history, model: model || thread.model_id, temperature, effort, thinking, isKaliKal, wantMeta: true, signal: lifetime.signal })
+      generator = await llmGateway.complete({ messages: history, model, plan: req.user.plan || 'free', temperature, effort, thinking, isKaliKal, wantMeta: true, signal: lifetime.signal })
     }
     
     let assistantReply = ''
-    let chosenProvider = ''
     let reportedUsage = {}
     let councilResponses
-    let chosenModel = ''
     let isExecuting = false
 
     for await (const chunk of generator) {
@@ -598,19 +607,15 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
         assistantReply += chunk.content
         res.write(`data: ${JSON.stringify({ type: 'token', content: chunk.content })}\n\n`)
       } else if (chunk.type === 'error') {
-        res.write(`data: ${JSON.stringify({ type: 'error', content: chunk.content })}\n\n`)
+        res.write(`data: ${JSON.stringify({ type: 'error', content: 'Completion unavailable.' })}\n\n`)
         res.end()
         return
       } else if (chunk.type === 'info') {
-        if (chunk.provider) chosenProvider = chunk.provider
-        if (chunk.model) chosenModel = chunk.model
-        res.write(`data: ${JSON.stringify({ type: 'info', content: chunk.content })}\n\n`)
+        res.write(`data: ${JSON.stringify({ type: 'info', content: 'Preparing your response…' })}\n\n`)
       } else if (chunk.type === 'usage') {
         const { inputTokens, outputTokens } = chunk.usage || {}
         if ([inputTokens, outputTokens].every(n => Number.isSafeInteger(n) && n >= 0)) {
           reportedUsage = { tokens_in: inputTokens, tokens_out: outputTokens }
-          chosenProvider = chunk.provider || chosenProvider
-          chosenModel = chunk.model || chosenModel
         }
       } else if (chunk.type === 'council_responses') {
         // Keep model replies available when the client reloads the persisted transcript.
@@ -620,7 +625,7 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
           if (!Array.isArray(replies)) continue
           councilResponses = replies.filter(reply => typeof reply?.content === 'string' && typeof reply.label === 'string')
         } catch { continue }
-        res.write(`data: ${JSON.stringify({ type: 'council_responses', content: JSON.stringify(councilResponses) })}\n\n`)
+        res.write(`data: ${JSON.stringify({ type: 'council_responses', content: JSON.stringify(publicMessage({councilResponses}).councilResponses || []) })}\n\n`)
       } else if (chunk.type === 'done') {
         
         // Save assistant response to DB
@@ -629,8 +634,8 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
           user_id: req.user.id,
           role: 'assistant',
           content: assistantReply,
-          model: chosenModel || model || thread.model_id,
-          provider: chosenProvider,
+          model: publicId(model) || 'council',
+          provider: 'Codeva',
           councilResponses,
           ...reportedUsage,
         })

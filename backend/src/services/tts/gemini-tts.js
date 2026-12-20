@@ -74,15 +74,9 @@ const VOICE_MAP = {
   breeze:  'Zephyr',
 }
 
-export async function generateGeminiTTS(text, voiceId = 'gemini_flash', activeKey = process.env.GEMINI_VOICE_API_KEY?.trim() || getKey('gemini')) {
-  if (!activeKey) {
-    throw new Error('Gemini API key not configured')
-  }
-
-  const genAI = new GoogleGenAI({ apiKey: activeKey, httpOptions: { apiVersion: 'v1beta', timeout: 25_000 } })
+function speechRequest(text, voiceId) {
   const voiceName = VOICE_MAP[voiceId] || VOICE_MAP[voiceId.toLowerCase()] || 'Aoede'
-
-  const response = await genAI.models.generateContent({
+  return {
     model: process.env.GEMINI_TTS_MODEL?.trim() || 'gemini-3.1-flash-tts-preview',
     contents: [{ parts: [{ text }] }],
     config: {
@@ -93,7 +87,51 @@ export async function generateGeminiTTS(text, voiceId = 'gemini_flash', activeKe
         },
       },
     },
+  }
+}
+
+// Use streaming REST so an interruption aborts the underlying provider request.
+export async function* geminiSpeech(text, voiceId, signal) {
+  const key = process.env.GEMINI_VOICE_API_KEY?.trim() || getKey('gemini')
+  if (!key) throw new Error('No Gemini voice key')
+  const {model,contents,config} = speechRequest(text,voiceId)
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':streamGenerateContent?alt=sse'
+  const response = await fetch(url, {
+    method:'POST', signal, redirect:'error',
+    headers:{'x-goog-api-key':key,'Content-Type':'application/json'},
+    body:JSON.stringify({contents,generationConfig:config}),
   })
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new Error('Gemini speech unavailable')
+  }
+  const decoder = new TextDecoder()
+  let pending = ''
+  for await (const chunk of response.body) {
+    pending += decoder.decode(chunk,{stream:true})
+    if (pending.length>12*1024*1024) throw new Error('Audio event too large')
+    const lines = pending.split('\n')
+    pending = lines.pop()
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue
+      const data = line.slice(5).trim()
+      if (!data || data==='[DONE]') continue
+      const event = JSON.parse(data)
+      if (event.error) throw new Error('Gemini stream interrupted')
+      for (const {inlineData} of event.candidates?.[0]?.content?.parts ?? []) {
+        if (!inlineData?.data) continue
+        if (!/^audio\/(l16|pcm)(;|$)/i.test(inlineData.mimeType || 'audio/l16')) throw new Error('Expected PCM')
+        yield Buffer.from(inlineData.data, 'base64')
+      }
+    }
+  }
+  if (pending.trim()) throw new Error('Incomplete Gemini event')
+}
+
+export async function generateGeminiTTS(text, voiceId = 'gemini_flash', activeKey = process.env.GEMINI_VOICE_API_KEY?.trim() || getKey('gemini')) {
+  if (!activeKey) throw new Error('Gemini API key not configured')
+  const genAI = new GoogleGenAI({ apiKey: activeKey, httpOptions: { apiVersion: 'v1beta', timeout: 25_000 } })
+  const response = await genAI.models.generateContent(speechRequest(text,voiceId))
 
   const inlineData = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data)?.inlineData
   if (!inlineData?.data) throw new Error('No audio data received from Gemini TTS')

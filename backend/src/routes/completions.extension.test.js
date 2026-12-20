@@ -101,7 +101,7 @@ test('closing a chat stream cancels the underlying provider', async () => {
 })
 test('public Madhav model resolves consistently and Council respects account access', async () => {
   await request(app).post('/completions').set('Authorization', 'chat').send({ model: 'madhav', messages: [{ role: 'user', content: 'Hello' }] }).expect(200)
-  assert.equal(calls.at(-1).model, 'llm7/deepseek-v3.1:671b-terminus')
+  assert.equal(calls.at(-1).model, 'freemodel/default')
   await request(app).post('/completions').set('Authorization', 'free').send({ model: 'council', messages: [{ role: 'user', content: 'Hello' }] }).expect(403)
   await request(app).post('/completions/council').set('Authorization', 'free').send({ messages: [{ role: 'user', content: 'Hello' }] }).expect(403)
   await request(app).post('/completions/research').set('Authorization', 'free').send({ withCouncil: true, messages: [{ role: 'user', content: 'Hello' }] }).expect(403)

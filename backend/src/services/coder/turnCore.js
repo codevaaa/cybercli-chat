@@ -1,49 +1,12 @@
 import rateLimit from 'express-rate-limit'
 import { getPlan } from '../../config/plans.js'
 import { CodicRateLimitStore } from '../CodicRateLimitStore.js'
-import { APINEX_MODELS, APINEX_SUBSCRIPTION_MODELS, apinexId } from '../llm/apinex.js'
-import { publicBrowserModels } from '../llm/browserProviders.js'
-import { hasKeys } from '../llm/keyPool.js'
-
-// Shared turn plumbing for /api/v1/codic (installed Codic 0.1.x) and
-// /api/v1/coder (Codic desktop + cybercoder). Behavior here must stay
-// identical for both routers.
-
-const modelCatalog = [
-  { id: 'auto', name: 'Auto', description: 'Routes the request through Codeva’s model gateway.', tier: 'fast' },
-  { id: 'codeva/ravan', name: 'Ravan', description: 'Codeva coding model route.', tier: 'reasoning' },
-  { id: 'codeva/abhimanyu', name: 'Abhimanyu', description: 'Codeva general assistant route.', tier: 'balanced' },
-  { id: 'codeva/madhav', name: 'Madhav', description: 'Codeva reasoning model route.', tier: 'reasoning' },
-  { id: 'codeva/yudhishthir', name: 'Yudhishthir', description: 'Codeva review and policy route.', tier: 'reasoning' },
-  { id: 'codeva/bheem', name: 'Bheem', description: 'Codeva coding model route.', tier: 'balanced' },
-  { id: 'codeva/arjun', name: 'Arjun', description: 'Codeva fast response route.', tier: 'fast' },
-  { id: 'codeva/nakul', name: 'Nakul', description: 'Codeva frontend assistance route.', tier: 'fast' },
-  { id: 'codeva/sahadeva', name: 'Sahadeva', description: 'Codeva analysis route.', tier: 'reasoning' },
-  { id: 'codeva/chanakya', name: 'Chanakya', description: 'Codeva strategy route.', tier: 'reasoning' },
-  { id: 'codeva/shiv', name: 'Shiv', description: 'Codeva security review route.', tier: 'reasoning' },
-]
+import { publicModels, autoMode } from '../llm/publicModels.js'
 
 export { modelAliases, resolveCoderModel } from '../llm/codevaRoutes.js'
 
-/** Every model route a coder client may select. */
 export function getCoderCatalog() {
-  return [
-    ...modelCatalog,
-    ...publicBrowserModels().map(model => {
-      return {
-        id: model.id,
-        name: model.name,
-        description: model.description,
-        tier: model.tier === 'free' ? 'balanced' : model.tier,
-      }
-    }),
-    ...(hasKeys('apinex') ? APINEX_MODELS.map(id => ({
-      id: apinexId(id),
-      name: `APINex · ${id.slice(5)}`,
-      description: 'APINex server-side model route',
-      tier: APINEX_SUBSCRIPTION_MODELS.has(id) ? 'reasoning' : 'balanced',
-    })) : []),
-  ]
+  return [autoMode, ...publicModels].map(({id,name,tier,description}) => ({id,name,tier,description}))
 }
 
 /** Hourly per-user request limiter for turns; `message` keeps each API's historic body. */

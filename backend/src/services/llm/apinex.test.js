@@ -86,8 +86,10 @@ test('streamed tool arguments assemble into valid non-stream tool calls; multimo
 test('public model catalog contains IDs only, with encoded detail routes and no credentials', async () => {
   const app = express(); app.use('/models', router)
   const response = await request(app).get('/models')
-  assert.equal(response.body.models.filter(m => m.provider === 'APINEX').length, 6)
-  assert.equal((await request(app).get(`/models/${encodeURIComponent(apinexId(APINEX_MODELS[0]))}`)).status, 200)
+  assert.equal(response.body.models.length, 6)
+  assert.ok(response.body.models.every(m => m.provider === 'Codeva'))
+  await request(app).get('/models/codeva%2Farjun').expect(200)
+  assert.equal((await request(app).get(`/models/${encodeURIComponent(apinexId(APINEX_MODELS[0]))}`)).status, 404)
   assert.ok(!JSON.stringify(response.body).includes('fixture-not-a-secret'))
   enabled = false
   assert.equal((await request(app).get('/models')).body.models.filter(m => m.provider === 'APINEX').length, 0)

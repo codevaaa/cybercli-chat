@@ -27,7 +27,8 @@ test('resolveCoderModel maps public names and passes unknown ids through', () =>
 test('getCoderCatalog always lists auto first', () => {
   const catalog = core.getCoderCatalog()
   assert.equal(catalog[0].id, 'auto')
-  assert.ok(catalog.some(item => item.id === 'codeva/shiv'))
+  assert.equal(catalog.length, 7)
+  assert.ok(catalog.some(item => item.id === 'codeva/chanakya'))
 })
 
 test('estimateTokens counts content and tool calls, minimum 1', () => {

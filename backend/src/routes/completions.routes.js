@@ -1,3 +1,4 @@
+import { publicId, modelProblem, publicMessage, publicModels } from '../services/llm/publicModels.js'
 import { resolveAgentModel as resolveModel } from '../services/llm/codevaRoutes.js'
 import { Router } from 'express'
 import { checkLimiter, writingHandler } from './writing.routes.js'
@@ -34,8 +35,9 @@ router.post('/', optionalAuth, async (req, res) => {
   }
   res.setHeader('Cache-Control', 'no-store, no-transform')
   // Public catalog friendly name uses the same Madhav route as the agent API.
-  const model = typeof requestedModel === 'string' ? resolveModel(requestedModel) : requestedModel
-  if (model != null && typeof model !== 'string') return res.status(400).json({ error: 'model must be a string' })
+  const problem = modelProblem(requestedModel, req.user?.plan, {council:true})
+  if (problem) return res.status(problem.status).json({error:problem.error})
+  const model = resolveModel(publicId(requestedModel) || 'council')
   if (model === 'council' && !getPlan(req.user?.plan).features.council) {
     return res.status(403).json({ error: 'Council requires a paid Codeva plan. Choose Automatic routing or upgrade your account.' })
   }
@@ -184,7 +186,7 @@ After installation, they can run \`cybercli\` or \`cybercoder\` in their termina
           res.write(`data: ${JSON.stringify({ type: 'error', content: 'Completion unavailable. Please try again.' })}\n\n`)
           break
         } else if (chunk.type === 'info') {
-          res.write(`data: ${JSON.stringify({ type: 'info', content: chunk.content })}\n\n`)
+          res.write(`data: ${JSON.stringify({ type: 'info', content: 'Preparing your response…' })}\n\n`)
         } else if (chunk.type === 'done') {
           break
         }
@@ -215,7 +217,7 @@ After installation, they can run \`cybercli\` or \`cybercoder\` in their termina
         const result = await llmGateway.completeNonStream({ messages: finalMessages, model, temperature, effort, thinking, plan: req.user?.plan || 'free', signal: lifetime.signal })
         lifetime.signal.throwIfAborted()
         if (!result || result.error) throw new Error('Provider unavailable')
-        return res.json(result)
+        return res.json({ content: result.content, model: publicId(requestedModel) || 'council', finish_reason: result.finish_reason, tokens_in: result.tokens_in, tokens_out: result.tokens_out })
       } finally {
         lifetime.dispose()
       }
@@ -245,7 +247,10 @@ router.post('/council', optionalAuth, async (req, res) => {
       if (chunk.type === 'done') {
         res.write('data: [DONE]\n\n')
       } else {
-        res.write(`data: ${JSON.stringify(chunk)}\n\n`)
+        const content = chunk.type === 'council_responses'
+          ? JSON.stringify(publicMessage({councilResponses: JSON.parse(chunk.content)}).councilResponses || [])
+          : chunk.type === 'token' ? chunk.content : 'Council is reviewing the responses.'
+        res.write(`data: ${JSON.stringify({type:chunk.type, content})}\n\n`)
       }
     }
   } catch {
@@ -294,20 +299,17 @@ router.post('/compare', optionalAuth, async (req, res) => {
     return res.status(400).json({ error: 'messages array is required' })
   }
 
-  const models = [
-    { id: 'openrouter/gpt-4o-mini', label: 'gpt-4o-mini' },
-    { id: 'groq/llama-3.1-8b', label: 'llama-3.1-8b' },
-    { id: 'gemini/gemini-2.5-flash', label: 'gemini-2.5-flash' }
-  ]
+  const plan = getPlan(req.user?.plan)
+  const models = publicModels.filter(item => plan.allowedTiers.includes(item.tier)).slice(0, 3)
 
   try {
-    const results = await Promise.all(models.map(async ({ id, label }) => {
+    const results = await Promise.all(models.map(async ({ id, name }) => {
       const start = Date.now()
-      const result = await llmGateway.completeNonStream({ messages, model: id, temperature: 0.7 })
+      const result = await llmGateway.completeNonStream({ messages, model: id, plan: plan.id, temperature: 0.7 })
       const end = Date.now()
       
       return {
-        model: label,
+        model: name,
         content: result.content || 'Failed to generate response.',
         latency: end - start
       }

@@ -1,5 +1,5 @@
 import { resolveAgentModel as resolveModel } from '../services/llm/codevaRoutes.js'
-import { getCoderCatalog } from '../services/coder/turnCore.js'
+import { publicModels, autoMode, publicId, modelProblem } from '../services/llm/publicModels.js'
 import { Router } from 'express'
 import { authenticateCLI, requireAuth } from '../middleware/auth.js'
 import { llmGateway } from '../services/llm/gateway.js'
@@ -16,7 +16,7 @@ const authenticateAgent = (req, res, next) => {
  *
  * Agentic completion endpoint for the VS Code extension and CLI. Supports
  * OpenAI-compatible tool-calling format so the extension can use Codeva models
- * (Bheem, Madhav, etc.) with full agentic capabilities. The gateway resolves
+ * (Ravan, Madhav, etc.) with full agentic capabilities. The gateway resolves
  * the model by plan and routes to the best available provider.
  *
  * Prefer /api/v1/ide/complete for the Codevaa IDE tunnel (same contract).
@@ -35,7 +35,9 @@ router.post('/complete', authenticateAgent, async (req, res, next) => {
       return res.status(400).json({ error: 'messages array is required' })
     }
 
-    const resolvedModel = resolveModel(model)
+    const problem = modelProblem(model, plan)
+    if (problem) return res.status(problem.status).json({error: problem.error})
+    const resolvedModel = resolveModel(publicId(model))
 
     // Inject system message if provided (skip identity overwrite of custom system)
     const agentMessages = messages.map(message => message.role === 'system' ? { ...message, _skip_inject: true } : message)
@@ -73,14 +75,14 @@ router.post('/complete', authenticateAgent, async (req, res, next) => {
               choices: [{ delta: {}, finish_reason: chunk.finish_reason, index: 0 }]
             })}\n\n`)
           } else if (chunk.type === 'done') {
-            res.write(`data: [DONE]\n\n`)
+            break
           } else if (chunk.type === 'error') {
-            res.write(`data: ${JSON.stringify({ error: chunk.content })}\n\n`)
+            res.write(`data: ${JSON.stringify({ error: 'Completion unavailable.' })}\n\n`)
           }
         }
         if (!res.writableEnded) res.write('data: [DONE]\n\n')
       } catch (err) {
-        res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`)
+        res.write(`data: ${JSON.stringify({ error: 'Completion unavailable.' })}\n\n`)
       }
       res.end()
     } else {
@@ -96,7 +98,7 @@ router.post('/complete', authenticateAgent, async (req, res, next) => {
           max_tokens,
         })
         if (result.error) {
-          return res.status(502).json({ error: result.error })
+          return res.status(502).json({ error: 'Provider unavailable' })
         }
         const message = {
           role: 'assistant',
@@ -110,7 +112,7 @@ router.post('/complete', authenticateAgent, async (req, res, next) => {
             finish_reason: result.finish_reason || (result.tool_calls ? 'tool_calls' : 'stop'),
             index: 0,
           }],
-          model: result.model || resolvedModel,
+          model: publicId(model),
           usage: {
             prompt_tokens: result.tokens_in || 0,
             completion_tokens: result.tokens_out || 0,
@@ -118,7 +120,7 @@ router.post('/complete', authenticateAgent, async (req, res, next) => {
           },
         })
       } catch (err) {
-        res.status(500).json({ error: err.message })
+        res.status(500).json({ error: 'Completion unavailable.' })
       }
     }
   } catch (err) {
@@ -137,7 +139,7 @@ router.get('/models', authenticateAgent, async (req, res) => {
   const plan = req.user?.plan || 'free'
   const planConfig = PLANS[plan] || PLANS.free
 
-  const models = getCoderCatalog()
+  const models = [autoMode, ...publicModels]
 
   // Filter by plan's allowed tiers, but return all models.
   // Mark models as 'locked: true' if the user doesn't have the tier.
@@ -168,6 +170,8 @@ router.post('/sub-agents', authenticateAgent, async (req, res, next) => {
     // Limit concurrency by plan
     const maxParallel = planConfig.maxParallelAgents || 1
     if (tasks.length > maxParallel) return res.status(400).json({ error: `Your plan allows at most ${maxParallel} parallel tasks`, maxParallel })
+    const problem = tasks.map(task => modelProblem(task.model, plan)).find(Boolean)
+    if (problem) return res.status(problem.status).json({error: problem.error})
     const limited = tasks
 
     const results = await Promise.allSettled(
@@ -177,7 +181,7 @@ router.post('/sub-agents', authenticateAgent, async (req, res, next) => {
             { role: 'system', content: task.system || 'You are a focused sub-agent. Complete the assigned task concisely.', _skip_inject: true },
             { role: 'user', content: task.prompt },
           ],
-          model: resolveModel(task.model),
+          model: resolveModel(publicId(task.model)),
           temperature: task.temperature || 0.4,
           plan,
         })
@@ -189,7 +193,7 @@ router.post('/sub-agents', authenticateAgent, async (req, res, next) => {
     const output = results.map((r, i) => ({
       task: limited[i].name || limited[i].prompt.slice(0, 50),
       status: r.status === 'fulfilled' ? 'done' : 'failed',
-      content: r.status === 'fulfilled' ? r.value.content : r.reason?.message || 'Failed',
+      content: r.status === 'fulfilled' ? r.value.content : 'Completion unavailable.',
     }))
 
     res.json({ results: output, plan, maxParallel })

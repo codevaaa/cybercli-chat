@@ -74,6 +74,8 @@ test('model traffic is observed locally and projected onto configured public mod
   assert.equal(response.headers['cache-control'], 'no-store')
   assert.equal(response.body.models.length, 1)
   assert.equal(response.body.models[0].rpm, 1)
+  assert.equal(response.body.models[0].id, 'codeva/abhimanyu')
+  assert.doesNotMatch(response.text,/deepseek|seek100/i)
   assert.equal(response.body.totals.completed, 1)
   assert.equal(response.body.routing.automatic, 'configured')
   assert.doesNotMatch(response.text, /private-model|test-credential|API_KEY|https:/)

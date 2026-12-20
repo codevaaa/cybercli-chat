@@ -15,7 +15,7 @@ Object.assign(process.env, {
   CANTRUSTAI_API_KEY4: 'fixture-c', CANTRUSTAI_MODELS: 'openai/gpt-6-luna|balanced|tools,paid',
   BAZAARLINK_API_KEY1: 'fixture-d', BAZAARLINK_MODEL: 'deepseek-flash-free',
   CODEVA_ARJUN_ROUTE: 'cantrustai/configured/openai/gpt-6-luna',
-  CODEVA_NAKUL_ROUTE: 'https://invalid.example',
+  CODEVA_CHANAKYA_ROUTE: 'https://invalid.example',
 })
 const calls = []
 mock.module('openai', { defaultExport: class {
@@ -31,16 +31,17 @@ const { default: router } = await import('../../routes/models.routes.js')
 const app = express().use('/models', router)
 test('catalog supports multiple explicit models without a default and rejects invalid routes', async () => {
   const {body} = await request(app).get('/models').expect(200)
-  assert.equal(body.routing.defaultModel, 'seek100/default')
-  assert.deepEqual(body.routing.automatic, ['seek100/default','crowllm/default'])
-  assert.equal(body.models.filter(m => m.provider === 'CrowLLM').length, 2)
-  assert.ok(!JSON.stringify(body).includes('fixture-'))
-  assert.ok(!JSON.stringify(body).includes('invalid'))
-  assert.ok(!body.models.some(m => m.id === 'cantrustai/default'))
-  const {body: entry} = await request(app).get('/models/' + encodeURIComponent(process.env.CODEVA_ARJUN_ROUTE)).expect(200)
-  assert.equal(entry.supportsTools, true)
-  assert.equal(entry.free, true)
-  assert.equal(configuredAlias('codeva/nakul'), 'codeva/unavailable')
+  assert.equal(body.routing.defaultModel, 'auto')
+  assert.deepEqual(body.routing.automatic, ['auto'])
+  assert.equal(body.models.length,6)
+  assert.equal(body.models.filter(m=>m.free).length,2)
+  assert.ok(body.models.every(m=>m.provider==='Codeva' && m.id.startsWith('codeva/')))
+  assert.doesNotMatch(JSON.stringify(body), /fixture-|invalid|cantrustai|gpt-|crowllm/i)
+  await request(app).get('/models/'+encodeURIComponent(process.env.CODEVA_ARJUN_ROUTE)).expect(404)
+  const {body: entry} = await request(app).get('/models/codeva%2Farjun').expect(200)
+  assert.equal(entry.free,true)
+  assert.equal(browserProviders().find(m=>m.id===process.env.CODEVA_ARJUN_ROUTE).supportsTools,true)
+  assert.equal(configuredAlias('codeva/chanakya'), 'codeva/unavailable')
   assert.deepEqual(automaticBrowserModels(), ['seek100/default','crowllm/default'])
   assert.equal(resolveModelForPlan('cantrustai/configured/paid','free'), 'seek100/default')
   assert.equal(resolveModelForPlan('cantrustai/configured/paid','max'), 'cantrustai/configured/paid')

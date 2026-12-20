@@ -12,6 +12,7 @@
     "dev": "node --watch src/server.js",
     "dossier:worker": "node src/services/dossier/worker.js",
     "test": "node --experimental-test-module-mocks --test src/**/*.test.js",
+    "test:voice-call": "node --experimental-test-module-mocks scripts/verify-voice-call.mjs",
     "test:codic-stack": "node --experimental-test-module-mocks --test scripts/verify-codic-stack.test.js",
     "provider-matrix": "node scripts/provider-matrix.js"
   },
@@ -20,6 +21,7 @@
     "@aws-sdk/s3-request-presigner": "^3.717.0",
     "@e2b/code-interpreter": "^2.5.0",
     "@google/genai": "^0.7.0",
+    "@msgpack/msgpack": "^3.1.2",
     "@supabase/supabase-js": "^2.47.0",
     "axios": "^1.7.9",
     "cookie-parser": "^1.4.7",

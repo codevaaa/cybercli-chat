@@ -72,6 +72,8 @@ function ensurePool(provider) {
     apinex: 'APINEX',
     seek100: 'SEEK100',
     crowllm: 'CROWLLM',
+    selora: 'SELORA',
+    bansos: 'BANSOS',
     cantrustai: 'CANTRUSTAI',
     bazaarlink: 'BAZAARLINK',
     freemodel: 'FREEMODEL',

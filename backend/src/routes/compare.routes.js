@@ -1,3 +1,4 @@
+import { modelProblem, publicId } from '../services/llm/publicModels.js'
 import { Router } from 'express'
 import { requireAuth } from '../middleware/auth.js'
 import { llmGateway } from '../services/llm/gateway.js'
@@ -27,6 +28,12 @@ router.post('/', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'models array must contain 2-4 model IDs' })
   }
 
+  const problem = models.map(id => modelProblem(id, req.user.plan)).find(Boolean)
+  if (problem) return res.status(problem.status).json({error: problem.error})
+  if (models.some(id => typeof id !== 'string') || new Set(models.map(publicId)).size !== models.length) {
+    return res.status(400).json({error: 'Select distinct models.'})
+  }
+
   // SSE headers
   res.setHeader('Content-Type', 'text/event-stream')
   res.setHeader('Cache-Control', 'no-cache')
@@ -34,12 +41,13 @@ router.post('/', requireAuth, async (req, res) => {
   res.flushHeaders?.()
 
   const send = (data) => {
-    if (!res.writableEnded) {
+    if (!res.writableEnded && !res.destroyed) {
       res.write(`data: ${JSON.stringify(data)}\n\n`)
     }
   }
 
-  const MODEL_TIMEOUT_MS = 20000 // 20s per model
+  const closed = new AbortController()
+  res.once('close', () => closed.abort())
 
   try {
     // Fire all models in parallel
@@ -48,22 +56,16 @@ router.post('/', requireAuth, async (req, res) => {
       send({ type: 'model_start', model: modelId, index })
 
       try {
-        const result = await Promise.race([
-          llmGateway.completeNonStream({
-            messages,
-            model: modelId,
-            temperature,
-            plan: req.user?.plan || 'free',
-          }),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Timeout')), MODEL_TIMEOUT_MS)
-          ),
-        ])
+        const result = await llmGateway.completeNonStream({
+          messages, model: modelId, temperature, plan: req.user?.plan || 'free',
+          signal: AbortSignal.any([closed.signal, AbortSignal.timeout(20000)]),
+        })
+        if (closed.signal.aborted) return
 
         const elapsed = Date.now() - startTime
 
         if (result.error) {
-          send({ type: 'model_error', model: modelId, index, error: result.error, elapsed })
+          send({ type: 'model_error', model: modelId, index, error: 'Comparison unavailable.', elapsed })
         } else {
           // Stream the content in chunks for a nice progressive feel
           const content = result.content || ''
@@ -75,7 +77,7 @@ router.post('/', requireAuth, async (req, res) => {
         }
       } catch (err) {
         const elapsed = Date.now() - startTime
-        send({ type: 'model_error', model: modelId, index, error: err.message, elapsed })
+        send({ type: 'model_error', model: modelId, index, error: 'Comparison unavailable.', elapsed })
       }
     })
 
@@ -84,7 +86,7 @@ router.post('/', requireAuth, async (req, res) => {
     res.write('data: [DONE]\n\n')
     res.end()
   } catch (err) {
-    send({ type: 'error', content: err.message })
+    send({ type: 'error', content: 'Comparison unavailable.' })
     res.write('data: [DONE]\n\n')
     res.end()
   }

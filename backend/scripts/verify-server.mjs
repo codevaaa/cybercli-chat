@@ -16,6 +16,8 @@ try {
     ['/api/v1/codic/models', 401],
     ['/api/v1/codic/devices', 401],
     ['/api/v1/tts/stt', 401, 'POST'],
+    ['/api/v1/tts/live-ticket', 401, 'POST'],
+    ['/api/v1/tts/stream', 401, 'POST'],
     ['/api/v1/coder/spec', 401, 'POST'],
     ['/api/v1/writing/check', 401, 'POST'],
     ['/api/v1/studio/projects', 401],

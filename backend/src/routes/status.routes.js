@@ -7,6 +7,8 @@ import { generationSnapshot } from '../services/llm/modelMetrics.js'
 import { APINEX_MODELS, apinexId } from '../services/llm/apinex.js'
 import { automaticStatus, canaryReports } from '../services/llm/providerCanary.js'
 
+import { publicModels } from '../services/llm/publicModels.js'
+import { configuredAlias } from '../services/llm/codevaRoutes.js'
 import { readHistory } from '../services/llm/modelHistory.js'
 
 const router = Router()
@@ -243,11 +245,25 @@ function publicCatalog() {
   return catalog
 }
 
+// Keep aggregation keyed by the actual route. Only aliases cross the public boundary.
+function publicStats(result) {
+  const routes = browserProviders()
+  const aliases = new Map()
+  for (const item of publicModels) {
+    const route = configuredAlias(item.id, routes)
+    if (route && !aliases.has(route)) aliases.set(route, item)
+  }
+  return { ...result, models: result.models.flatMap(row => {
+    const alias = aliases.get(row.id)
+    return alias ? [{ ...row, id: alias.id, model: alias.name, provider: 'Codeva' }] : []
+  }) }
+}
+
 router.get('/models', (req, res) => {
   const snapshot = generationSnapshot(publicCatalog())
   const automaticCount = snapshot.models.filter(item => item.automatic).length
   res.set('Cache-Control', 'no-store')
-  res.json({ ...snapshot, routing: { automaticCount, automatic: automaticStatus(automaticCount) } })
+  res.json({ ...publicStats(snapshot), routing: { automaticCount, automatic: automaticStatus(automaticCount) } })
 })
 
 const requireStatusAdmin = (req, res, next) => {
@@ -274,7 +290,7 @@ function history(admin) {
         historyCache.set(key, cached)
       }
       const result = await cached.result
-      if (result) return res.json(result)
+      if (result) return res.json(admin ? result : publicStats(result))
     } catch { /* Do not expose database errors. */ }
     res.status(503).json({ error: 'Model history unavailable' })
   }

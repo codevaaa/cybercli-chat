@@ -6,12 +6,8 @@ export const modelAliases = {
   abhimanyu: 'seek100/default',
   madhav: 'freemodel/default',
   yudhishthir: 'aihubmix/default',
-  bheem: 'unorouter/default',
   arjun: 'llm7/default',
-  nakul: 'radox/default',
-  sahadeva: 'gemini/default',
   chanakya: 'apinex/default',
-  shiv: 'openrouter/default',
   auto: 'auto',
 }
 

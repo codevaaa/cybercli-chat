@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { requireAuth } from '../middleware/auth.js'
+import { publicId } from '../services/llm/publicModels.js'
 import Message from '../models/Message.js'
 
 const router = Router()
@@ -73,7 +74,7 @@ router.get('/history', requireAuth, async (req, res) => {
     
     const formatted = results.map(r => ({
       date: r._id.date,
-      model: r._id.model || 'Unknown',
+      model: !r._id.model ? 'Unknown' : r._id.model === 'council' ? 'council' : publicId(r._id.model) || 'auto',
       requests: r.requests,
       measured: r.measured,
       tokens_in: r.tokens_in || 0,

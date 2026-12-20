@@ -36,6 +36,52 @@ services:
         sync: false
       - key: LLM_PRICING_USD_PER_MILLION
         sync: false
+      - key: MURF_API_KEY
+        sync: false
+      - key: SELORA_API_KEY1
+        sync: false
+      - key: SELORA_MODEL
+        sync: false
+      - key: SELORA_TIER
+        sync: false
+      - key: SELORA_AUTOMATIC
+        sync: false
+      - key: BANSOS_API_KEY1
+        sync: false
+      - key: BANSOS_MODEL
+        sync: false
+      - key: BANSOS_MODELS
+        sync: false
+      - key: BANSOS_TIER
+        sync: false
+      - key: BANSOS_AUTOMATIC
+        sync: false
+      - key: CODEVA_ABHIMANYU_ROUTE
+        sync: false
+      - key: CODEVA_ARJUN_ROUTE
+        sync: false
+      - key: CODEVA_RAVAN_ROUTE
+        sync: false
+      - key: CODEVA_MADHAV_ROUTE
+        sync: false
+      - key: CODEVA_YUDHISHTHIR_ROUTE
+        sync: false
+      - key: CODEVA_CHANAKYA_ROUTE
+        sync: false
+      - key: FISH_AUDIO_API_KEY_1
+        sync: false
+      - key: FISH_AUDIO_API_KEY_2
+        sync: false
+      - key: FISH_AUDIO_API_KEY_3
+        sync: false
+      - key: FISH_AUDIO_TTS_MODEL
+        value: s3-pro-free
+      - key: FISH_AUDIO_VOICE_SARASWATI
+        sync: false
+      - key: FISH_AUDIO_VOICE_LAKSHMI
+        sync: false
+      - key: FISH_AUDIO_VOICE_MADHAV
+        sync: false
       - key: GROQ_VOICE_API_KEY
         sync: false
       - key: GROQ_STT_MODEL

@@ -61,8 +61,8 @@ test('requested providers use fixed server routes, key pools, and configured mod
   assert.equal(resolveModelForPlan('auto', 'free', 'Hello'), 'seek100/default')
 
   const list = await request(app).get('/models')
-  assert.ok(list.body.models.some(item => item.id === 'seek100/default'))
-  assert.ok(list.body.models.some(item => item.id === 'freemodel/default'))
+  assert.ok(list.body.models.some(item => item.id === 'codeva/abhimanyu'))
+  assert.doesNotMatch(list.text, /seek100|freemodel|deepseek|configured\//i)
   assert.ok(!JSON.stringify(list.body).includes('fixture-seek100'))
   assert.deepEqual(automaticBrowserModels().slice(0, 3), ['seek100/default', 'freemodel/default', 'unorouter/default'])
   const radox = publicBrowserModels().find(item => item.id === 'radox/default')

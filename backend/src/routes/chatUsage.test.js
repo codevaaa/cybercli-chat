@@ -14,7 +14,7 @@ test('streamed usage reaches daily chat history without counting other users or 
   try {
     await mongoose.connect(mongo.getUri())
     mock.module('../middleware/auth.js',{exports:{
-      requireAuth(req,res,next) { req.user={id:'demo'}; next() },
+      requireAuth(req,res,next) { req.user={id:'demo',plan:'pro'}; next() },
     }})
     mock.module('../services/llm/gateway.js',{exports:{llmGateway:{
       async *complete(options) {
@@ -37,7 +37,7 @@ test('streamed usage reaches daily chat history without counting other users or 
     app.use('/chat',(await import('./chat.routes.js')).default)
     app.use('/usage',(await import('./usage.routes.js')).default)
     const thread = await Thread.create({user_id:'demo'})
-    const message = {thread_id:thread.id,role:'assistant',content:'Earlier reply',model:'Studio'}
+    const message = {thread_id:thread.id,role:'assistant',content:'Earlier reply',model:'auto'}
     await Message.create({...message,user_id:'demo'})
     await Message.create({...message,user_id:'other',tokens_in:999})
     const stream = await request(app).post('/chat/'+thread.id+'/messages')
@@ -46,13 +46,13 @@ test('streamed usage reaches daily chat history without counting other users or 
     const {body} = await request(app).get('/usage/history?days=7').expect(200)
     assert.equal(body.history.length,1)
     const {model,measured,requests,tokens_in,tokens_out} = body.history[0]
-    assert.deepEqual([model,measured,requests,tokens_in,tokens_out],['Studio',1,2,18,6])
+    assert.deepEqual([model,measured,requests,tokens_in,tokens_out],['auto',1,2,18,6])
     const council = await request(app).post('/chat/'+thread.id+'/messages')
       .send({messages:[{role:'user',content:'Compare options'}],model:'council'}).expect(200)
     assert.ok(council.text.includes('council_responses'))
     const {body:{messages}} = await request(app).get('/chat/'+thread.id+'/messages').expect(200)
     assert.ok(messages.every(m=>m.user_id==='demo'))
-    assert.deepEqual(messages.find(m=>m.content==='Summary').councilResponses,replies)
+    assert.deepEqual(messages.find(m=>m.content==='Summary').councilResponses,replies.map(({content},i)=>({content,label:'Reviewer '+(i+1)})))
     assert.equal(messages.find(m=>m.content==='Hello').councilResponses,undefined)
   } finally {
     await mongoose.disconnect()

@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { randomUUID } from 'crypto'
 import { authenticateCLI, requireAuth } from '../middleware/auth.js'
 import { llmGateway } from '../services/llm/gateway.js'
+import { modelProblem, publicId, publicModels } from '../services/llm/publicModels.js'
 import { pickModelForPlan } from '../config/plans.js'
 import { assistantPreferenceInstructions } from '../services/chat/assistantPreferences.js'
 import { streamLifetime } from '../services/llm/streamLifetime.js'
@@ -80,7 +81,9 @@ router.post('/complete', async (req, res, next) => {
       return res.status(400).json({ error: 'messages array is required' })
     }
 
-    const resolvedModel = resolveModel(model)
+    const problem = modelProblem(model, plan)
+    if (problem) return res.status(problem.status).json({error:problem.error})
+    const resolvedModel = resolveModel(publicId(model))
     if (agentId != null && (typeof agentId !== 'string' || !getPersonaById(agentId))) {
       return res.status(400).json({ error: 'Unknown agentId' })
     }
@@ -131,12 +134,12 @@ router.post('/complete', async (req, res, next) => {
               choices: [{ delta: {}, finish_reason: chunk.finish_reason, index: 0 }],
             })}\n\n`)
           } else if (chunk.type === 'info') {
-            res.write(`data: ${JSON.stringify({ info: chunk.content })}\n\n`)
+            res.write(`data: ${JSON.stringify({ info: 'Preparing your response…' })}\n\n`)
           } else if (chunk.type === 'done') {
             res.write('data: [DONE]\n\n')
             done = true
           } else if (chunk.type === 'error') {
-            res.write(`data: ${JSON.stringify({ error: chunk.content })}\n\n`)
+            res.write(`data: ${JSON.stringify({ error: 'Completion unavailable.' })}\n\n`)
           }
         }
         if (!done && !lifetime.signal.aborted && !res.writableEnded && !res.destroyed) res.write('data: [DONE]\n\n')
@@ -160,7 +163,7 @@ router.post('/complete', async (req, res, next) => {
     })
 
     if (result.error) {
-      return res.status(502).json({ error: result.error })
+      return res.status(502).json({ error: 'Completion unavailable.' })
     }
 
     const message = openaiMessageFromResult(result)
@@ -172,7 +175,7 @@ router.post('/complete', async (req, res, next) => {
         finish_reason: result.finish_reason || (result.tool_calls ? 'tool_calls' : 'stop'),
         index: 0,
       }],
-      model: result.model || resolvedModel,
+      model: publicId(model),
       usage: {
         prompt_tokens: result.tokens_in || 0,
         completion_tokens: result.tokens_out || 0,
@@ -276,7 +279,7 @@ router.post('/prompt/enhance', async (req, res, next) => {
     })
 
     if (result.error) {
-      return res.status(502).json({ error: result.error })
+      return res.status(502).json({ error: 'Completion unavailable.' })
     }
 
     const enhancedPrompt = (result.content || '').trim()
@@ -294,7 +297,7 @@ router.post('/prompt/enhance', async (req, res, next) => {
         limit: quota.limit,
         remaining: quota.remaining,
       },
-      model: result.model || enhanceModel,
+      model: 'auto',
     })
   } catch (err) {
     if (err.status === 401 || err.message?.includes('Authentication')) {
@@ -360,7 +363,7 @@ router.post('/complete/tab', async (req, res, next) => {
     })
 
     if (result.error) {
-      return res.status(502).json({ error: result.error })
+      return res.status(502).json({ error: 'Completion unavailable.' })
     }
 
     let completion = result.content || ''
@@ -369,7 +372,7 @@ router.post('/complete/tab', async (req, res, next) => {
 
     return res.json({
       completion,
-      model: result.model || fastModel,
+      model: 'auto',
       finish_reason: result.finish_reason || 'stop',
       usage: {
         prompt_tokens: result.tokens_in || 0,
@@ -460,7 +463,7 @@ router.get('/plan', async (req, res, next) => {
       email: req.user?.email || null,
       limits: limits[planKey] || limits.free,
       usage,
-      models: Object.keys(MODEL_NAME_MAP),
+      models: publicModels.map(item => item.id),
       customEndpointProxy: true,
       betaProviders: ['llm7', 'groq', 'gemini', 'nvidia', 'cloudflare'],
     })

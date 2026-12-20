@@ -27,6 +27,7 @@ import foldersRoutes from './routes/folders.routes.js'
 import snippetsRoutes from './routes/snippets.routes.js'
 import usageRoutes from './routes/usage.routes.js'
 import ttsRoutes from './routes/tts.routes.js'
+import { installLiveVoice } from './services/tts/live.js'
 import stripeRoutes from './routes/stripe.routes.js'
 import searchRoutes from './routes/search.routes.js'
 import webhookRoutes from './routes/webhook.routes.js'
@@ -263,6 +264,7 @@ app.use(errorHandler)
 // a public port. The normal node src/server.js entry point performs startup.
 async function startServer() {
   const server = http.createServer(app)
+  installLiveVoice(server)
   await connectMongoDB()
   // Seed feedback testimonials if none exist
   try {

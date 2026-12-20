@@ -31,6 +31,8 @@ function automaticRequested(provider, model, tier) {
 }
 
 const PROVIDERS = Object.freeze([
+  { id: 'selora/default', provider: 'selora', name: 'Selora', envPrefix: 'SELORA', modelEnv: 'SELORA_MODEL', tierEnv: 'SELORA_TIER', automaticEnv: 'SELORA_AUTOMATIC', defaultTier: 'premium', toolsEnv: 'SELORA_SUPPORTS_TOOLS', baseURL: 'https://api.selora.lol/v1' },
+  { id: 'bansos/default', provider: 'bansos', name: 'Bansos', envPrefix: 'BANSOS', modelEnv: 'BANSOS_MODEL', tierEnv: 'BANSOS_TIER', automaticEnv: 'BANSOS_AUTOMATIC', defaultTier: 'premium', toolsEnv: 'BANSOS_SUPPORTS_TOOLS', baseURL: 'https://bansos.gratis/v1' },
   { id: 'seek100/default', provider: 'seek100', name: '100milionseek', envPrefix: 'SEEK100', modelEnv: 'SEEK100_MODEL', tierEnv: 'SEEK100_TIER', automaticEnv: 'SEEK100_AUTOMATIC', toolsEnv: 'SEEK100_SUPPORTS_TOOLS', defaultTier: 'free', defaultAutomatic: true, baseURL: 'https://100milionseek.top/v1', defaultModel: 'deepseek-v4.1-flash-free' },
   { id: 'freemodel/default', provider: 'freemodel', name: 'FreeModel', envPrefix: 'FREEMODEL', modelEnv: 'FREEMODEL_MODEL', tierEnv: 'FREEMODEL_TIER', automaticEnv: 'FREEMODEL_AUTOMATIC', defaultTier: 'premium', toolsEnv: 'FREEMODEL_SUPPORTS_TOOLS', baseURL: 'https://freemodel.in/v1' },
   { id: 'crowllm/default', provider: 'crowllm', name: 'CrowLLM', envPrefix: 'CROWLLM', modelEnv: 'CROWLLM_MODEL', tierEnv: 'CROWLLM_TIER', automaticEnv: 'CROWLLM_AUTOMATIC', defaultTier: 'premium', toolsEnv: 'CROWLLM_SUPPORTS_TOOLS', baseURL: 'https://crowllm.com/v1' },
