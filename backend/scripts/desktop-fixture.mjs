@@ -23,6 +23,19 @@ if (!process.env.MONGOMS_SYSTEM_BINARY && process.platform === 'win32') {
 }
 process.env.CODEVA_CODIC_HANDOFF_KEY = randomBytes(32).toString('base64')
 const sessionToken = process.env.CODIC_TEST_SESSION || 'demo-session'
+// Keep the real backend refresh route, sealed credentials and device checks.
+// Only the external identity service is simulated during renewal and expiry.
+mock.module('@supabase/supabase-js', { exports: {
+  createClient: () => ({ auth: {
+    async refreshSession({ refresh_token }) {
+      if (refresh_token === 'demo-refresh-next') return { error: { status: 400, code: 'session_expired' } }
+      if (refresh_token !== 'demo-refresh') throw new Error('Unexpected fixture token')
+      return { data: { session: {
+        access_token: sessionToken, refresh_token: 'demo-refresh-next', expires_in: 3600, user: { id: 'demo-user' },
+      } } }
+    },
+  } }),
+} })
 mock.module('../src/config/supabase.js', { exports: {
   default: { from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { plan: 'pro' } }) }) }) }) },
   verifyJWT: async token => token === sessionToken

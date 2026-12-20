@@ -130,7 +130,7 @@ const bridge: CodicBridge = {
     getLocalPreviewStatus: () => ipcRenderer.invoke('codic:local-preview-status') as Promise<{ available: boolean; enabled: boolean }>,
     continueLocally: async () => { await ipcRenderer.invoke('codic:local-preview-enable') },
     getItem: (key) => ipcRenderer.invoke('codic:auth-storage-get', key) as Promise<string | null>,
-    setItem: async (key, value) => { await ipcRenderer.invoke('codic:auth-storage-set', key, value) },
+    finishHandoff: (ticket, value) => ipcRenderer.invoke('codic:auth-finish-handoff', ticket, value),
     removeItem: async (key) => { await ipcRenderer.invoke('codic:auth-storage-remove', key) },
     beginCodevaSignIn: async (intent = 'login') => { await ipcRenderer.invoke('codic:auth-begin-codeva-sign-in', intent) },
     pendingSignInDetails: () => ipcRenderer.invoke('codic:auth-pending-details'),

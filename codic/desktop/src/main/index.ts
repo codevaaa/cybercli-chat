@@ -609,11 +609,13 @@ const redactHistoryValue = (value: unknown, depth = 0): unknown => {
 
 let browserReturn: Awaited<ReturnType<typeof listenForBrowser>> | undefined
 let browserAttempt = 0
+let localTicket: string | undefined
 const signInDigest = (value: string) => createHash('sha256').update(value).digest('hex')
 let stopPickup: (()=>void) | undefined
 let awaitingSave: { sender: number; digest: string; ack: ()=>Promise<void> } | undefined
 const stopBrowserReturn = (status = 410) => {
   browserAttempt++
+  localTicket = undefined
   stopPickup?.()
   stopPickup = undefined
   browserReturn?.close(status)
@@ -1476,15 +1478,20 @@ if (!protocolLock) {
       const session = readSession()
       return session ? JSON.stringify(session) : null
     })
-    ipcMain.handle('codic:auth-storage-set', (event, key: string, value: string) => {
+    ipcMain.handle('codic:auth-finish-handoff', (event, ticket: string, value: string) => {
       assertTrustedSender(event)
-      if (typeof value !== 'string') throw new Error('Invalid secure-storage value.')
-      storeAuthValue(key, value)
-      if (awaitingSave?.sender === event.sender.id && signInDigest(readAccessToken() ?? '') === awaitingSave.digest) {
-        void awaitingSave.ack()
-        browserReturn?.saved()
-        stopBrowserReturn()
-      }
+      const pending = awaitingSave
+      if (!pending || pending.sender !== event.sender.id) return false
+      if (typeof value !== 'string' || typeof ticket !== 'string') throw new Error('Invalid sign-in response.')
+      const { access_token, refresh_token } = JSON.parse(value)
+      // Cancellation or replacement during network validation invalidates the write.
+      if (signInDigest(JSON.stringify([ticket, access_token, refresh_token])) !== pending.digest) return false
+      storeAuthValue('codic-auth', value)
+      if (readAccessToken() !== access_token) throw new Error('Could not read the saved account on this computer.')
+      void pending.ack()
+      if (localTicket === ticket) browserReturn?.saved()
+      stopBrowserReturn()
+      return true
     })
     const recovery = new DraftRecovery(safeStorage)
     const accountId = () => (readSession()?.user as { id?: string } | undefined)?.id
@@ -1570,7 +1577,10 @@ if (!protocolLock) {
       const attempt = browserAttempt
       const url = new URL(signIn.login(intent))
       const result = await listenForBrowser(url.searchParams.get('challenge')!, ticket => {
-        if (attempt === browserAttempt && signIn.pending()) handleDeepLink('codic://auth/callback?ticket=' + ticket)
+        if (attempt === browserAttempt && signIn.pending()) {
+          localTicket = ticket
+          handleDeepLink('codic://auth/callback?ticket=' + ticket)
+        }
       }).catch(() => undefined)
       if (attempt !== browserAttempt) { result?.close(); return }
       browserReturn = result
@@ -1592,11 +1602,11 @@ if (!protocolLock) {
         const ack = signIn.receipt(ticket)
         const session = await signIn.redeem(ticket)
         if (attempt !== browserAttempt) throw new Error('This sign-in was replaced. Start again.')
-        awaitingSave = { sender: event.sender.id, digest: signInDigest(session.access_token), ack }
+        awaitingSave = { sender: event.sender.id, digest: signInDigest(JSON.stringify([ticket, session.access_token, session.refresh_token])), ack }
         signInWindow = null
         return session
       } catch (error) {
-        if (attempt === browserAttempt) stopBrowserReturn(409)
+        if (attempt === browserAttempt && ticket === localTicket) stopBrowserReturn(409)
         throw error
       }
     })

@@ -17,7 +17,11 @@ test('Codic refresh only invalidates a session on explicit provider rejection', 
   const rotate = () => rotateCodicProviderSession('test-refresh')
   result = { data: { session: { user: { id: 'fixture' } } } }
   assert.equal(await rotate(), result.data.session)
-  for (const code of ['refresh_token_not_found', 'refresh_token_already_used', 'session_expired', 'session_not_found', 'user_banned', 'user_not_found']) {
+  for (const code of ['refresh_token_not_found', 'refresh_token_already_used', 'session_expired', 'session_not_found']) {
+    result = { error: { status: 400, code, message: 'private provider details' } }
+    assert.deepEqual(await rotate(), { expiredCode: code })
+  }
+  for (const code of ['user_banned', 'user_not_found']) {
     result = { error: { status: 400, code } }
     assert.equal(await rotate(), null)
   }

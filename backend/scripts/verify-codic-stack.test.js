@@ -15,8 +15,13 @@ function deviceToken(session_id = randomUUID()) {
   return token
 }
 let rotate
-mock.module('../src/services/auth/codicProvider.js', { exports: {
-  rotateCodicProviderSession: token => rotate(token),
+mock.module('@supabase/supabase-js', { exports: {
+  createClient: () => ({ auth: {
+    async refreshSession({ refresh_token }) {
+      const result = await rotate(refresh_token)
+      return result.error ? result : { data: { session: result } }
+    },
+  } }),
 } })
 
 mock.module('../src/config/supabase.js', { exports: {
@@ -264,6 +269,27 @@ test('Codic desktop, extension and editor share one protected account and accura
       await register(old).expect(200)
       await register(old, { ...device, deviceId: randomUUID() }).expect(401)
       const pending = await login(old)
+      const failed = (code, status = 400) => ({ error: { status, code, message: 'private provider details' } })
+      for (const code of ['refresh_token_not_found', 'refresh_token_already_used', 'session_expired', 'session_not_found']) {
+        rotate = async () => failed(code)
+        const expired = await renew(grant).expect('Cache-Control', 'no-store').expect(401)
+        assert.deepEqual(expired.body, { error: 'Your Codic session expired. Sign in again.', error_code: code })
+      }
+      const deniedRenewal = token => renew(token).expect(401).expect(res => {
+        assert.equal(res.body.error_code, 'codic_device_revoked')
+      })
+      await deniedRenewal('legacy-expired')
+      for (const status of ['banned', 'suspended']) {
+        await User.updateOne({ supabase_id: 'demo-user' }, { $set: { status } })
+        await deniedRenewal(grant)
+      }
+      await User.updateOne({ supabase_id: 'demo-user' }, { $set: { status: 'active' } })
+      for (const code of ['user_banned', 'user_not_found']) {
+        rotate = async () => failed(code, 403)
+        await deniedRenewal(grant)
+      }
+      rotate = async () => failed('session_expired', 503)
+      await renew(grant).expect(503)
       let calls = 0
       const rotated = { access_token: refreshed, refresh_token: 'provider-next', expires_in: 3600, user: { id: 'demo-user' } }
       rotate = async () => { calls++; return rotated }
@@ -304,6 +330,12 @@ test('Codic desktop, extension and editor share one protected account and accura
       rotate = async () => { throw new Error('provider down') }
       await renew(migratedSession.body.refresh_token, migrated).expect(503)
       await models(legacy).expect(200)
+      rotate = async () => {
+        await authorized(api.delete(base + '/devices/' + migrated.deviceId), replacement).expect(200)
+        return failed('session_expired')
+      }
+      const revoked = await renew(migratedSession.body.refresh_token, migrated).expect(401)
+      assert.equal(revoked.body.error_code, 'codic_device_revoked')
       await authorized(api.delete(base + '/devices'), replacement).expect('Cache-Control', 'private, no-store').expect(200)
       await models(replacement).expect(200)
       await models(legacy).expect(401)

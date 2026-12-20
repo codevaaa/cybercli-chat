@@ -183,6 +183,10 @@ const refreshSchema = z.object({
   refresh_token: z.string().min(1).max(16_384).regex(/^\S+$/),
 }).strict()
 
+const activeBinding = grant => CodicDevice.exists({
+  user_id: grant.user_id, device_id: grant.device_id, active_session: grant.active_session, revoked_at: null,
+})
+
 router.post('/session/refresh', rateLimit({
   windowMs: 60_000, max: 30, standardHeaders: true, legacyHeaders: false,
   store: new CodicRateLimitStore({ prefix: 'codic-refresh' }), passOnStoreError: false,
@@ -198,12 +202,19 @@ router.post('/session/refresh', rateLimit({
     if (credential.startsWith(refreshPrefix)) {
       try { grant = decryptHandoffSession(credential.slice(refreshPrefix.length), key) }
       catch { return denyDeviceSession(res) }
-      if (grant.device_id !== deviceId || !await CodicDevice.exists({
-        user_id: grant.user_id, device_id: deviceId, active_session: grant.active_session, revoked_at: null,
-      })) return denyDeviceSession(res)
+      if (grant.device_id !== deviceId || !await activeBinding(grant)) return denyDeviceSession(res)
     }
     const session = await rotateCodicProviderSession(grant ? grant.token : credential)
     if (!session) return denyDeviceSession(res)
+    if (session.expiredCode) {
+      // Expiry enables draft recovery. A raw legacy token cannot prove its
+      // owner after expiry, and an in-flight removal must override recovery.
+      if (!grant || !await User.exists({ supabase_id: grant.user_id, status: 'active' }) ||
+          !await activeBinding(grant)) return denyDeviceSession(res)
+      return res.status(401).json({
+        error: 'Your Codic session expired. Sign in again.', error_code: session.expiredCode,
+      })
+    }
     const userId = session.user?.id
     const sessionId = verifiedSessionId(session.access_token, userId)
     if (!userId || !sessionId || !session.refresh_token || !Number.isSafeInteger(session.expires_in) || session.expires_in <= 0) {

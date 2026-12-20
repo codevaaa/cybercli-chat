@@ -306,7 +306,7 @@ export interface CodicBridge {
     getLocalPreviewStatus(): Promise<{ available: boolean; enabled: boolean }>
     continueLocally(): Promise<void>
     getItem(key: string): Promise<string | null>
-    setItem(key: string, value: string): Promise<void>
+    finishHandoff(ticket: string, value: string): Promise<boolean>
     removeItem(key: string): Promise<void>
     beginCodevaSignIn(intent?: 'login' | 'signup'): Promise<void>
     pendingSignInDetails(): Promise<{intent:'login'|'signup'; expiresAt:number; code?:string} | null>

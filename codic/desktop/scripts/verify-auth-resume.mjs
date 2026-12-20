@@ -5,7 +5,7 @@ import {preview} from 'vite'
 import { _electron as electron } from 'playwright'
 import { execFileSync, fork } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, mkdir, cp, rm } from 'node:fs/promises'
+import { mkdtemp, writeFile, readFile, mkdir, cp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
@@ -39,6 +39,11 @@ async function start(...args){
   page=await app.firstWindow()
   page.setDefaultTimeout(8000)
   await page.waitForFunction(()=>window.codic?.auth!==undefined)
+}
+async function forceExpiry(change) {
+  const stored=await page.evaluate(async()=>JSON.parse(await window.codic.auth.getItem('codic-auth')))
+  const encrypted=await app.evaluate(({safeStorage},session)=>[...safeStorage.encryptString(JSON.stringify(session))],{...stored,...change,expires_at:1})
+  await writeFile(path.join(profile,'auth-store.bin'),Buffer.from(encrypted))
 }
 const login=async()=>{
   await page.waitForFunction(()=>document.querySelector('.cx-shell-host'))
@@ -74,13 +79,29 @@ try{
     renderer='http://127.0.0.1:'+web.httpServer.address().port
   }
   await start()
+  const welcome=page.locator('.cx-welcome')
+  await welcome.getByRole('checkbox').check()
+  await welcome.getByRole('button',{name:'Agree and continue'}).click()
+  const next=welcome.getByRole('button',{name:'Continue',exact:true})
+  await next.click()
+  await next.click()
+  await welcome.getByRole('button',{name:'Start coding'}).click()
+  await expect.poll(()=>page.evaluate(()=>location.hash)).toBe('#/new')
   await login()
+  await button('Continue with Codeva').click()
+  await button('Cancel sign-in').waitFor()
+  const oldCallback=await browser.issue(await link())
+  const oldTicket=new URL(oldCallback).searchParams.get('ticket')
+  const oldSession=await page.evaluate(ticket=>window.codic.auth.redeemHandoff(ticket),oldTicket)
+  await button('Cancel sign-in').click()
+  assert.equal(await page.evaluate(([ticket,session])=>window.codic.auth.finishHandoff(ticket,JSON.stringify(session)),[oldTicket,oldSession]),false)
+  assert.equal(await page.evaluate(()=>window.codic.auth.isSignedIn()),false)
   await button('Create account').click()
   await button('Cancel sign-in').waitFor()
   const beforeRestart=await link()
   await app.close()
   await start()
-  await login()
+  await page.locator('.cx-login').waitFor()
   const pending=await page.evaluate(()=>window.codic.auth.pendingSignInDetails())
   assert.equal(pending.intent,'signup')
   assert.deepEqual(Object.keys(pending).sort(),['code','expiresAt','intent'])
@@ -100,7 +121,7 @@ try{
   assert.notEqual(challenge,signup.searchParams.get('challenge'))
   await app.close()
   await start()
-  await login()
+  await page.locator('.cx-login').waitFor()
   await button('Paste sign-in link').waitFor()
   await mkdir('test-results',{recursive:true})
   await page.screenshot({path:'test-results/resume.png'})
@@ -120,8 +141,8 @@ try{
   await page.evaluate(()=>window.codic.app.configureDiagnostics('erase'))
   assert.equal((await page.evaluate(()=>window.codic.app.getTaskManagerData())).samples.length,0)
   // Force expiry while running and exercise the real main-process rotation
-  // and encrypted storage. Stub the refresh endpoint for this step.
-  await app.evaluate((_, {token,user})=>{
+  // and encrypted storage against the isolated backend.
+  await app.evaluate(()=>{
     const request = globalThis.fetch
     globalThis.refreshCalls = 0
     globalThis.fetch = async (url, init) => {
@@ -129,12 +150,11 @@ try{
       globalThis.refreshCalls++
       const { device, refresh_token } = JSON.parse(init.body)
       if (!device?.deviceId || !refresh_token?.startsWith('codic1.')) return Response.json({}, {status:400})
-      return Response.json({access_token:token, refresh_token:'demo-refresh-next', expires_in:3600,user})
+      return request(url, init)
     }
-  }, {token,user})
+  })
+  await forceExpiry({access_token:'expired'})
   await page.evaluate(async()=>{
-    const stored=JSON.parse(await window.codic.auth.getItem('codic-auth'))
-    await window.codic.auth.setItem('codic-auth',JSON.stringify({...stored,access_token:'expired',expires_at:1}))
     await Promise.all([window.codic.api.syncAccount(), window.codic.api.syncAccount()])
   })
   assert.equal(await app.evaluate(()=>globalThis.refreshCalls),1)
@@ -142,7 +162,7 @@ try{
   await app.close()
   await start()
   await expect.poll(()=>page.evaluate(()=>window.codic.auth.isSignedIn()),{timeout:8000}).toBe(true)
-  assert.ok(await page.evaluate(async()=>JSON.parse(await window.codic.auth.getItem('codic-auth')).refresh_token==='demo-refresh-next'))
+  assert.ok(await page.evaluate(async()=>JSON.parse(await window.codic.auth.getItem('codic-auth')).refresh_token.startsWith('codic1.')))
   assert.equal(await page.evaluate(async()=> (await window.codic.api.syncAccount()).banned),false)
   // A permanent expiration keeps only the active text for the same verified account.
   await page.evaluate(()=>{location.hash='#/new'})
@@ -151,14 +171,12 @@ try{
   await app.evaluate((_,user)=>{
     const request=globalThis.fetch
     globalThis.fetch=async(url,init)=>{
-      if(String(url).endsWith('/codic/session/refresh')) return Response.json({error_code:'session_expired'},{status:401})
       if(String(url).endsWith('/coder/account')) return Response.json({user}) // Deliberately omit limits to exercise partial account responses.
       return request(url,init)
     }
   },user)
+  await forceExpiry({})
   await page.evaluate(async()=>{
-    const stored=JSON.parse(await window.codic.auth.getItem('codic-auth'))
-    await window.codic.auth.setItem('codic-auth',JSON.stringify({...stored,expires_at:1}))
     await window.codic.api.syncAccount().catch(()=>{})
   })
   await page.locator('.cx-login').waitFor()
@@ -187,6 +205,11 @@ try{
   const fallback=await link()
   const code=fallback.searchParams.get('challenge').slice(0,8)
   await page.locator('.cx-login').getByText(code,{exact:true}).waitFor()
+  await app.close()
+  await start()
+  await page.locator('.cx-login').getByText(code,{exact:true}).waitFor()
+  // An old tab must not stop the current pickup watcher.
+  await page.evaluate(ticket=>window.codic.auth.redeemHandoff(ticket).then(()=>{throw Error('Accepted stale ticket')},()=>{}),oldTicket)
   await browser.issue(fallback,{relay:true})
   assert.equal(await page.evaluate(()=>window.codic.auth.isSignedIn()),true)
   await app.close()

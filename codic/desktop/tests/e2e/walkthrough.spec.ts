@@ -185,16 +185,19 @@ test('packaged workbench sends voice and selected project context, reviews and a
     if (url.pathname.endsWith('/auth/v1/user')) return route.fulfill({ json:fixtureUser, headers:{ 'access-control-allow-origin':'*', 'access-control-allow-headers':'*' } })
     return url.hostname === '127.0.0.1' ? route.continue() : route.abort()
   })
-  await page.evaluate(async ({token,user}) => {
-    await window.codic.auth.setItem('codic-auth', JSON.stringify({
+  const encrypted = await app.evaluate(({safeStorage}, {token,user}) => {
+    return [...safeStorage.encryptString(JSON.stringify({
       access_token: token, refresh_token: 'offline-fixture', expires_at: Math.floor(Date.now() / 1000) + 3600,
       token_type: 'bearer', user,
-    }))
+    }))]
+  }, {token:fixtureToken,user:fixtureUser})
+  writeFileSync(path.join(profile,'auth-store.bin'), Buffer.from(encrypted))
+  await page.evaluate(async () => {
     await window.codic.appServer.request('config/value/write', { keyPath: 'sandbox_mode', value: 'read-only' })
     window.location.hash = '#/new'
     window.dispatchEvent(new Event('codic-config-changed'))
     window.dispatchEvent(new Event('codic-session-ready'))
-  }, {token:fixtureToken,user:fixtureUser})
+  })
   await expect(page.locator('.cx-home-auth')).toBeHidden()
   await page.evaluate(()=>{ location.hash='#/settings/debug' })
   await page.getByRole('button',{name:'Start recording'}).click()

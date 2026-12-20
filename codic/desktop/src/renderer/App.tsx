@@ -192,7 +192,8 @@ export default function App() {
   const [conversationId, setConversationId] = useState<string>(() => crypto.randomUUID())
   const [navigationRevision, setNavigationRevision] = useState(0)
   const registeredDeviceRef = useRef(false)
-  const completingHandoff = useRef(false)
+  const completingHandoff = useRef('')
+  const queuedCallback = useRef('')
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const activeTaskIdRef = useRef<string | null>(null)
@@ -1034,13 +1035,16 @@ export default function App() {
   }
 
   const finishOAuth = async (url: string) => {
-    if (completingHandoff.current) return
+    if (completingHandoff.current) {
+      if (url !== completingHandoff.current) queuedCallback.current = url
+      return
+    }
     if (!authClient) {
       setError('Add the Supabase public URL and anonymous key to the Codic environment before signing in.')
       window.dispatchEvent(new CustomEvent('codic-session-failed', { detail: 'Install a build configured for Codeva sign-in.' }))
       return
     }
-    completingHandoff.current = true
+    completingHandoff.current = url
     try {
       const parsed = new URL(url)
       const ticket = parsed.searchParams.get('ticket')
@@ -1049,7 +1053,8 @@ export default function App() {
       const { data, error: sessionError } = await authClient.auth.setSession(handoff)
       if (sessionError) throw sessionError
       if (!data.session) throw new Error('Codeva did not return a signed-in session. Try again.')
-      await window.codic.auth.setItem('codic-auth', JSON.stringify(data.session))
+      if (!await window.codic.auth.finishHandoff(ticket, JSON.stringify(data.session))) return
+      queuedCallback.current = ''
       void acceptSession(data.session, true)
       window.dispatchEvent(new Event('codic-session-ready'))
       setShowAuth(false)
@@ -1062,7 +1067,10 @@ export default function App() {
       setError(caught instanceof Error ? caught.message : 'Could not complete Codeva sign-in.')
       setShowAuth(true)
     } finally {
-      completingHandoff.current = false
+      completingHandoff.current = ''
+      const next = queuedCallback.current
+      queuedCallback.current = ''
+      if (next) void finishOAuth(next)
     }
   }
 

@@ -76,10 +76,28 @@ export default function AppRoot() {
     return () => { dark?.removeEventListener?.('change', apply); motion?.removeEventListener?.('change', apply) }
   }, [values])
 
-  // First launch (or a new terms version): show the welcome flow once the saved settings have loaded.
+  // Resume a browser attempt only on default startup, after setup and current terms.
   useEffect(() => {
-    if (!settingsClient.loaded || !['', '#', '#/'].includes(window.location.hash)) return
-    window.location.hash = needsWelcome(values) ? '#/first-run' : '#/new'
+    const initial = window.location.hash
+    if (!settingsClient.loaded || !['', '#', '#/'].includes(initial)) return
+    if (needsWelcome(values)) { window.location.hash = '#/first-run'; return }
+    if (new URLSearchParams(window.location.search).get('new') === '1') { window.location.hash = '#/new'; return }
+    let active = true
+    const open = (hash: string) => {
+      if (active && window.location.hash === initial) window.location.hash = hash
+    }
+    // A cold-start callback can complete while the pending request is being read.
+    const ready = () => open('#/new')
+    window.addEventListener('codic-session-ready', ready)
+    const resume = async () => {
+      try {
+        const pending = await window.codic?.auth.pendingSignInDetails()
+        open(pending && pending.expiresAt > Date.now() ? '#/login' : '#/new')
+      } catch { ready() }
+      finally { window.removeEventListener('codic-session-ready', ready) }
+    }
+    void resume()
+    return () => { active = false; window.removeEventListener('codic-session-ready', ready) }
   }, [values])
   useEffect(() => window.codic?.auth.onSignedOut(() => {
     setSession(n=>n+1)
