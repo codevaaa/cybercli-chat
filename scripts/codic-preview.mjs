@@ -26,12 +26,13 @@ for (const entry of manifest.artifacts) {
 }
 assert.equal(sums.length,5)
 await writeFile('preview/SHA256SUMS.txt', sums.join('\n') + '\n')
-await writeFile('preview-notes.md', `Codic ${version} adds in-app browsing from chat, native editor icons and six read-only public lookup plugins.
+await writeFile('preview-notes.md', `Codic ${version} lets you compare tabs, connect MCP tools and recover interrupted work.
 
-- Type **/browse example.org** or **/search** followed by a query. Search sends the query to Google. In the browser, preview the text locally and choose **Send** to ask the selected model about that excerpt.
-- Snapshots are manual. Use **Snapshot** or **Ctrl+Shift+S**. Existing files stay on your device.
-- Enable public lookups individually in **Settings → Plugins**. Results are shared with a model only when you include them in your prompt.
-- Custom endpoints no longer show the hosted Auto warning. PowerShell error records are displayed as readable text.
+- In Browser Guide, review visible text from the current tab and up to three other tabs before sending. Inspect matching quotes and approve any suggested navigation.
+- In Settings → Plugins, add an HTTPS MCP server. Review its permissions and arguments before each tool call. External tools can change data.
+- Use the project picker to find related imports and consumers. Compare read-only helper reports and review file changes before restoring a checkpoint.
+- Optional local diagnostics include CPU and graphics process memory. Use Stop and erase to remove saved samples.
+- Hosted Auto requires configured model access. You can also use a compatible custom endpoint.
 
 Start login or signup in the desktop app. After browser sign-in, wait for **Codic is connected**. If local return is blocked, compare all eight characters on both screens before choosing **Connect this computer**. If your browser offers no code, use **Open Codic** or paste the private one-time link into the waiting app on this computer.
 
