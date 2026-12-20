@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { rateLimit } from 'express-rate-limit'
 import { requireAuth } from '../middleware/auth.js'
 import { generateGeminiTTS } from '../services/tts/gemini-tts.js'
 import { getKey } from '../services/llm/keyPool.js'
@@ -70,10 +71,61 @@ router.post('/', requireAuth, async (req, res) => {
   }
 })
 
-router.post('/stt', requireAuth, async (req, res) => {
+const whisperModels = new Set(['whisper-large-v3-turbo', 'whisper-large-v3'])
+const whisperLimit = rateLimit({
+  windowMs: 60000,
+  limit: 10,
+  skip: req => req.body?.provider !== 'groq',
+  keyGenerator: req => String(req.user.id),
+  legacyHeaders: false,
+  standardHeaders: true,
+  handler: (_req, res) => unavailable(res.set('Cache-Control', 'private, no-store'), { status: 429 }, 'transcription'),
+})
+function whisperConfig() {
+  const apiKey = process.env.GROQ_VOICE_API_KEY?.trim()
+  const model = process.env.GROQ_STT_MODEL?.trim() || 'whisper-large-v3-turbo'
+  return apiKey && whisperModels.has(model) ? { apiKey, model } : null
+}
+
+router.get('/stt/groq', requireAuth, (_req, res) => {
+  res.set('Cache-Control', 'private, no-store').json({ configured: Boolean(whisperConfig()) })
+})
+
+async function whisper(res, audio, mime) {
+  const config = whisperConfig()
+  if (!config) return unavailable(res, { status: 503 }, 'transcription')
+  const body = new FormData()
+  body.set('model', config.model)
+  body.set('response_format', 'json')
+  body.set('file', new Blob([audio], { type: mime }), 'speech.' + mime.slice(6))
+  const client = new AbortController()
+  const cancel = () => client.abort()
+  res.once('close', cancel)
+  try {
+    const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST', redirect: 'error', body,
+      headers: { Authorization: 'Bearer ' + config.apiKey },
+      signal: AbortSignal.any([client.signal, AbortSignal.timeout(25000)]),
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      return unavailable(res, response, 'transcription')
+    }
+    const { text } = await response.json()
+    if (typeof text !== 'string') return unavailable(res, null, 'transcription')
+    return res.json({ text: text.trim(), language: 'auto' })
+  } finally {
+    res.off('close', cancel)
+  }
+}
+
+router.post('/stt', requireAuth, whisperLimit, async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store')
   try {
-    const { audio_base64, mime_type = 'audio/webm' } = req.body ?? {}
+    const { audio_base64, mime_type = 'audio/webm', provider = 'gemini' } = req.body ?? {}
+    if (!['groq', 'gemini'].includes(provider) || (provider === 'groq' && mime_type === 'audio/aac')) {
+      return res.status(400).json({ error: 'Unsupported transcription provider or format.' })
+    }
     if (typeof audio_base64 !== 'string' || !audio_base64 || audio_base64.length > 8 * 1024 * 1024 ||
         !['audio/wav', 'audio/webm', 'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/flac'].includes(mime_type)) {
       return res.status(400).json({ error: 'Provide a supported audio recording up to 6 MiB.' })
@@ -83,6 +135,7 @@ router.post('/stt', requireAuth, async (req, res) => {
         (audio.length <= 44 || audio.toString('latin1', 0, 4) !== 'RIFF' || audio.toString('latin1', 8, 12) !== 'WAVE'))) {
       return res.status(400).json({ error: 'Invalid recording.' })
     }
+    if (provider === 'groq') return await whisper(res, audio, mime_type)
     const apiKey = voiceKey()
     if (!apiKey) {
       return unavailable(res, { status: 503 }, 'transcription')
@@ -104,7 +157,7 @@ router.post('/stt', requireAuth, async (req, res) => {
     const text = response.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('') || ''
     res.json({ text: text.trim(), language: 'auto' })
   } catch (error) {
-    return unavailable(res, error, 'transcription')
+    if (!res.destroyed) return unavailable(res, error, 'transcription')
   }
 })
 

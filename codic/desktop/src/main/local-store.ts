@@ -100,6 +100,7 @@ export class CodicLocalStore {
     this.database = database
     database.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
     this.migrate()
+    if (this.recordingEnabled()) this.setRecording(true)
     database.exec("UPDATE tasks SET state = 'interrupted', finished_at = COALESCE(finished_at, datetime('now')) WHERE state = 'running'")
   }
 
@@ -391,7 +392,11 @@ export class CodicLocalStore {
 
   setRecording(enabled: boolean) {
     if (enabled) this.database.exec('CREATE TABLE IF NOT EXISTS resource_samples (time INTEGER PRIMARY KEY, processes INTEGER, privateMb INTEGER, children INTEGER, terminals INTEGER, queued INTEGER, failures INTEGER)')
-    else this.database.exec('DROP TABLE IF EXISTS resource_samples')
+    else return this.database.exec('DROP TABLE IF EXISTS resource_samples')
+    const columns = this.database.prepare('PRAGMA table_info(resource_samples)').all()
+    for (const column of ['cpuPercent', 'gpuCpuPercent', 'gpuWorkingMb', 'gpuExits']) {
+      if (!columns.some(row => row.name === column)) this.database.exec('ALTER TABLE resource_samples ADD COLUMN ' + column + ' REAL')
+    }
   }
 
   recordingEnabled() {
@@ -400,14 +405,15 @@ export class CodicLocalStore {
 
   recordResources(row: ResourceSample) {
     if (!this.recordingEnabled()) return
-    this.database.prepare('INSERT OR REPLACE INTO resource_samples VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(row.time, row.processes, row.privateMb, row.children, row.terminals, row.queued, row.failures)
+    this.database.prepare('INSERT OR REPLACE INTO resource_samples (time, processes, privateMb, children, terminals, queued, failures, cpuPercent, gpuCpuPercent, gpuWorkingMb, gpuExits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(row.time, row.processes, row.privateMb, row.children, row.terminals, row.queued, row.failures,
+        row.cpuPercent ?? null, row.gpuCpuPercent ?? null, row.gpuWorkingMb ?? null, row.gpuExits ?? null)
     this.database.exec('DELETE FROM resource_samples WHERE time IN (SELECT time FROM resource_samples ORDER BY time DESC LIMIT -1 OFFSET 360)')
   }
 
   resourceHistory(): ResourceSample[] {
     if (!this.recordingEnabled()) return []
-    return this.database.prepare('SELECT time, processes, privateMb, children, terminals, queued, failures FROM resource_samples ORDER BY time DESC LIMIT 360').all() as unknown as ResourceSample[]
+    return this.database.prepare('SELECT time, processes, privateMb, children, terminals, queued, failures, cpuPercent, gpuCpuPercent, gpuWorkingMb, gpuExits FROM resource_samples ORDER BY time DESC LIMIT 360').all() as unknown as ResourceSample[]
   }
 
   close(): void {

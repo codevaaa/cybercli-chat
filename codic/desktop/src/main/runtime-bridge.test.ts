@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -69,6 +69,17 @@ function request(workspacePath: string, taskId?: string) {
 }
 
 describe('CodicRuntimeBridge parent task admission', () => {
+  it('blocks checkpoint writes across overlapping project roots while allowing independent restores', () => {
+    const {bridge} = createBridge()
+    const root = makeWorkspace('overlap')
+    const child = path.join(root,'nested')
+    const other = path.join(root,'nested-other')
+    mkdirSync(child)
+    mkdirSync(other)
+    bridge.startTask({...request(child),readOnly:true})
+    expect(()=>bridge.restoreCheckpoint('old',root,1)).toThrow('Stop active')
+    expect(bridge.restoreCheckpoint('old',other,1)).toEqual({restored:0,deleted:0})
+  })
   it('allows one app-wide primary run, keeps same-workspace protection, and releases capacity on finish', () => {
     const { bridge, createdRuntimes } = createBridge()
     const firstWorkspace = makeWorkspace('first')

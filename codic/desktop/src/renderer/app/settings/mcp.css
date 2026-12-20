@@ -1,0 +1,11 @@
+.cx-mcp { display:grid; gap:16px; overflow-wrap:anywhere; }
+.cx-mcp form, .cx-mcp article { border:1px solid var(--cx-border); padding:16px; border-radius:14px; min-width:0; }
+.cx-mcp form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); align-items:end; gap:12px; }
+.cx-mcp label, .cx-mcp-run { display:grid; gap:8px; min-width:0; }
+.cx-mcp .cx-input { min-width:0; width:100%; box-sizing:border-box; }
+.cx-mcp textarea.cx-input { height:auto; resize:vertical; font-family:monospace; }
+.cx-mcp-run { margin-top:16px; border-top:1px solid var(--cx-border); padding-top:16px; }
+.cx-mcp pre { max-height:220px; overflow:auto; white-space:pre-wrap; background:var(--cx-bg); padding:12px; border-radius:10px; }
+.cx-mcp p { margin:6px 0 10px; }
+.cx-mcp summary { cursor:pointer; }
+.cx-mcp .cx-actions { flex-wrap:wrap; }

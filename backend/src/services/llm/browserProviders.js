@@ -1,4 +1,4 @@
-import { automaticWithheld } from './providerCanary.js'
+import { automaticWithheld, toolProbePassed } from './providerCanary.js'
 
 // Fixed, server-side OpenAI-compatible provider routes. Keys and model IDs are
 // selected through environment variables; no provider URL is accepted from a
@@ -61,14 +61,14 @@ function configuredPrefixes() {
 
 // Additional IDs are namespaced to prevent shadowing gateway routes. Extra models
 // are manual, premium by default, even on a provider with an automatic free default.
-export function browserProviders() {
+export function browserProviders({ forCanary = false } = {}) {
   const keys = configuredPrefixes()
   const routes = PROVIDERS.flatMap(provider => {
     const model = process.env[provider.modelEnv]?.trim() || provider.defaultModel || ''
     const tier = configuredTier(provider, model)
     const keyed = keys.has(provider.envPrefix)
     const configured = keyed && validModel(model)
-    const supportsTools = provider.supportsTools === true || Boolean(provider.toolsEnv && process.env[provider.toolsEnv]?.trim().toLowerCase() === 'true')
+    const supportsTools = toolProbePassed({ id: provider.id, model }) || provider.supportsTools === true || Boolean(provider.toolsEnv && process.env[provider.toolsEnv]?.trim().toLowerCase() === 'true')
     const primary = { ...provider, model, tier, supportsTools, configured,
       automatic: configured && tier === 'free' && automaticRequested(provider, model, tier) }
     if (!keyed) return [primary]
@@ -85,7 +85,7 @@ export function browserProviders() {
   })
   // A duplicate ID must not silently inherit a weaker entitlement.
   for (const entry of routes) {
-    if (entry.automatic && (providerModelTier(entry.model, routes) !== 'balanced' || automaticWithheld(entry))) entry.automatic = false
+    if (entry.automatic && (providerModelTier(entry.model, routes) !== 'balanced' || (!forCanary && automaticWithheld(entry)))) entry.automatic = false
   }
   return routes
 }

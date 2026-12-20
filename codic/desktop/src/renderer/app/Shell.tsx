@@ -128,8 +128,16 @@ export function Shell({ route, petDraft, onDraftPlaced }: { route: Route; petDra
       requestedUrl.current = {id:next.activeId!,...(typeof detail === 'string' ? {url:detail} : {url:detail.url,model:detail.model})}
       applyTabs(()=>next)
     }
+    const activateSource=(event:Event)=>{
+      const id=(event as CustomEvent<string>).detail
+      if (tabsRef.current.tabs.some(t=>t.id===id && t.hash==='#/new-tab')) applyTabs(s=>activateTab(s,id))
+    }
     window.addEventListener('codic-open-url',open)
-    return ()=>window.removeEventListener('codic-open-url',open)
+    window.addEventListener('codic-activate-source',activateSource)
+    return ()=>{
+      window.removeEventListener('codic-open-url',open)
+      window.removeEventListener('codic-activate-source',activateSource)
+    }
   },[])
   // Keep the active tab in step with the route, and tab titles in step with thread names.
   useEffect(() => { setTabs(s => {

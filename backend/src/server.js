@@ -339,8 +339,8 @@ async function startServer() {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Codeva API server running on port ${PORT}`)
-    if (process.env.LLM_CANARY_ROUTES) {
-      const stop = startProviderCanaries(browserProviders(), getProviderClient)
+    if (process.env.LLM_CANARY_ROUTES || process.env.LLM_TOOL_CANARY_ROUTES) {
+      const stop = startProviderCanaries(browserProviders({ forCanary: true }), getProviderClient)
       if (stop) server.once('close', stop)
     }
     if (!useFallbackMode() && process.env.DOSSIER_WORKER_ENABLED !== 'false') {

@@ -1,6 +1,6 @@
 {
   "name": "codic-desktop",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "homepage": "https://www.cybermindcli.info/codic",
   "author": "Codeva",
@@ -47,6 +47,7 @@
     "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0",
     "glob": "file:../../scripts/ide/glob-compat",
+    "js-yaml": "^4.3.2",
     "jsdom": "^31.0.0",
     "simple-icons": "16.41.0",
     "typescript": "^5.8.3",

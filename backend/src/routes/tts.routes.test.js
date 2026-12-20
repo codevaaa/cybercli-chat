@@ -6,11 +6,15 @@ import request from 'supertest'
 const calls = []
 let serverKey
 let response
+let userId = 0
 
 mock.module('../middleware/auth.js', { exports: {
   optionalAuth: (_req, _res, next) => next(),
-  requireAuth: (req, res, next) => req.headers.authorization === 'Bearer demo'
-    ? next() : res.status(401).json({ error: 'Unauthorized' }),
+  requireAuth: (req, res, next) => {
+    if (req.headers.authorization !== 'Bearer demo') return res.status(401).json({ error: 'Unauthorized' })
+    req.user = { id: String(userId) }
+    next()
+  },
 } })
 mock.module('../services/llm/keyPool.js', { exports: {
   getKey: provider => provider === 'gemini' ? serverKey : null,
@@ -53,12 +57,78 @@ function wav(size = 46) {
 }
 
 beforeEach(() => {
+  userId++
+  delete process.env.GROQ_VOICE_API_KEY
+  delete process.env.GROQ_STT_MODEL
   delete process.env.GEMINI_VOICE_API_KEY
   delete process.env.GEMINI_STT_MODEL
   delete process.env.GEMINI_TTS_MODEL
   calls.length = 0
   serverKey = 'fixture'
   response = { candidates: [{ content: { parts: [{ text: '  नमस्ते दुनिया\n' }] } }] }
+})
+
+test('Whisper requires sign-in and a dedicated key and rejects unsupported input', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected upstream call') })
+  const config = () => request(app).get('/api/v1/tts/stt/groq')
+  await config().expect(401)
+  await config().set('Authorization', 'Bearer demo').expect(200, { configured: false })
+  const input = { ...wav(), provider: 'groq' }
+  await transcribe().set('X-Groq-API-Key', 'client').send(input).expect(503)
+  process.env.GROQ_VOICE_API_KEY = 'fixture'
+  await config().set('Authorization', 'Bearer demo').expect('Cache-Control', 'private, no-store').expect(200, { configured: true })
+  await transcribe().send({ ...input, mime_type: 'audio/aac' }).expect(400)
+  await transcribe().send({ ...input, provider: [] }).expect(400)
+  process.env.GROQ_STT_MODEL = 'other'
+  await transcribe().send(input).expect(503)
+  assert.equal(fetch.mock.callCount(), 0)
+  assert.equal(calls.length, 0)
+})
+
+test('Whisper receives the original multipart file with server-selected credentials and model', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ text: ' नमस्ते ', other: 'detail' }))
+  process.env.GROQ_VOICE_API_KEY = 'fixture'
+  const input = { ...wav(), provider: 'groq' }
+  for (const model of ['whisper-large-v3-turbo', 'whisper-large-v3']) {
+    if (model === 'whisper-large-v3') process.env.GROQ_STT_MODEL = model
+    await transcribe().send(input).expect('Cache-Control', 'private, no-store').expect(200, { text: 'नमस्ते', language: 'auto' })
+    const [url, options] = fetch.mock.calls.at(-1).arguments
+    assert.equal(url, 'https://api.groq.com/openai/v1/audio/transcriptions')
+    assert.equal(options.headers.Authorization, 'Bearer fixture')
+    assert.equal(options.body.get('model'), model)
+    const file = options.body.get('file')
+    assert.equal(file.name, 'speech.wav')
+    assert.equal(file.type, 'audio/wav')
+    assert.equal(Buffer.from(await file.arrayBuffer()).toString('base64'), input.audio_base64)
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('Whisper errors stay private and never forward a clip to another service', async t => {
+  process.env.GROQ_VOICE_API_KEY = 'fixture'
+  let status
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (!status) throw new Error('private failure')
+    return Response.json({ message: 'private' }, { status })
+  })
+  for (status of [401, 429, 500, 200, 0]) {
+    const result = await transcribe().send({ ...wav(), provider: 'groq' })
+      .expect(status === 429 ? 429 : status === 401 ? 503 : 502)
+    assert.doesNotMatch(result.text, /private|fixture/)
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('Whisper limits clip bursts per account without blocking Gemini', async t => {
+  process.env.GROQ_VOICE_API_KEY = 'fixture'
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ text: 'ok' }))
+  const input = { ...wav(), provider: 'groq' }
+  for (let i = 0; i < 10; i++) await transcribe().send(input).expect(200)
+  await transcribe().send(input).expect(429).expect('Retry-After', '60')
+  assert.equal(fetch.mock.callCount(), 10)
+  await transcribe().send(wav()).expect(200)
+  userId++
+  await transcribe().send(input).expect(200)
 })
 
 test('speech output still serves WAV and signals browser fallback when unconfigured', async () => {

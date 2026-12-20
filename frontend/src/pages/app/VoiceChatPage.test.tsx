@@ -60,6 +60,85 @@ async function click(label:string) {
   await act(async () => button.click())
 }
 
+async function startWhisper() {
+  vi.useFakeTimers()
+  vi.stubGlobal('FileReader', class {
+    onload: () => void
+    result = 'data:audio/webm;base64,dGVzdA=='
+    readAsDataURL() { this.onload() }
+  })
+  await click('Groq Whisper')
+  await click('Start conversation')
+  expect(api.mock.calls[0][0]).toBe('/api/v1/tts/stt/groq')
+}
+
+it('checks Groq before asking for microphone access', async () => {
+  api.mockResolvedValueOnce(Response.json({ configured: false }))
+  await startWhisper()
+  expect(host.textContent).toContain('Groq Whisper unavailable')
+  expect(devices.getUserMedia).not.toHaveBeenCalled()
+})
+
+it('renders ordered Whisper previews and interrupts a reply before playback', async () => {
+  let respond
+  api.mockResolvedValueOnce(Response.json({ configured: true }))
+    .mockResolvedValueOnce(Response.json({ text: 'part one' }))
+    .mockResolvedValueOnce(Response.json({ text: 'part two' }))
+    .mockReturnValueOnce(new Promise(resolve => { respond = resolve }))
+  await startWhisper()
+  await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+  expect(api).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(api.mock.calls[1][1].body).provider).toBe('groq')
+  expect(host.querySelector('[role=log]').textContent).toContain('part one')
+  await click('Send recording')
+  expect(stopTrack).toHaveBeenCalledOnce()
+  expect(api.mock.calls[3][0]).toBe('/api/v1/completions')
+  expect(JSON.parse(api.mock.calls[3][1].body).messages.at(-1).content).toBe('part one part two')
+  await click('Interrupt reply')
+  expect(api.mock.calls[3][1].signal.aborted).toBe(true)
+  await act(async () => respond(new Response('data: {"type":"token","content":"Stale!"}\n\n')))
+  expect(host.textContent).not.toContain('Stale!')
+  expect(api).toHaveBeenCalledTimes(4)
+  await click('Record turn')
+  await click('Cancel turn')
+})
+
+it('cancels a pending clip upload and discards stale partial text', async () => {
+  let respond
+  api.mockResolvedValueOnce(Response.json({ configured: true }))
+    .mockReturnValueOnce(new Promise(resolve => { respond = resolve }))
+  await startWhisper()
+  await act(async () => { await vi.advanceTimersByTimeAsync(21000) })
+  expect(api).toHaveBeenCalledTimes(2)
+  await click('Cancel turn')
+  expect(stopTrack).toHaveBeenCalledOnce()
+  expect(api.mock.calls[1][1].signal.aborted).toBe(true)
+  await act(async () => respond(Response.json({ text: 'discard this' })))
+  await act(async () => { await vi.advanceTimersByTimeAsync(45000) })
+  expect(api).toHaveBeenCalledTimes(2)
+  expect(host.textContent).not.toContain('discard this')
+})
+
+it('stops recording on a Whisper quota failure', async () => {
+  api.mockResolvedValueOnce(Response.json({ configured: true }))
+    .mockResolvedValueOnce(Response.json({}, { status: 429 }))
+  await startWhisper()
+  await act(async () => { await vi.advanceTimersByTimeAsync(10001) })
+  expect(stopTrack).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain('Speech quota reached')
+  expect(api).toHaveBeenCalledTimes(2)
+})
+
+it('ends Whisper capture after 45 seconds and ignores silence', async () => {
+  api.mockResolvedValueOnce(Response.json({ configured: true }))
+  for (let i=0; i<5; i++) api.mockResolvedValueOnce(Response.json({ text: '' }))
+  await startWhisper()
+  await act(async () => { await vi.advanceTimersByTimeAsync(46000) })
+  expect(stopTrack).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain('No speech detected')
+  expect(api).toHaveBeenCalledTimes(6)
+})
+
 it('sends only after confirmation and routes a spoken turn to chat and Gemini playback', async () => {
   api.mockResolvedValueOnce(Response.json({ text: 'नमस्ते' }))
     .mockResolvedValueOnce(new Response('data: {"type":"token","content":"Hello!"}\n\ndata: [DONE]\n\n'))

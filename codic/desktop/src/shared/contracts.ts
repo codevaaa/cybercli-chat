@@ -1,9 +1,10 @@
 import type { PetLibrary } from './pets.js'
 export type CompanionState = { enabled:boolean; activity:CompanionActivity; library:PetLibrary; shortcut:string | null }
-export type BrowserReading = { text:string; links:string[] }
-export type BrowserSuggestion = { answer:string; link?:number; destination?:string }
-export type BrowserGuideCommand = {type:'read'|'cancel'} | {type:'ask'; model?:string; question:string; reading:BrowserReading} | {type:'follow'; destination:string}
-export type BrowserGuideResult = {reading?: BrowserReading; suggestion?: BrowserSuggestion}
+export type BrowserSource = { id:string; title:string; url:string }
+export type BrowserReading = { text:string; links:string[]; sources?:(BrowserSource & { text:string })[] }
+export type BrowserSuggestion = { answer:string; link?:number; destination?:string; citations?:{source:number;quote:string}[] }
+export type BrowserGuideCommand = {type:'cancel'|'sources'} | {type:'read'; sources?:BrowserSource[]} | {type:'ask'; model?:string; question:string; reading:BrowserReading} | {type:'follow'; destination:string}
+export type BrowserGuideResult = {reading?: BrowserReading; suggestion?: BrowserSuggestion; choices?: BrowserSource[]}
 export type BrowserCommand =
   | { type: 'navigate'; url: string; private: boolean; profile?:string }
   | { type: 'bounds'; rect: [number, number, number, number] | null; zoom: number }
@@ -97,6 +98,10 @@ export interface ResourceSample {
   time: number
   processes: number
   privateMb: number | null
+  cpuPercent?: number | null
+  gpuCpuPercent?: number | null
+  gpuWorkingMb?: number | null
+  gpuExits?: number | null
   children: number
   terminals: number
   queued: number
@@ -227,6 +232,7 @@ export interface GithubPullFile { filename: string; status: string; additions: n
 export interface GithubPullDetail extends GithubPullSummary { body: string; additions: number; deletions: number; changedFiles: number; mergeable: boolean | null; files: GithubPullFile[] }
 export interface CodicEditorInfo { id: string; label: string; icon?: string }
 export interface CodicSearchHit { file: string; line: number; text: string }
+export interface ProjectRelation { file: string; source: string; direction: 'imports' | 'imported by' }
 export type CodicWebsitePage = '/help' | '/status' | '/contact' | '/codic' | '/codic/account' | '/community' | '/downloads/codic' | '/pricing' | '/privacy-policy' | '/terms-of-service'
 export interface CodicBridge {
   computerUse: import('./computerUse').ComputerUse
@@ -357,6 +363,7 @@ export interface CodicBridge {
     editAction(action: EditAction): Promise<void>
     openThread(workspacePath: string, threadId: string): Promise<void>
     chatAction(threadId:string,action:'open'|'save'):Promise<boolean>
+    mcp(command:import('./mcp').McpCommand): Promise<import('./mcp').McpResult>
     browserTab(id: string, command: BrowserCommand): Promise<string | void>
     browserGuide(id: string, command: BrowserGuideCommand): Promise<BrowserGuideResult>
     onBrowserState(callback: (state: BrowserState) => void): () => void
@@ -387,6 +394,7 @@ export interface CodicBridge {
   project: {
     cancelScan(): Promise<void>
     listFiles(workspacePath: string): Promise<string[]>
+    relatedFiles(workspacePath: string, files: string[]): Promise<ProjectRelation[]>
     search(workspacePath: string, query: string): Promise<CodicSearchHit[]>
     probeEditors(): Promise<CodicEditorInfo[]>
     openInEditor(request: { workspacePath: string; editorId: string; file?: string }): Promise<void>

@@ -129,7 +129,7 @@ export function PluginsPage() {
     <nav aria-label="Related settings">
       <a href={settingsHash('git-settings')}>Connect a GitHub account</a>
       <a href={settingsHash('skills-settings')}>Manage skills</a>
-      <a href={settingsHash('mcp-settings')}>MCP configuration</a>
+      <a href={settingsHash('mcp-settings')}>Connect MCP tools</a>
     </nav>
   </section>
 }

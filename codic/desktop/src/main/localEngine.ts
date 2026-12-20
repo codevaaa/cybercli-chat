@@ -59,7 +59,16 @@ export interface LocalEngineOptions {
   now?: () => number
 }
 
-interface StoredTurn { checkpointCwd?:string; compacted?: boolean; id: string; items: Rec[]; status: 'completed' | 'interrupted' | 'failed' | 'inProgress'; error: { message: string } | null; taskIds: string[]; checkpoints: CodicCheckpointSummary[]; usage?: { input: number; output: number } }
+interface StoredTurn { checkpointCwd?:string; compacted?: boolean; id: string; items: Rec[]; status: 'completed' | 'interrupted' | 'failed' | 'inProgress'; error: { message: string } | null; taskIds: string[]; checkpoints: (CodicCheckpointSummary & { taskId?: string })[]; usage?: { input: number; output: number } }
+
+function unfinishedItem(item: Rec): Rec | undefined {
+  if (item.type === 'helper' && item.status === 'running') return { ...item, status: 'cancelled' }
+  if (item.status !== 'inProgress') return
+  const message = 'Task stopped before the result was confirmed. Check the workspace before retrying.'
+  if (item.type === 'commandExecution') return { ...item, status: 'failed', aggregatedOutput: message }
+  if (item.type === 'mcpToolCall') return { ...item, status: 'failed', error: { message } }
+  if (item.type === 'fileChange') return { ...item, status: 'failed' }
+}
 interface StoredThread {
   id: string; preview: string; modelProvider: string; createdAt: number; updatedAt: number; path: null; cwd: string
   forkedFromId: string | null; name: string | null; archived: boolean; model: string | null; approvalPolicy: string | null; sandbox: string | null
@@ -129,6 +138,7 @@ export class LocalEngine {
   private sessionApproved = new Set<string>()
   private readonly newId: () => string
   private readonly now: () => number
+  private progressTimer?: ReturnType<typeof setTimeout>
 
   constructor(private readonly opts: LocalEngineOptions) {
     this.newId = opts.newId ?? randomUUID
@@ -146,6 +156,7 @@ export class LocalEngine {
         for (const turn of t.turns) {
           // A turn that was running when the app closed cannot continue.
           if (turn.status === 'inProgress') { turn.status = 'interrupted'; turn.error = { message: 'Codic closed before this task finished.' } }
+          turn.items = turn.items.map(item => unfinishedItem(item) ?? item)
           turn.taskIds ??= []
           turn.checkpoints ??= []
         }
@@ -155,7 +166,17 @@ export class LocalEngine {
     } catch { /* A damaged state file starts fresh; the original is left untouched until the next save. */ }
   }
 
+  // Coalesce progress writes across tasks. A continuous token stream cannot postpone
+  // the next save indefinitely, and a finished task always flushes synchronously.
+  private saveProgress(): void {
+    if (!this.opts.stateFile || this.progressTimer) return
+    this.progressTimer = setTimeout(() => this.save(), 3000)
+    this.progressTimer.unref()
+  }
+
   private save(): void {
+    clearTimeout(this.progressTimer)
+    this.progressTimer = undefined
     const file = this.opts.stateFile
     if (!file) return
     try {
@@ -408,15 +429,40 @@ export class LocalEngine {
     return { thread }
   }
 
+  // Readers can work concurrently. Only one task may mutate a project tree.
+  private requireWriterSlot(cwd: string) {
+    const canonical = (dir: string) => {
+      let absolute = path.resolve(dir)
+      try { absolute = realpathSync(absolute) } catch { /* validated separately by the workspace policy */ }
+      return process.platform === 'win32' ? absolute.toLowerCase() : absolute
+    }
+    const contains = (parent: string, child: string) => {
+      const relative = path.relative(parent, child)
+      return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
+    }
+    const here = canonical(cwd)
+    for (const run of this.runsByThread.values()) {
+      if (run.readOnly) continue
+      const other = canonical(run.workspace)
+      if (contains(here, other) || contains(other, here)) {
+        throw new Error('Another task can edit this project. Use Plan mode for a parallel review or wait until the task finishes.')
+      }
+    }
+  }
+
   private checkpointRestore(p: Rec): Rec {
     const t = this.thread(p.threadId)
     if (this.runsByThread.has(t.id)) throw new Error('Stop the running task before restoring a checkpoint.')
     const turn = t.turns.find((x) => x.id === p.turnId)
-    const seq = Number(p.seq)
-    const owner = turn?.checkpoints.find((c) => c.seq === seq)
+    const seq = p.seq
+    if (!this.opts.isAllowedPath(t.cwd)) throw new Error('That project folder is no longer available.')
+    const matches = turn?.checkpoints.filter(c => c.seq === seq && (p.taskId === undefined || c.taskId === p.taskId))
+    const owner = matches?.length === 1 ? matches[0] : null
     if(turn?.checkpointCwd && turn.checkpointCwd!==t.cwd) throw new Error('Move this chat back to its original project to restore that checkpoint.')
-    if (!turn || !owner || !turn.taskIds.length) throw new Error('That checkpoint is no longer available.')
-    return this.opts.runtime.restoreCheckpoint(turn.taskIds[turn.taskIds.length - 1], t.cwd, seq)
+    const taskId = owner?.taskId ?? (turn?.taskIds.length === 1 ? turn.taskIds[0] : undefined)
+    if (!Number.isSafeInteger(seq) || !turn || !owner || !taskId || !turn.taskIds.includes(taskId)) throw new Error('That checkpoint is no longer available.')
+    this.requireWriterSlot(t.cwd)
+    return this.opts.runtime.restoreCheckpoint(taskId, t.cwd, seq)
   }
 
   // ---- turns -------------------------------------------------------------------------------------------------
@@ -452,7 +498,10 @@ export class LocalEngine {
     const context = contextForTask(t.cwd, input, skills)
     const planMode = p.collaborationMode === 'plan'
     const sandbox = p.sandboxPolicy?.type ?? t.sandbox ?? this.config.sandbox_mode
-    const readOnly = !!mode || planMode || sandbox === 'readOnly' || sandbox === 'read-only'
+    const helpers = mode === 'compact' ? 0 : helperLimit(this.config.parallel_helpers)
+    const swarmQuestion = withSkillScope(explicitSwarmQuestion(text,helpers>0),input,skills)
+    const readOnly = !!mode || !!swarmQuestion || planMode || sandbox === 'readOnly' || sandbox === 'read-only'
+    if (!readOnly) this.requireWriterSlot(t.cwd)
     const effort = p.effort === 'low' || p.effort === 'high' ? p.effort : 'medium'
     const turn: StoredTurn = { id: this.newId(), items: [], status: 'inProgress', error: null, taskIds: [], checkpoints: [] }
     const instructions = [
@@ -460,9 +509,8 @@ export class LocalEngine {
       typeof goal === 'string' && goal.trim() ? 'Current goal: ' + goal.trim().slice(0, 3000) : '',
       readOnly ? 'Read-only turn. Use only the available readers. Do not attempt edits or commands.' : '',
     ].filter(Boolean).join('\n')
-    const helpers = mode === 'compact' ? 0 : helperLimit(this.config.parallel_helpers)
     const run: Run = {
-      helpers, swarmQuestion: withSkillScope(explicitSwarmQuestion(text,helpers>0),input,skills),
+      helpers, swarmQuestion,
       reviewEdits: (p.approvalPolicy ?? t.approvalPolicy ?? this.config.approval_policy) === 'untrusted',
       instructions, images: imagesForTask(t.cwd, input),
       threadId: t.id, turnId: turn.id, taskId: this.newId(), workspace: t.cwd, model: (typeof p.model === 'string' && p.model) || t.model || 'auto', effort,
@@ -496,7 +544,8 @@ export class LocalEngine {
   private startRuntime(run: Run, prompt: string, messages: Array<{ role: Role; content: string; images?: string[] }>) {
     this.opts.runtime.startTask({
       workspacePath: run.workspace, prompt, model: run.model, reasoningEffort: run.effort,
-      approvalPolicy: run.approval, readOnly: run.readOnly, messages, taskId: run.taskId, instructions: run.instructions,
+      approvalPolicy: run.approval, readOnly: run.readOnly, messages, taskId: run.taskId,
+      instructions: run.swarmQuestion ? [run.instructions, 'Coordinate a read-only review. Compare independent findings, surface disagreements and missing evidence, and propose one ordered change list with file paths and tests. Do not make changes.'].filter(Boolean).join('\n') : run.instructions,
       reviewEdits: run.reviewEdits,
       subagentsEnabled: run.helpers > 0, maxParallelSubagents: run.helpers, swarmQuestion: run.swarmQuestion,
     })
@@ -522,7 +571,9 @@ export class LocalEngine {
   private restartSteered(run: Run): void {
     const t = this.thread(run.threadId)
     const steer = run.steer!
+    this.closeAttempt(run)
     run.swarmQuestion = steer.swarmQuestion
+    if (run.swarmQuestion) { run.readOnly = true; run.approval = 'safe-reads' }
     run.steer = null
     this.runsByTask.delete(run.taskId)
     run.taskId = this.newId()
@@ -531,6 +582,7 @@ export class LocalEngine {
     run.tools.clear()
     this.runsByTask.set(run.taskId, run)
     this.storedTurn(run)?.taskIds.push(run.taskId)
+    this.save()
     const messages: Array<{ role: Role; content: string; images?: string[] }> = [
       ...this.history(t, run.turnId),
       { role: 'user', content: run.planMode ? PLAN_PREFIX + run.prompt : run.prompt, ...(run.images.length ? { images: run.images } : {}) },
@@ -557,15 +609,16 @@ export class LocalEngine {
         if (event.status !== 'running' && (event.inputTokens || event.outputTokens)) {
           this.onAgentEvent(run, { type: 'usage', inputTokens: event.inputTokens, outputTokens: event.outputTokens })
         }
-        const item = { type: 'helper', id: run.turnId + '-' + event.agentId, agentId: event.agentId,
+        const item = { type: 'helper', id: run.taskId + '-' + event.agentId, agentId: event.agentId,
           label: event.label, skill: event.skill, status: event.status, model: event.model,
           report: event.error || event.summary || '', durationMs: event.durationMs, toolCalls: event.toolCalls }
         this.emitItem(run, event.status === 'running' ? 'item/started' : 'item/completed', item)
+        this.saveProgress()
         break
       }
       case 'checkpoint_created': {
         const turn = this.storedTurn(run)
-        if (turn) { turn.checkpoints.push(event.checkpoint); this.save() }
+        if (turn) { turn.checkpoints.push({ ...event.checkpoint, taskId: run.taskId }); this.save() }
         this.notify('codic/checkpoint/created', { threadId: run.threadId, turnId: run.turnId, checkpoint: event.checkpoint })
         break
       }
@@ -598,14 +651,16 @@ export class LocalEngine {
         run.fullText += e.text
         const stored = this.storedTurn(run)?.items.find((i) => i.id === run.messageId)
         if (stored) stored.text = run.messageText
+        this.saveProgress()
         this.notify('item/agentMessage/delta', { threadId: run.threadId, turnId: run.turnId, itemId: run.messageId, delta: e.text })
         return
       }
       case 'tool_call': {
         this.closeMessage(run)
-        const itemId = `${run.turnId}-tool-${String(e.id)}`
+        const itemId = `${run.taskId}-tool-${String(e.id)}`
         run.tools.set(String(e.id), { itemId, startedAt: this.now() })
         this.emitItem(run, 'item/started', toolItem(itemId, String(e.name), (e.input ?? {}) as Rec, run.workspace))
+        this.saveProgress()
         return
       }
       case 'tool_result': {
@@ -624,6 +679,8 @@ export class LocalEngine {
             : current.type === 'mcpToolCall' ? { ...current, status, durationMs, result: ok ? { output } : undefined, error: ok ? null : { message: output.slice(0, 500) } }
               : current
         this.emitItem(run, 'item/completed', next)
+        run.tools.delete(String(e.id))
+        this.saveProgress()
         return
       }
       case 'usage': {
@@ -670,22 +727,27 @@ export class LocalEngine {
     })
   }
 
-  private finish(run: Run, reason: 'end_turn' | 'max_iterations' | 'error' | 'cancelled', error?: string): void {
+  private closeAttempt(run: Run): void {
     this.closeMessage(run)
-    this.runsByTask.delete(run.taskId)
-    this.runsByThread.delete(run.threadId)
+    for (const item of this.storedTurn(run)?.items ?? []) {
+      const ended = unfinishedItem(item)
+      if (ended) this.emitItem(run, 'item/completed', ended)
+    }
     for (const [id, a] of this.approvals) if (a.taskId === run.taskId) {
       this.approvals.delete(id)
       this.notify('serverRequest/resolved', { requestId: id, threadId: run.threadId })
     }
+  }
+
+  private finish(run: Run, reason: 'end_turn' | 'max_iterations' | 'error' | 'cancelled', error?: string): void {
+    this.closeAttempt(run)
+    this.runsByTask.delete(run.taskId)
+    this.runsByThread.delete(run.threadId)
     const turn = this.storedTurn(run)
     const status = reason === 'end_turn' ? 'completed' : reason === 'cancelled' ? 'interrupted' : 'failed'
     const message = status === 'failed' ? describeRunError(reason === 'max_iterations' ? 'The task reached its step limit before it finished. Send a follow-up to continue.' : error) : null
     if (turn) {
       if (run.planMode && status === 'completed' && run.fullText.trim()) turn.items.push({ type: 'plan', id: `${run.turnId}-plan`, text: run.fullText.trim() })
-      for (const item of turn.items) {
-        if (item.type === 'helper' && item.status === 'running') this.emitItem(run, 'item/completed', { ...item, status: 'cancelled' })
-      }
       if (run.compact && status === 'completed' && run.fullText.trim()) {
         turn.compacted = true
         this.emitItem(run, 'item/completed', { id: run.turnId + '-summary', type: 'contextCompaction' })

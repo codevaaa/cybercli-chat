@@ -764,7 +764,7 @@ export const llmGateway = {
         const stream = await createChatStream(client, {
           model: local.model, messages: localMessages, temperature,
           max_tokens: tokenLimit, ...buildToolParams(tools, tool_choice, 'brahma'),
-        }, { signal, includeUsage: wantMeta })
+        }, { signal, includeUsage: wantMeta || Boolean(process.env.LLM_PRICING_USD_PER_MILLION) })
         let outputStarted = false
         for await (const chunk of stream) {
           yield* streamMetaEvents(chunk, wantMeta, 'brahma', local.model)
@@ -894,10 +894,11 @@ export const llmGateway = {
         ...dossierFormat,
         ...toolParams,
         ...reasoningEffortParams(activeProvider, activeModelName, reasoningEffort),
-      }, { signal, includeUsage: wantMeta })
+      }, { signal, includeUsage: wantMeta || Boolean(process.env.LLM_PRICING_USD_PER_MILLION) })
       yield { type: 'info', content: 'Connected to the selected Codeva model.', provider: activeProvider, model: activeModelName }
 
       for await (const chunk of stream) {
+        finishPrimary.usage(chunk.usage)
         yield* streamMetaEvents(chunk, wantMeta, activeProvider, activeModelName)
         const choice = chunk.choices?.[0]
         const delta = choice?.delta
@@ -963,9 +964,10 @@ export const llmGateway = {
               ...dossierFormat,
               ...orToolParams,
               ...reasoningEffortParams('openrouter', fallbackModelName, reasoningEffort),
-            }, { signal, includeUsage: wantMeta })
+            }, { signal, includeUsage: wantMeta || Boolean(process.env.LLM_PRICING_USD_PER_MILLION) })
             yield { type: 'info', content: 'Connected to the backup Codeva model.', provider: 'openrouter', model: fallbackModelName }
             for await (const chunk of stream) {
+              finishProxy.usage(chunk.usage)
               yield* streamMetaEvents(chunk, wantMeta, 'openrouter', fallbackModelName)
               const choice = chunk.choices?.[0]
               const delta = choice?.delta
@@ -1094,10 +1096,11 @@ export const llmGateway = {
             ...dossierFormat,
             ...fbToolParams,
             ...reasoningEffortParams(fbProvider, fbModel, reasoningEffort),
-          }, { signal, includeUsage: wantMeta })
+          }, { signal, includeUsage: wantMeta || Boolean(process.env.LLM_PRICING_USD_PER_MILLION) })
           yield { type: 'info', content: 'Connected to the backup Codeva model.', provider: fbProvider, model: fbModel }
 
           for await (const chunk of stream) {
+            finishFallback.usage(chunk.usage)
             yield* streamMetaEvents(chunk, wantMeta, fbProvider, fbModel)
             const choice = chunk.choices?.[0]
             const delta = choice?.delta
@@ -1221,7 +1224,7 @@ export const llmGateway = {
         signal?.throwIfAborted()
         const responseText = typeof response.text === 'string' ? response.text : ''
         if (!responseText.trim()) throw Object.assign(new Error('Gemini returned an empty response'), { status: 502 })
-        finish(true)
+        finish(true, response.usageMetadata)
         reportSuccess('gemini', directGeminiKey)
         return {
           content: responseText,
@@ -1292,7 +1295,7 @@ export const llmGateway = {
       if (!(typeof message.content === 'string' && message.content.trim()) && !message.tool_calls?.length) {
         throw Object.assign(new Error('Provider returned an empty response'), { status: 502 })
       }
-      finish(true)
+      finish(true, response.usage)
       reportSuccess(activeProvider, activeKey)
       return {
         content: message.content ?? '',
@@ -1334,7 +1337,7 @@ export const llmGateway = {
             if (!(typeof message.content === 'string' && message.content.trim()) && !message.tool_calls?.length) {
               throw Object.assign(new Error('Provider returned an empty response'), { status: 502 })
             }
-            finishProxy(true)
+            finishProxy(true, response.usage)
             reportSuccess('openrouter', fallbackKey)
             return {
               content: message.content ?? '',

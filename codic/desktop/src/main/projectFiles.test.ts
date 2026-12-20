@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, linkSync } from 'node:fs'
+import { relatedFiles } from './relatedFiles'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -16,6 +17,33 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 describe('projectFiles', () => {
+  it('indexes relative imports in both directions and resolves TS and directory entries', async () => {
+    mkdirSync(path.join(root,'ui'))
+    writeFileSync(path.join(root,'ui/index.tsx'),"import {a} from '../src/a.js'")
+    writeFileSync(path.join(root,'src/a.ts'),"export * from './widget'; require('./widget'); import('./style.css'); import 'outside'")
+    writeFileSync(path.join(root,'src/widget.tsx'),'')
+    writeFileSync(path.join(root,'src/style.css'),'')
+    writeFileSync(path.join(root,'entry.mjs'),"import './ui'")
+    expect(await relatedFiles(root,['src/a.ts'])).toEqual([
+      { source:'src/a.ts', direction:'imports', file:'src/widget.tsx' },
+      { source:'src/a.ts', direction:'imports', file:'src/style.css' },
+      { source:'src/a.ts', direction:'imported by', file:'ui/index.tsx' },
+    ])
+    expect(await relatedFiles(root,['entry.mjs'])).toEqual([{source:'entry.mjs',direction:'imports',file:'ui/index.tsx'}])
+  })
+  it('refuses unlisted and sensitive paths and ignores unreadable, linked and oversized sources', async () => {
+    const source = "import './src/a'"
+    for (const f of ['.hidden.ts','private-key.ts','node_modules/lib.js','link.ts']) writeFileSync(path.join(root,f),source)
+    linkSync(path.join(root,'link.ts'),path.join(root,'linked.ts'))
+    writeFileSync(path.join(root,'large.js'),source+' '.repeat(65536))
+    writeFileSync(path.join(root,'binary.js'),source+'\0')
+    expect(await relatedFiles(root,['src/a.ts'])).toEqual([])
+    for (const files of [['../src/a.ts'],['.hidden.ts'],['node_modules/lib.js'],['private-key.ts'],[2],[],Array(9).fill('src/a.ts')]) {
+      await expect(relatedFiles(root,files)).rejects.toThrow('Choose')
+    }
+    expect(await relatedFiles(root,['src/a.ts'],AbortSignal.abort())).toEqual([])
+    expect(await listProjectFiles(root,8000,undefined,0)).toEqual([])
+  })
   it('lists files with posix paths and skips dependency folders', async () => {
     expect((await listProjectFiles(root)).sort()).toEqual(['README.md', 'bin.dat', 'src/a.ts'])
     expect(await listProjectFiles(root, 1)).toHaveLength(1)

@@ -7,6 +7,8 @@ import { generationSnapshot } from '../services/llm/modelMetrics.js'
 import { APINEX_MODELS, apinexId } from '../services/llm/apinex.js'
 import { automaticStatus, canaryReports } from '../services/llm/providerCanary.js'
 
+import { readHistory } from '../services/llm/modelHistory.js'
+
 const router = Router()
 
 // ── Cache layer (60s TTL) ──────────────────────────────────────────────────────
@@ -231,14 +233,18 @@ router.get('/', async (req, res) => {
 
 // No outbound probes on dashboard refresh. Only public models from /models
 // are eligible, never local routes, internal aliases or client credentials.
-router.get('/models', (req, res) => {
+function publicCatalog() {
   const catalog = browserProviders().filter(route => route.configured)
   if (hasKeys('apinex')) {
     for (const model of APINEX_MODELS) {
       catalog.push({ id: apinexId(model), provider: 'apinex', name: 'APINex', model })
     }
   }
-  const snapshot = generationSnapshot(catalog)
+  return catalog
+}
+
+router.get('/models', (req, res) => {
+  const snapshot = generationSnapshot(publicCatalog())
   const automaticCount = snapshot.models.filter(item => item.automatic).length
   res.set('Cache-Control', 'no-store')
   res.json({ ...snapshot, routing: { automaticCount, automatic: automaticStatus(automaticCount) } })
@@ -251,6 +257,30 @@ const requireStatusAdmin = (req, res, next) => {
   }
   return next()
 }
+
+const historyCache = new Map()
+function history(admin) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    const range = req.query.range ?? '24h'
+    if (!['24h', '7d'].includes(range)) return res.status(400).json({ error: 'Invalid time range' })
+    const catalog = publicCatalog()
+    const key = (admin ? 'admin/' : 'public/') + range
+    const version = JSON.stringify(catalog.map(r => [r.id,r.model]))
+    try {
+      let cached = historyCache.get(key)
+      if (cached?.version !== version || cached.until < Date.now()) {
+        cached = { version, until: Date.now() + 60000, result: readHistory(catalog, range, admin) }
+        historyCache.set(key, cached)
+      }
+      const result = await cached.result
+      if (result) return res.json(result)
+    } catch { /* Do not expose database errors. */ }
+    res.status(503).json({ error: 'Model history unavailable' })
+  }
+}
+router.get('/models/history', history(false))
+router.get('/costs', requireAuth, requireStatusAdmin, history(true))
 
 // Retain the legacy operator route while keeping provider key counts and
 // activity data out of the public status API.

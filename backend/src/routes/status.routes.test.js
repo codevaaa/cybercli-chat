@@ -223,3 +223,12 @@ test('public status reports withheld routing without exposing or triggering gene
   assert.equal(admin.body.readiness.find(r => r.provider === 'seek100').reason, 'withheld')
   assert.equal(calls, 3)
 })
+
+test('historical queries accept bounded windows and protect billing totals', async () => {
+  process.env.ADMIN_USER_IDS = 'status-admin'
+  await request(app).get('/status/models/history?range=all').expect(400)
+  await request(app).get('/status/models/history').expect(503)
+  await request(app).get('/status/costs').expect(401)
+  await request(app).get('/status/costs').set('Authorization','Bearer admin-api-key').expect(403)
+  await request(app).get('/status/costs').set('Authorization','Bearer admin-session').expect(503)
+})

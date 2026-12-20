@@ -84,9 +84,39 @@ function ModelBoard({ models }) {
   </section>
 }
 
+function History({ data, failed, range, setRange }) {
+  const hours = data?.activity ?? []
+  const peak = Math.max(1, ...hours.map(h => h.completed + h.failed))
+  return <section className="ms-board ms-history" aria-label="Service history">
+    <div className="ms-heading">
+      <h2>Model history</h2>
+      <div className="ms-filters">{['24h','7d'].map(period =>
+        <button key={period} aria-pressed={period === range} onClick={() => setRange(period)}>{period === '24h' ? '24 hours' : '7 days'}</button>)}</div>
+    </div>
+    {failed && <p className="ms-message" role="status">History unavailable. Live activity updates separately.</p>}
+    {!failed && !hours.length && <p className="ms-message">Loading hourly totals…</p>}
+    {!!hours.length && (data.models?.length ? <>
+      <div className="ms-bars" aria-hidden="true">
+        {hours.map(h => <div key={h.hour} title={new Date(h.hour).toLocaleString() + ' · ' + h.completed + ' replies · ' + h.failed + ' errors'}>
+          <i style={{ height: 100 * h.completed / peak + '%' }} /><i style={{ height: 100 * h.failed / peak + '%' }} />
+        </div>)}
+      </div>
+      <small>Hourly attempts across API instances · Replies in green, errors in orange · Current hour in progress</small>
+      <ul>{data.models.map(m => <li key={m.id}>
+        <strong>{m.provider} · {m.model}</strong>
+        <span>{count(m.completed)} replies · {count(m.failed)} errors</span>
+        <span>{duration(m.latencyMs)} average</span>
+        <b>{(100 * m.completed / (m.completed + m.failed)).toFixed(1)}% success</b>
+      </li>)}</ul>
+    </> : <p className="ms-message">No recorded attempts for these models in this period.</p>)}
+  </section>
+}
+
 export default function SystemStatusPage() {
   const [paused, setPaused] = useState(false)
   const metrics = useSnapshot('/status/models', 15000, paused)
+  const [range, setRange] = useState('24h')
+  const history = useSnapshot('/status/models/history?range=' + range, 60000, paused)
   const health = useSnapshot('/status', 60000, paused)
   const { models, totals, timestamp, routing } = metrics.data || {}
   const pending = metrics.isFetching || health.isFetching
@@ -108,7 +138,7 @@ export default function SystemStatusPage() {
       </div>
       <div className="ms-controls">
         <button onClick={() => setPaused(value => !value)}>{paused ? <Play size={15} /> : <Pause size={15} />}{paused ? 'Resume updates' : 'Pause updates'}</button>
-        <button disabled={pending} onClick={() => { metrics.refetch(); health.refetch() }}><RefreshCw size={15} />Refresh</button>
+        <button disabled={pending} onClick={() => { metrics.refetch(); health.refetch(); history.refetch() }}><RefreshCw size={15} />Refresh</button>
       </div>
     </header>
     <div className="ms-stamp" data-running={Boolean(timestamp && !metrics.isError && !paused)}>
@@ -123,6 +153,7 @@ export default function SystemStatusPage() {
       </div>)}
     </dl>
     {models && <ModelBoard models={models} />}
+    <History data={history.data} failed={history.isError} range={range} setRange={setRange} />
     <section className="ms-services">
       <div className="ms-heading"><h2>Core services</h2>{health.data && <small>Checked {time(health.data.timestamp)} · Cached for 1 min</small>}</div>
       {health.isError && <p className="ms-warn" role="alert">Service checks unavailable. Visible results may be out of date.</p>}

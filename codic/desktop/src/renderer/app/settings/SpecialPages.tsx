@@ -1,6 +1,7 @@
 import { reportText, supportFields } from './supportReport'
 import {arrangeModels,swapModelRows,toggleFavorite,visibilityChange} from '../composer/modelMenu'
 import { ProviderManager } from './ProviderManager'
+import { McpManager } from './McpManager'
 import { useEffect, useState, type ReactNode } from 'react'
 import { callAppServer, getPath, useAppServerQuery, useAppServerState, writeConfigValue } from '../appServerClient'
 import { settingsClient, useDesktopSettings } from '../settingsClient'
@@ -131,6 +132,7 @@ export function McpPage() {
   const [msg, setMsg] = useState('')
   const servers = (getPath(cfg.data?.config, 'mcp_servers') ?? {}) as Record<string, Rec>
   const statusByName = new Map(asArray(status.data?.data).map((s) => [String(s.name), s]))
+  if (cfg.data?.mcpConfigOnly && !Object.keys(servers).length) return <McpManager/>
 
   const save = async () => {
     if (!draft || !/^[A-Za-z0-9_-]{1,64}$/.test(draft.id)) { setMsg('Use letters, numbers, - and _ for the server name.'); return }
@@ -150,8 +152,9 @@ export function McpPage() {
     <>
       {cfg.error && <Unavailable error={cfg.error} />}
       {status.error && !cfg.error && <p className="cx-muted">Live status is unavailable ({status.error}). Showing configured servers.</p>}
-      {cfg.data?.mcpConfigOnly && <p className="cx-notice">The built-in runtime stores MCP settings only. It does not start servers or call their tools. For public package and issue lookups, use Plugins.</p>}
-      <Section title="Servers">
+      {cfg.data?.mcpConfigOnly && <McpManager/>}
+      {cfg.data?.mcpConfigOnly && <p className="cx-notice">Legacy entries below are stored separately for external runtimes. To run a tool here, add its HTTPS endpoint above.</p>}
+      <Section title={cfg.data?.mcpConfigOnly ? 'External runtime configuration' : 'Servers'}>
         {Object.keys(servers).length === 0 && <p className="cx-empty">No MCP servers configured.</p>}
         {Object.entries(servers).map(([id, s]) => {
           const st = statusByName.get(id)
@@ -658,11 +661,11 @@ function ResourceHistory() {
       <div style={{overflow:'auto', maxHeight:240}}>
         <table style={{width:'100%', whiteSpace:'nowrap', textAlign:'right', borderSpacing:10, fontVariantNumeric:'tabular-nums'}}>
           <caption>Device time · newest first</caption>
-          <thead><tr>{['Time','App processes','Private MB','Tools','Shells','Queued','Launch errors'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-          <tbody>{data.samples.map(row => <tr key={row.time}><td>{new Date(row.time).toLocaleString()}</td><td>{row.processes}</td><td>{row.privateMb ?? '—'}</td><td>{row.children}</td><td>{row.terminals}</td><td>{row.queued}</td><td>{row.failures}</td></tr>)}</tbody>
+          <thead><tr>{['Time','App processes','Private MB','CPU %','GPU process CPU %','GPU process MB','GPU exits','Tools','Shells','Queued','Launch errors'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <tbody>{data.samples.map(row => <tr key={row.time}><td>{new Date(row.time).toLocaleString()}</td><td>{row.processes}</td><td>{row.privateMb ?? '—'}</td><td>{row.cpuPercent ?? '—'}</td><td>{row.gpuCpuPercent ?? '—'}</td><td>{row.gpuWorkingMb ?? '—'}</td><td>{row.gpuExits ?? '—'}</td><td>{row.children}</td><td>{row.terminals}</td><td>{row.queued}</td><td>{row.failures}</td></tr>)}</tbody>
         </table>
       </div>
-      <p className="cx-muted">Private memory covers Electron processes on Windows. Launch errors count tool and terminal failures since each app start.</p>
+      <p className="cx-muted">GPU columns show CPU and system memory used by the graphics process, plus unexpected exits since startup. Private memory covers Electron processes on Windows. Launch errors count tool and terminal failures since each app start.</p>
     </>}
     {error && <p role="alert">{error}</p>}
   </Section>

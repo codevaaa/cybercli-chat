@@ -180,6 +180,7 @@ const bridge: CodicBridge = {
     editAction: async (action) => { await ipcRenderer.invoke('codic:edit-action', action) },
     openThread: async (workspacePath, threadId) => { await ipcRenderer.invoke('codic:open-thread-window', { workspacePath, threadId }) },
     chatAction: (threadId,action) => ipcRenderer.invoke('codic:chat-action',threadId,action),
+    mcp: (command) => ipcRenderer.invoke('codic:mcp', command),
     browserTab: (id, command) => ipcRenderer.invoke('codic:browser-tab', id, command),
     browserGuide: (id, command) => ipcRenderer.invoke('codic:browser-guide', id, command),
     onBrowserState: (callback) => {
@@ -232,6 +233,7 @@ const bridge: CodicBridge = {
   project: {
     cancelScan: () => ipcRenderer.invoke('codic:project-cancel-scan'),
     listFiles: (workspacePath) => ipcRenderer.invoke('codic:project-list-files', workspacePath) as Promise<string[]>,
+    relatedFiles: (workspacePath, files) => ipcRenderer.invoke('codic:project-related-files', workspacePath, files),
     search: (workspacePath, query) => ipcRenderer.invoke('codic:project-search', workspacePath, query) as Promise<CodicSearchHit[]>,
     probeEditors: () => ipcRenderer.invoke('codic:project-probe-editors') as Promise<CodicEditorInfo[]>,
     openInEditor: async (request) => { await ipcRenderer.invoke('codic:project-open-in-editor', request) },

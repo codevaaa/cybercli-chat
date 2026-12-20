@@ -39,12 +39,31 @@ export function installBrowserTabs(authorize: (event: Electron.IpcMainInvokeEven
     const ready = ()=>!wc.isDestroyed() && view.getVisible() && !wc.isLoadingMainFrame() && allowed(wc.getURL())
     if(!ready()) throw new Error('Wait for the page to load and try again.')
     const changed = 'The page changed. Refresh the excerpt before continuing.'
+    const tabs=owners.get(event.sender)!
+    const eligible=(other:WebContents)=>other!==wc && !other.isDestroyed() &&
+      other.session===wc.session && !other.isLoadingMainFrame() && allowed(other.getURL())
+    if (cmd.type==='sources') return {choices:[...tabs].flatMap(([id,tab])=>{
+      const other=tab.webContents
+      return eligible(other)?[{id,title:other.getTitle().slice(0,160),url:other.getURL()}]:[]
+    })}
+    const sourceTab=(source:{id:string;url:string})=>{
+      const other=tabs.get(source?.id)?.webContents
+      if (!other || !eligible(other) || other.getURL()!==source.url) throw new Error(changed)
+      return other
+    }
     if(cmd.type==='read') {
+      const sources=cmd.sources??[]
+      if (!Array.isArray(sources) || sources.length>3 || new Set(sources.map(s=>s?.id)).size!==sources.length) throw new Error('Select up to three other tabs.')
       cancel(wc)
       const controller = new AbortController()
       guides.set(wc,{controller})
       const snapshot = await readBrowser(wc)
-      if(controller.signal.aborted || !ready()) throw new Error(changed)
+      if (sources.length) snapshot.reading.sources=await Promise.all(sources.map(async source=>{
+        const other=sourceTab(source)
+        const extra=await readBrowser(other)
+        return {id:source.id,title:other.getTitle().slice(0,160),url:extra.url,text:extra.reading.text}
+      }))
+      if(controller.signal.aborted || !ready() || snapshot.url!==wc.getURL()) throw new Error(changed)
       guides.set(wc,{controller,snapshot})
       return {reading:snapshot.reading}
     }
@@ -53,12 +72,14 @@ export function installBrowserTabs(authorize: (event: Electron.IpcMainInvokeEven
     if(!guide || !snapshot || snapshot.url!==wc.getURL()) throw new Error(changed)
     if(cmd.type==='ask') {
       if(JSON.stringify(cmd.reading)!==JSON.stringify(snapshot.reading)) throw new Error(changed)
+      snapshot.reading.sources?.forEach(sourceTab)
       guide.controller.abort()
       guide.destination=undefined
       guide.controller=new AbortController()
       const signal = AbortSignal.any([guide.controller.signal, AbortSignal.timeout(45000)])
       const suggestion = await askBrowser(provider,cmd.question,snapshot.reading,snapshot.targets,signal,cmd.model,providers)
       if(signal.aborted || !ready() || wc.getURL()!==snapshot.url) throw new Error(changed)
+      snapshot.reading.sources?.forEach(sourceTab)
       guide.destination=suggestion.destination
       return {suggestion}
     }

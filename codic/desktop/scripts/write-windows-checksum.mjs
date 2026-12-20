@@ -1,3 +1,4 @@
+import { verifyUpdateManifest } from './update-manifest.mjs'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
@@ -28,5 +29,9 @@ const manifestSize = updaterManifest.match(/^\s+size:\s*(\d+)\s*$/m)?.[1]
 if (manifestSha512 !== sha512 || Number(manifestSize) !== size) {
   throw new Error('The generated latest.yml does not match the installer SHA-512 and size.')
 }
+const updaterConfig = await readFile(path.join(releaseDirectory, 'win-unpacked', 'resources', 'app-update.yml'), 'utf8')
+verifyUpdateManifest(updaterManifest, updaterConfig, {
+  version: packageInfo.version, filename, sha512, size, publisher: process.env.CODIC_PUBLISHER,
+})
 await writeFile(`${artifactPath}.sha256`, `${checksum} *${filename}\n`, 'utf8')
 process.stdout.write(`Verified latest.yml; SHA-256 ${checksum}, SHA-512 ${sha512}, ${size} bytes: ${filename}\n`)

@@ -1,4 +1,5 @@
 import { PromptRail } from './PromptRail'
+import { recoverySummary } from './recovery'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SlashAction } from '../../../shared/slashCommands'
 import { COMMAND_EVENT } from '../commandEvents'
@@ -40,7 +41,7 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
   const [goalOpen, setGoalOpen] = useState(false)
   const [goalDraft, setGoalDraft] = useState('')
   const [budgetDraft, setBudgetDraft] = useState<number | ''>('')
-  const [checkpoints, setCheckpoints] = useState<Array<{ seq: number; label: string; turnId: string }>>([])
+  const [checkpoints, setCheckpoints] = useState<Array<{ seq: number; label: string; turnId: string; taskId?: string; files?: string[] }>>([])
   const recoveryComposer = useRef<{ suggest(text: string): void }>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const thread = state.threads[threadId]
@@ -61,7 +62,14 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
 
   useEffect(() => { void window.codic?.shell?.setKeepAwake(!!activeTurn).catch(() => undefined) }, [activeTurn])
   // Checkpoints exist only on the in-process engine; a server without them simply returns an error that is ignored.
-  useEffect(() => { if (!activeTurn) void callAppServer<{ data: Array<{ seq: number; label: string; turnId: string }> }>('codic/checkpoint/list', { threadId }).then((r) => setCheckpoints(r.data ?? [])).catch(() => setCheckpoints([])) }, [threadId, activeTurn, thread?.cwd])
+  useEffect(() => {
+    let current = true
+    setCheckpoints([])
+    if (!activeTurn) void callAppServer<{ data: typeof checkpoints }>('codic/checkpoint/list', { threadId })
+      .then(r => { if (current) setCheckpoints(r.data ?? []) }).catch(() => {})
+    return () => { current = false }
+  }, [threadId, activeTurn, thread?.cwd])
+  const recovery = !activeTurn && turns.length ? recoverySummary(turns[turns.length - 1].items) : null
 
   // Keep the newest output in view while a turn streams.
   const itemCount = turns.reduce((n, t) => n + t.items.length, 0)
@@ -232,11 +240,12 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
               ))}
               {state.plans[turn.id]?.length ? <PlanChecklist steps={state.plans[turn.id]} /> : null}
               {!activeTurn && checkpoints.filter((c) => c.turnId === turn.id).map((c) => (
-                <div key={c.seq} className="cx-banner">
+                <div key={`${c.taskId}-${c.seq}`} className="cx-banner">
                   Checkpoint: {c.label}{' '}
+                  {!!c.files?.length && <details><summary>Review affected files ({c.files.length})</summary>{c.files.map(file => <div key={file}>{file}</div>)}</details>}
                   <button type="button" className="cx-link" onClick={() => {
                     if (!window.confirm('Restore your files to this checkpoint? Changes made after it are undone.')) return
-                    callAppServer<{ restored: number; deleted: number }>('codic/checkpoint/restore', { threadId, turnId: turn.id, seq: c.seq })
+                    callAppServer<{ restored: number; deleted: number }>('codic/checkpoint/restore', { threadId, turnId: turn.id, seq: c.seq, taskId: c.taskId })
                       .then((r) => setNotice(`Restored ${r.restored} file${r.restored === 1 ? '' : 's'}${r.deleted ? `, removed ${r.deleted}` : ''}.`))
                       .catch((e) => setNotice(e instanceof Error ? e.message : String(e)))
                   }}>Restore</button>
@@ -254,11 +263,18 @@ export function ThreadView({ threadId, browserPreview, onRemovePreview, onSlashN
                   <a className="cx-link" href="#/settings/gateways">Review provider</a>}
                 {error?.startsWith('Sign in to your Codeva account') &&
                   <a className="cx-link" href="#/login">Sign in</a>}
-                {!activeTurn && turn.id === turns.at(-1)?.turn.id && items.some(item => item.type === 'agentMessage' && item.text.trim()) &&
-                  <button className="cx-link" type="button" onClick={() => recoveryComposer.current?.suggest('Continue from the last complete point in the partial reply. Check any previous actions before repeating them.')}>
-                    Draft a follow-up
-                  </button>}
               </div>}
+              {recovery && turn.id === turns.at(-1)?.turn.id && <>
+                {(status === 'interrupted' || status === 'failed') && <div className="cx-banner">
+                  <span>{recovery.counts}</span>{' '}
+                  {recovery.edits > 0 && <button className="cx-link" type="button" onClick={() => onOpenPanel('review')}>Review changes</button>}{' '}
+                  <button className="cx-link" type="button" onClick={() => recoveryComposer.current?.suggest(recovery.resume)}>Draft a follow-up</button>
+                </div>}
+                {recovery.team && <div className="cx-banner">
+                  <span>{recovery.team}</span>{' '}
+                  {recovery.review && <button className="cx-link" type="button" onClick={() => recoveryComposer.current?.suggest(recovery.review)}>Draft a joint review</button>}
+                </div>}
+              </>}
             </section>
           ))}
           {activeTurn && <div className="cx-working" aria-live="polite">Working...</div>}

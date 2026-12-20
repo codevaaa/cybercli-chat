@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { cp, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { tmpdir, totalmem } from 'node:os'
+import { tmpdir, totalmem, freemem } from 'node:os'
 import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -15,7 +15,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const desktop = path.join(root, 'codic/desktop')
 const { _electron: electron, expect } = createRequire(path.join(desktop, 'package.json'))('@playwright/test')
 const extended = process.argv[2] === '--eight-hours'
-assert.ok(!process.argv[2] || extended, 'Use no arguments for a short run or --eight-hours on a dedicated VM.')
+const minutes = Number(process.argv[2]?.match(/^--minutes=(\d+)$/)?.[1] || 0)
+assert.ok(!process.argv[2] || extended || (minutes >= 1 && minutes <= 45), 'Use --minutes=1..45 or --eight-hours on a dedicated VM.')
 assert.equal(process.platform, 'win32', 'Requires an unpacked Windows QA build')
 const release = process.env.CODIC_RELEASE_DIRECTORY || 'release'
 const base = await realpath(tmpdir())
@@ -58,9 +59,14 @@ async function handlesFor(pids) {
   return count
 }
 async function sample(phase, iteration) {
+  const before = performance.now()
   const {pids, ...metrics} = await app.evaluate(({app}) => {
     const processes = app.getAppMetrics()
     return {
+      gpuProcesses: processes.filter(p => p.type === 'GPU').length,
+      gpuProcessMb: Math.round(processes.filter(p => p.type === 'GPU').reduce((n,p) => n+p.memory.workingSetSize,0)/1024),
+      gpuProcessCpu: +processes.filter(p => p.type === 'GPU').reduce((n,p) => n+p.cpu.percentCPUUsage,0).toFixed(2),
+      gpuExits: process.codicQAExits,
       pids: processes.map(p => p.pid),
       processes: processes.length,
       mainResources: process.getActiveResourcesInfo().length,
@@ -70,11 +76,16 @@ async function sample(phase, iteration) {
       cpuPercent: +processes.reduce((total,p) => total + p.cpu.percentCPUUsage,0).toFixed(2),
     }
   })
-  if (extended || phase !== 'turn') metrics.handles = await handlesFor(pids)
+  await (await app.firstWindow()).evaluate(() => document.readyState)
+  metrics.roundTripMs = Math.round(performance.now() - before)
+  metrics.freeHostMb = Math.round(freemem()/1048576)
+  if (extended || phase !== 'turn' || iteration % 5 === 0) metrics.handles = await handlesFor(pids)
   if (phase === 'baseline') baseline = metrics
   const drift = phase === 'idle' ? Object.fromEntries(['handles','workingSetMb','privateMb','cpuPercent']
     .map(key => [key, metrics[key] == null || baseline[key] == null ? null : +(metrics[key]-baseline[key]).toFixed(2)])) : undefined
   console.log(JSON.stringify({phase,iteration,elapsedMs:Math.round(performance.now()-started), ...metrics,errors,drift}))
+  assert.equal(metrics.gpuExits,0,'Unexpected graphics process exit')
+  assert.ok(metrics.freeHostMb > 512 && metrics.roundTripMs < 10000, 'Low memory or unresponsive workbench')
   assert.equal(errors,0,'Renderer error or unexpected process exit')
   assert.ok(metrics.processes <= 20 && metrics.workingSetMb < 2048, 'QA resource limit reached')
 }
@@ -101,6 +112,10 @@ try {
   page.on('pageerror', () => errors++)
   page.on('crash', () => errors++)
   const active = await app.evaluate(({app,shell}) => {
+    process.codicQAExits = 0
+    app.on('child-process-gone', (_, d) => {
+      if (d.type === 'GPU' && d.reason !== 'clean-exit') process.codicQAExits++
+    })
     shell.openExternal = async () => {}
     return app.getPath('userData')
   })
@@ -128,7 +143,7 @@ try {
   await app.evaluate(({app}) => { app.getAppMetrics() })
   await wait(3000)
   await sample('baseline',0)
-  const count = extended ? 96 : 6
+  const count = extended ? 96 : (minutes * 6 || 6)
   const start = performance.now()
   for (let i=1;i<=count;i++) {
     armWatchdog()
@@ -151,7 +166,7 @@ try {
     assert.equal(status.workspace.queued + status.terminals + status.workspace.children,0)
     await sample('turn',i)
     clearTimeout(watchdog)
-    await wait(Math.max(0, start + i*(extended ? 300000 : 2000) - performance.now()))
+    await wait(Math.max(0, start + i*(extended ? 300000 : minutes ? 10000 : 2000) - performance.now()))
   }
   armWatchdog()
   await wait(3000)

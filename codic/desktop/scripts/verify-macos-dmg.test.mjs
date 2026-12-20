@@ -29,14 +29,17 @@ test('the isolated candidate config requires a team and keeps QA unsigned',async
 const input = {image:path.resolve('Codic-1.0.0-arm64.dmg'), arch:'arm64', mode:'signed', team:'TEAM123456'}
 test('signatures, tickets and Gatekeeper checks precede native launch',async()=>{
   const calls = []
-  await verifyDmg(input,(cmd,args)=>calls.push([cmd,...args]))
-  assert.deepEqual(calls.map(c=>c[0]),['codesign','xcrun','spctl','hdiutil','ditto','hdiutil','codesign','xcrun','spctl',process.execPath])
+  await verifyDmg(input,(cmd,args)=>{
+    calls.push([cmd,...args])
+    if (cmd === 'plutil') return require('../package.json').version
+  })
+  assert.deepEqual(calls.map(c=>c[0]),['codesign','xcrun','spctl','hdiutil','ditto','hdiutil','codesign','xcrun','spctl','plutil',process.execPath])
   assert.ok(calls[0].some(arg=>arg.includes(input.team)))
   assert.ok(calls[3].includes('-readonly'))
   assert.equal(calls[3].at(-2),calls[5].at(-1))
   assert.ok(calls[6].some(arg=>arg.includes('com.codeva.codic')))
   assert.equal(calls[6].at(-1),calls[4].at(-1))
-  assert.equal(calls[9].at(-2),path.join(calls[4].at(-1),'Contents/MacOS/Codic'))
+  assert.equal(calls[10].at(-2),path.join(calls[4].at(-1),'Contents/MacOS/Codic'))
 })
 test('reject an invalid team, architecture, untrusted ticket or missing mode before launch',async()=>{
   for (const override of [{team:''},{team:'" OR '},{arch:'x64'},{mode:undefined}]) {

@@ -48,6 +48,8 @@ it('shows measured generation latency, errors, and filterable models without cat
   expect(host.textContent).toContain('1.25 s')
   expect(host.textContent).not.toContain('Unused host')
   expect(host.textContent).toContain('operational')
+  await click('7 days')
+  expect(query.mock.calls.some(([options]) => options.queryKey[1] === '/status/models/history?range=7d')).toBe(true)
   await click('With errors')
   expect(host.querySelectorAll('tbody tr')).toHaveLength(1)
   expect(host.querySelector('tbody')!.textContent).toContain('Other host')
@@ -57,7 +59,7 @@ it('shows measured generation latency, errors, and filterable models without cat
   await click('Pause updates')
   expect(query.mock.calls.at(-1)![0].refetchInterval).toBe(false)
   await click('Refresh')
-  expect(refetch).toHaveBeenCalledTimes(2)
+  expect(refetch).toHaveBeenCalledTimes(3)
 })
 
 it('marks stale data and distinguishes empty activity from a failed request', async () => {

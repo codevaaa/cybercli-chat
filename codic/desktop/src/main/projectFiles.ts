@@ -33,7 +33,7 @@ export async function scanForWindow<T>(owner: number, scan: (signal: AbortSignal
   }
 }
 
-async function* walk(root: string, signal?: AbortSignal) {
+async function* walk(root: string, signal?: AbortSignal, entryBudget = Infinity) {
   const stack = ['']
   while (stack.length && !signal?.aborted) {
     const rel = stack.pop()!
@@ -44,7 +44,7 @@ async function* walk(root: string, signal?: AbortSignal) {
     const dirs: string[] = []
     try {
       for await (const entry of dir) {
-        if (signal?.aborted) return
+        if (signal?.aborted || --entryBudget < 0) return
         if (entry.isSymbolicLink()) continue
         const child = rel ? rel + '/' + entry.name : entry.name
         if (entry.isDirectory()) {
@@ -56,10 +56,10 @@ async function* walk(root: string, signal?: AbortSignal) {
   }
 }
 
-export async function listProjectFiles(root: string, limit = MAX_LISTED_FILES, signal?: AbortSignal) {
+export async function listProjectFiles(root: string, limit = MAX_LISTED_FILES, signal?: AbortSignal, entryBudget = Infinity) {
   const out: string[] = []
   if (limit <= 0) return out
-  for await (const file of walk(root, signal)) {
+  for await (const file of walk(root, signal, entryBudget)) {
     out.push(file)
     if (out.length >= limit) break
   }

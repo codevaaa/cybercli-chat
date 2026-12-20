@@ -190,7 +190,15 @@ export class CodicRuntimeBridge {
   }
 
   restoreCheckpoint(taskId: string, workspacePath: string, seq: number): { restored: number; deleted: number } {
-    if (this.hasActiveTask(workspacePath)) throw new Error('Stop active tasks in this project before restoring a checkpoint.')
+    const root = this.resolveWorkspace(workspacePath)
+    const contains = (base: string, child: string) => {
+      const rel = path.relative(base, child)
+      return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep)
+    }
+    if (this.primaryRunReservations.size || [...this.tasks.values()].some(task =>
+      contains(root, task.workspacePath) || contains(task.workspacePath, root))) {
+      throw new Error('Stop active tasks in this project and overlapping folders before restoring a checkpoint.')
+    }
     return this.getRecord(taskId, workspacePath).runtime.restoreCheckpoint(seq)
   }
 

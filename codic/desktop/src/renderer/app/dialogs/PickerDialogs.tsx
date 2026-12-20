@@ -1,12 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CodicSearchHit } from '../../../shared/contracts'
+import type { CodicSearchHit, ProjectRelation } from '../../../shared/contracts'
 import { Dialog } from './Dialog'
 import { rankFiles } from './dialogLogic'
 import { isAllowedTextPath, MAX_CONTEXT_FILES } from '../../../shared/attachmentPolicy'
 
-function FolderSelection({files, attached, onAttach}: {files:string[]; attached:string[]; onAttach(files:string[]):void}) {
+function FolderSelection({cwd, files, attached, onAttach}: {cwd:string; files:string[]; attached:string[]; onAttach(files:string[]):void}) {
   const [folder, setFolder] = useState('')
   const [selected, setSelected] = useState<string[]>([])
+  const [related, setRelated] = useState<ProjectRelation[] | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [error, setError] = useState('')
+  async function findRelated() {
+    setScanning(true)
+    setError('')
+    try {
+      const matches = await window.codic.project.relatedFiles(cwd, selected)
+      setRelated(matches.filter(match => !attached.includes(match.file)))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not index this project.')
+    } finally { setScanning(false) }
+  }
   const available = useMemo(() => files.filter(f => !attached.includes(f)), [files, attached])
   const folders = useMemo(() => {
     const names = new Set<string>()
@@ -18,19 +31,29 @@ function FolderSelection({files, attached, onAttach}: {files:string[]; attached:
   const candidates = available.filter(f => f.startsWith(folder))
   const remaining = MAX_CONTEXT_FILES - attached.length
   return <>
-    <select className="cx-select" aria-label="Project folder" value={folder} onChange={e => { setFolder(e.target.value); setSelected([]) }}>
+    <select className="cx-select" aria-label="Project folder" disabled={scanning} value={folder} onChange={e => { setFolder(e.target.value); setSelected([]); setRelated(null); setError('') }}>
       <option value="">Project root</option>
       {folders.map(name => <option key={name} value={name}>{name}</option>)}
     </select>
     <div className="cx-actions">
-      <button type="button" className="cx-link" disabled={!candidates.length || candidates.length > remaining} onClick={()=>setSelected(candidates)}>Select folder</button>
-      <button type="button" className="cx-link" onClick={()=>setSelected([])}>Clear</button>
+      <button type="button" className="cx-link" disabled={scanning || !candidates.length || candidates.length > remaining} onClick={()=>{ setSelected(candidates); setRelated(null) }}>Select folder</button>
+      <button type="button" className="cx-link" disabled={scanning} onClick={()=>{setSelected([]); setRelated(null); setError('')}}>Clear</button>
+      <button type="button" className="cx-link" disabled={scanning || !selected.length || selected.length >= remaining} onClick={findRelated}>{scanning ? 'Indexing…' : 'Find related files'}</button>
       <small>{selected.length} of {remaining} available slots · 64 KB per file · 140 KB total</small>
     </div>
-    <div className="cx-folder-files">
-      {candidates.map(file => <label key={file}><input type="checkbox" checked={selected.includes(file)}
-        disabled={!selected.includes(file) && selected.length>=remaining}
-        onChange={e=>setSelected(e.target.checked ? [...selected,file] : selected.filter(f=>f!==file))}/>{file}</label>)}
+    <small>Find relative imports in up to 256 JavaScript and TypeScript files locally. Only checked files are attached.</small>
+    {error && <p role="alert" className="cx-error">{error}</p>}
+    <div className="cx-folder-files" aria-busy={scanning}>
+      {related && <p role="status">{related.length ? 'Related files' : 'No additional imports found in this scan.'}</p>}
+      {related?.map(({file, source, direction}) => <label key={file}>
+        <input type="checkbox" checked={selected.includes(file)} disabled={scanning || (!selected.includes(file) && selected.length>=remaining)}
+          onChange={e=>setSelected(e.target.checked ? [...selected,file] : selected.filter(f=>f!==file))}/>
+        <span>{file}<br/><small>{source} {direction} {file}</small></span>
+      </label>)}
+      {related && <p>Project files</p>}
+      {[...new Set([...selected.filter(f=>!f.startsWith(folder)), ...candidates])].filter(file=>!related?.some(r=>r.file===file)).map(file => <label key={file}><input type="checkbox" checked={selected.includes(file)}
+        disabled={scanning || (!selected.includes(file) && selected.length>=remaining)}
+        onChange={e=>{setRelated(null); setSelected(e.target.checked ? [...selected,file] : selected.filter(f=>f!==file))}}/>{file}</label>)}
       {!candidates.length && <p className="cx-empty">No more supported text files in this folder.</p>}
     </div>
     <button type="button" className="cx-button primary" disabled={!selected.length || selected.length>remaining} onClick={()=>onAttach(selected)}>Attach selected files ({selected.length})</button>
@@ -61,7 +84,7 @@ export function FilePicker({ cwd, onPick, onClose, imagesOnly, selection }: { im
         <button type="button" className="cx-button" aria-pressed={!folders} onClick={()=>setFolders(false)}>Files</button>
         <button type="button" className="cx-button" aria-pressed={folders} onClick={()=>setFolders(true)}>Folders</button>
       </div>}
-      {!cwd ? <p className="cx-empty">Open a project first.</p> : selection && folders ? <FolderSelection files={files} {...selection}/> : (
+      {!cwd ? <p className="cx-empty">Open a project first.</p> : selection && folders ? <FolderSelection key={cwd} cwd={cwd} files={files} {...selection}/> : (
         <>
           <input className="cx-input" data-autofocus aria-label="File name" placeholder="Type a file name" value={query}
             onChange={(e) => { setQuery(e.target.value); setIndex(0) }}

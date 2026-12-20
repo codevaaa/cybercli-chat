@@ -1,11 +1,20 @@
 // One bounded observation per opted-in route in this API process. Never retain
 // provider responses, exception messages, credentials or chat traffic.
+import { verifyChatRoute } from './routeProbe.js'
+
 const latest = new Map()
+const verifiedRoutes = () => new Set((process.env.LLM_TOOL_CANARY_ROUTES || '').split(',').map(id => id.trim()))
 const intervalMs = 6 * 60 * 60 * 1000
 const failureLimit = 3
 
+export function toolProbePassed({ id, model }) {
+  const result = latest.get(id)
+  return result?.model === model && result?.tools === true
+}
+
 export function automaticWithheld({ id, model }) {
   const result = latest.get(id)
+  if (verifiedRoutes().has(id)) return !toolProbePassed({ id, model })
   return result?.model === model && result?.withheld === true
 }
 
@@ -22,11 +31,14 @@ export function canaryReports() {
 async function probe({ id, provider, model }, getProviderClient) {
   const start = performance.now()
   let outcome = 'unavailable'
+  const verifyTools = verifiedRoutes().has(id)
   try {
     // Use the configured provider directly. The chat gateway can add prompts,
     // retry or select a different model, invalidating the cost and health check.
     const connection = getProviderClient(provider)
-    if (connection) {
+    if (connection && verifyTools) {
+      outcome = (await verifyChatRoute(connection.client, model)).outcome
+    } else if (connection) {
       const response = await connection.client.chat.completions.create({
         model,
         messages: [{ role: 'user', content: 'Reply only with OK.' }],
@@ -44,12 +56,14 @@ async function probe({ id, provider, model }, getProviderClient) {
   const consecutive = outcome === 'ok' ? 0 : failures + 1
   latest.set(id, {
     id, model, outcome, latencyMs: Math.round(performance.now() - start),
-    checkedAt: new Date().toISOString(), failures: consecutive, withheld: consecutive >= failureLimit,
+    checkedAt: new Date().toISOString(), failures: consecutive, withheld: verifyTools ? outcome !== 'ok' : consecutive >= failureLimit,
+    ...(verifyTools && { tools: outcome === 'ok' }),
   })
 }
 
 export function startProviderCanaries(routes, getProviderClient) {
   const enabled = new Set((process.env.LLM_CANARY_ROUTES || '').split(',').map(id => id.trim()))
+  for (const id of verifiedRoutes()) enabled.add(id)
   // Capture the eligible catalog once at startup so a withheld route can
   // recover on a later check. Public requests never trigger a generation.
   const targets = routes.filter(route => route.configured && route.automatic &&

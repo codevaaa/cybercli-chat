@@ -1,6 +1,7 @@
 import { DraftRecovery } from './draftRecovery.js'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { installBrowserTabs } from './browserTabs'
+import { McpRegistry } from './mcpRegistry'
 import { ProviderStore } from './providerStore.js'
 import { DEFAULT_HELPERS, explicitSwarmQuestion, MAX_HELPERS } from '../shared/swarm.js'
 import { globalShortcut, powerMonitor } from 'electron'
@@ -27,6 +28,7 @@ import { toCodicApiPlatform } from './device-platform.js'
 import { type CodicUpdateFeedReadiness, stillEligible, fetchCodicUpdateFeedReadiness, hasTrustedUpdatePublisher, isNewStableVersion, matchesUpdateManifest, mayRestartWhenIdle, startUpdateSchedule, updateFailureMessage, updateRecovery, acceptsDownload } from './updateFeed.js'
 import { readWorkspaceDiff, runWorkspaceCommand, stopWorkspaceProcesses, countSpawnFailure, workspaceActivity, cancelQueuedCommands } from './workspace-tools.js'
 import { cancelProjectScans, listProjectFiles, resolveInsideProject, scanForWindow, searchProject } from './projectFiles.js'
+import { relatedFiles } from './relatedFiles.js'
 import { EDITORS, FILE_MANAGER_ID, isShellSafePath, editorMenu, editorLauncher } from './editors.js'
 import { formatContextFiles, MAX_CONTEXT_FILES, MAX_CONTEXT_TOTAL_BYTES, readSelectedContextFiles, readSelectedContextFolder } from './contextFiles.js'
 import { SecretScanner } from '../../../../cybercoder/packages/codic-runtime/src/shared-bridge.js'
@@ -1057,13 +1059,22 @@ if (!protocolLock) {
       assertTrustedSender(event)
       return installCodicUpdate()
     })
+    let gpuExits = 0
+    app.on('child-process-gone', (_, details) => {
+      if (details.type === 'GPU' && details.reason !== 'clean-exit') gpuExits++
+    })
     const sampleResources = () => {
       if (!localStore?.recordingEnabled()) return
       const metrics = app.getAppMetrics()
       const { children, failures, queued } = workspaceActivity()
       const privateMb = metrics.length && metrics.every(m => typeof m.memory.privateBytes === 'number')
         ? Math.round(metrics.reduce((kb, m) => kb + m.memory.privateBytes!, 0) / 1024) : null
+      const gpu = metrics.filter(m => m.type === 'GPU')
+      const cpu = (rows: typeof metrics) => rows.length && rows.every(m => Number.isFinite(m.cpu.percentCPUUsage))
+        ? Number(rows.reduce((total, m) => total + m.cpu.percentCPUUsage, 0).toFixed(2)) : null
       localStore.recordResources({ time: Date.now(), processes: metrics.length, privateMb,
+        cpuPercent: cpu(metrics), gpuCpuPercent: cpu(gpu), gpuExits,
+        gpuWorkingMb: gpu.length ? Math.round(gpu.reduce((kb, m) => kb + m.memory.workingSetSize, 0) / 1024) : null,
         children, queued, terminals: terminalSessions.size, failures })
     }
     const capture = () => {
@@ -1157,6 +1168,23 @@ if (!protocolLock) {
         const error = await shell.openPath(snapshotDir)
         if (error) throw new Error(error)
       }
+    })
+    const mcp = new McpRegistry(path.join(app.getPath('userData'),'mcp'),safeStorage,()=>{
+      const user=readSession()?.user as {id?:unknown}|undefined
+      return typeof user?.id==='string' ? user.id : null
+    })
+    ipcMain.handle('codic:mcp',async (event,command)=>{
+      assertSignedInSender(event)
+      const owner=BrowserWindow.fromWebContents(event.sender)
+      if (!owner) throw new Error('Open Codic to manage MCP servers.')
+      return mcp.dispatch(command,async detail=>{
+        const {response}=await dialog.showMessageBox(owner,{
+          type:'warning',buttons:['Cancel','Allow once'],defaultId:0,cancelId:0,
+          title:'Codic · MCP',message:'Allow this request to an external server?',detail
+        })
+        assertSignedInSender(event)
+        return response===1
+      })
     })
     const closeBrowserTabs = installBrowserTabs(assertSignedInSender, { apiBaseUrl:apiBase, getAccessToken:requireFreshToken }, providers)
     ipcMain.handle('codic:browser-open', async (event, requestedUrl: unknown) => {
@@ -1761,6 +1789,11 @@ if (!protocolLock) {
       assertSignedInSender(event)
       const root = requireSavedProject(workspacePath).path
       return scanForWindow(event.sender.id, signal => listProjectFiles(root, undefined, signal))
+    })
+    ipcMain.handle('codic:project-related-files', (event, workspacePath: unknown, files: unknown) => {
+      assertSignedInSender(event)
+      const root = requireSavedProject(workspacePath).path
+      return scanForWindow(event.sender.id, signal => relatedFiles(root, files, signal))
     })
     ipcMain.handle('codic:project-search', (event, workspacePath: unknown, query: unknown) => {
       assertSignedInSender(event)

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm, rmdir } from 'node:fs/promises'
+import { readFile, mkdtemp, rm, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 function run(binary, args) {
+  if (binary === 'plutil') return execFileSync(binary,args,{encoding:'utf8',timeout:10000}).trim()
   execFileSync(binary, args, {stdio:'inherit', timeout:120000})
 }
 
@@ -43,7 +44,11 @@ export async function verifyDmg({ image, arch, mode, team }, command = run) {
       // Never recursively remove a mount point, even if detaching failed.
       await rmdir(mount).catch(error => { if (error.code !== 'ENOENT') throw error })
     }
-    if (mode === 'signed') verifySignature(app,team,true,command)
+    if (mode === 'signed') {
+      verifySignature(app,team,true,command)
+      const { version } = JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'))
+      assert.equal(command('plutil',['-extract','CFBundleShortVersionString','raw','-o','-',path.join(app,'Contents/Info.plist')]), version)
+    }
     command(process.execPath, [fileURLToPath(new URL('./verify-native-package.mjs',import.meta.url)),path.join(app,'Contents/MacOS/Codic'),arch])
   } finally {
     await rm(target,{recursive:true,force:true})

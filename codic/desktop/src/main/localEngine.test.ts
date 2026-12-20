@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { recoverySummary } from '../renderer/app/thread/recovery'
 import type { AppServerMessage, CodicRuntimeEvent } from '../shared/contracts.js'
 import { emptyState, reduce, threadItems } from '../renderer/app/threadStore.js'
 import { reviewPatch, checkGitReadCommand, describeRunError, LocalEngine, type EngineRuntime } from './localEngine.js'
@@ -30,7 +31,7 @@ function setup(opts: { stateFile?: string; readGoal?(id: string): string | undef
   })
   const feed = (taskId: string, ...events: CodicRuntimeEvent[]) => { for (const e of events) engine.handleRuntimeEvent(e, taskId) }
   const state = () => messages.reduce(reduce, emptyState())
-  return { engine, started, cancelled, decisions, messages, feed, state }
+  return { engine, started, cancelled, decisions, messages, feed, state, runtime }
 }
 
 const agent = (event: any): CodicRuntimeEvent => ({ type: 'agent_event', runId: 'r', event })
@@ -84,6 +85,16 @@ describe('Thread goals and usage', () => {
 })
 
 describe('LocalEngine turns', () => {
+  it('blocks overlapping writers while allowing parallel plans', async () => {
+    const h = setup()
+    const first = await h.engine.request('thread/start', { cwd: CWD }) as any
+    const second = await h.engine.request('thread/start', { cwd: CWD }) as any
+    await h.engine.request('turn/start', {threadId:first.thread.id,input:text('write')})
+    const task = {threadId:second.thread.id,input:text('review')}
+    await expect(h.engine.request('turn/start',task)).rejects.toThrow(/Another task/)
+    await h.engine.request('turn/start',{...task,collaborationMode:'plan'})
+    expect(h.started[1].readOnly).toBe(true)
+  })
   it('streams a reply that the renderer reducer renders', async () => {
     const h = setup()
     const { thread } = await h.engine.request('thread/start', { cwd: CWD }) as any
@@ -202,6 +213,70 @@ describe('LocalEngine approvals', () => {
 })
 
 describe('LocalEngine queue and steer', () => {
+  it('keeps checkpoints tied to the correct runtime after steering, even for repeated sequence numbers', async () => {
+    const h = setup()
+    const restore = vi.spyOn(h.runtime, 'restoreCheckpoint')
+    const {thread} = await h.engine.request('thread/start',{cwd:CWD}) as any
+    const threadId = thread.id
+    const {turn} = await h.engine.request('turn/start',{threadId,input:text('review')}) as any
+    const first = h.started[0].taskId
+    const checkpoint = {type:'checkpoint_created',runId:'r',checkpoint:{seq:1,createdAt:10,label:'First',files:['src/a.ts']}} as const
+    h.feed(first, {...checkpoint,checkpoint:{...checkpoint.checkpoint,files:['src/a.ts']}},
+      agent({type:'tool_call',id:'a',name:'edit',input:{path:'a'}}),
+      { type:'approval_required',runId:'r',approvalId:'old',toolName:'edit',input:{},summary:'Change',unsandboxed:false })
+    await h.engine.request('turn/steer',{threadId,expectedTurnId:turn.id,input:text('/swarm compare options')})
+    h.feed(first,{type:'run_finished',runId:'r',reason:'cancelled'})
+    expect(h.state().pending).toHaveLength(0)
+    expect(h.started[1].readOnly).toBe(true)
+    const second = h.started[1].taskId
+    h.feed(second,{...checkpoint,checkpoint:{...checkpoint.checkpoint,files:['src/b.ts']}},
+      {type:'run_finished',runId:'r',reason:'end_turn'})
+    const request = {threadId,turnId:turn.id,seq:1}
+    const {data} = await h.engine.request('codic/checkpoint/list',{threadId}) as any
+    expect(data.map((x:any)=>x.taskId)).toEqual([first,second])
+    await expect(h.engine.request('codic/checkpoint/restore',request)).rejects.toThrow('no longer available')
+    await expect(h.engine.request('codic/checkpoint/restore',{...request,taskId:'other'})).rejects.toThrow()
+    await h.engine.request('codic/checkpoint/restore',{...request,taskId:first})
+    expect(restore).toHaveBeenCalledExactlyOnceWith(first,CWD,1)
+    const summary = recoverySummary(threadItems(h.state(),threadId)[0].items)
+    expect(summary.edits).toBe(1)
+    expect(summary.resume).toContain('1 unconfirmed')
+  })
+
+  it('restores partial replies and closes unfinished helpers, tools and commands after restart', async () => {
+    vi.useFakeTimers()
+    try {
+      const dir = mkdtempSync(path.join(os.tmpdir(),'codic-recovery-'))
+      dirs.push(dir)
+      const opts = {stateFile:path.join(dir,'state.json')}
+      const h = setup(opts)
+      const {thread} = await h.engine.request('thread/start',{cwd:CWD}) as any
+      const threadId = thread.id
+      await h.engine.request('turn/start',{threadId,input:text('/swarm evaluate'),approvalPolicy:'never',sandboxPolicy:{type:'dangerFullAccess'}})
+      expect(h.started[0]).toMatchObject({readOnly:true,approvalPolicy:'safe-reads',swarmQuestion:'evaluate'})
+      const helper = {type:'subagent_progress',runId:'r',model:'auto',skill:'research',label:'Reader'} as const
+      h.feed(h.started[0].taskId,agent({type:'text',text:'Half done'}),
+        {...helper,agentId:'a',status:'done',summary:'Some evidence'},
+        {...helper,agentId:'b',status:'running'},
+        agent({type:'tool_call',id:'r1',name:'read_file',input:{}}),
+        agent({type:'tool_call',id:'r2',name:'run_command',input:{command:'sensitive'}}))
+      vi.advanceTimersByTime(3001)
+      const recovered = setup(opts)
+      const {thread:stored} = await recovered.engine.request('thread/read',{threadId}) as any
+      expect(stored.turns[0].status).toBe('interrupted')
+      expect(stored.turns[0].items).toEqual(expect.arrayContaining([
+        expect.objectContaining({type:'agentMessage',text:'Half done'}),
+        expect.objectContaining({type:'helper',status:'cancelled'}),
+        expect.objectContaining({type:'commandExecution',status:'failed'}),
+        expect.objectContaining({type:'mcpToolCall',status:'failed'}),
+      ]))
+      const summary = recoverySummary(stored.turns[0].items)
+      expect(summary.team).toBe('1 of 2 helpers finished')
+      expect(summary.review).toContain('Some evidence')
+      expect(summary.resume).not.toContain('sensitive')
+      expect(recovered.started).toHaveLength(0)
+    } finally { vi.useRealTimers() }
+  })
   it('steers by restarting the run with the partial answer and the new message', async () => {
     const h = setup()
     const { thread } = await h.engine.request('thread/start', { cwd: CWD }) as any

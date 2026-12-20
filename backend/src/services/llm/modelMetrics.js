@@ -1,3 +1,5 @@
+import { recordHistory } from './modelHistory.js'
+
 // One counter per second for each fixed gateway route that saw traffic.
 // No request, user, credential, error text or individual timing history.
 const WINDOW_SECONDS = 300
@@ -7,7 +9,8 @@ const identity = (provider, model) => provider + '/' + model
 export function beginGeneration(provider, model, signal) {
   const started = performance.now()
   let finished = false
-  return success => {
+  let usage
+  const finish = (success, reported) => {
     if (finished || signal?.aborted) return
     finished = true
     const key = identity(provider, model)
@@ -19,11 +22,15 @@ export function beginGeneration(provider, model, signal) {
       buckets.set(slot, { second, success: 0, failed: 0, duration: 0 })
     }
     const bucket = buckets.get(slot)
+    const elapsed = performance.now() - started
+    void recordHistory(key, success, elapsed, reported ?? usage)
     if (success) {
       bucket.success++
-      bucket.duration += performance.now() - started
+      bucket.duration += elapsed
     } else bucket.failed++
   }
+  finish.usage = value => { if (value) usage = value }
+  return finish
 }
 
 // Project only the current public catalog. Aliases of the same upstream

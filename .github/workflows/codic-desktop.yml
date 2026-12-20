@@ -20,6 +20,11 @@ on:
       - 'cybercoder/**'
       - '.github/workflows/codic-desktop.yml'
   workflow_dispatch:
+    inputs:
+      extended_windows_test:
+        description: Run a 15-minute Windows stability test and save resource samples
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,7 +32,7 @@ permissions:
 jobs:
   build:
     name: ${{ matrix.name }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -61,7 +66,7 @@ jobs:
             echo '::error::Desktop login is unconfigured.'
             exit 1
           fi
-      - run: node --test scripts/verify-qa-manifest.mjs scripts/verify-macos-dmg.test.mjs
+      - run: node --test scripts/verify-qa-manifest.mjs scripts/verify-macos-dmg.test.mjs scripts/update-manifest.test.mjs
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=2
       # Unsigned builds only. No signing or notarization secrets are used in this workflow.
@@ -100,8 +105,20 @@ jobs:
       - name: Exercise repeated searches, streaming and simulated suspend events
         if: matrix.name == 'windows' && github.event_name != 'pull_request'
         working-directory: .
-        timeout-minutes: 4
-        run: node scripts/codic-stability.mjs
+        timeout-minutes: 20
+        run: |
+          if ('${{ inputs.extended_windows_test }}' -eq 'true') {
+            node scripts/codic-stability.mjs --minutes=15 | Tee-Object -FilePath codic-resources.log
+          } else {
+            node scripts/codic-stability.mjs | Tee-Object -FilePath codic-resources.log
+          }
+          if ($LASTEXITCODE) { throw 'Codic stability check failed' }
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.name == 'windows' && github.event_name != 'pull_request'
+        with:
+          name: codic-windows-resources
+          path: codic-resources.log
+          retention-days: 7
       - name: Install browser sign-in fixture
         if: matrix.name == 'windows' && github.event_name != 'pull_request'
         working-directory: frontend

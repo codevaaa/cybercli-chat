@@ -108,3 +108,12 @@
   .model-status button,.ms-chart i::after {transition:none}
   .ms-stamp[data-running=true] i {animation:none}
 }
+
+.ms-history .ms-bars { display:flex; gap:clamp(1px,.24vw,4px); height:96px; margin:22px 0 10px; background:repeating-linear-gradient(to top, #8882 0 1px, transparent 1px 24px); }
+.ms-history .ms-bars div { flex:1; display:flex; flex-direction:column-reverse; min-width:0 }
+.ms-history .ms-bars i { background:#62c9a2 }
+.ms-history .ms-bars i + i { background:#ee9468 }
+.ms-history ul { padding:0; margin:20px 0 0; font-variant-numeric:tabular-nums; font-size:14px }
+.ms-history li { display:grid; grid-template-columns:2fr 1.3fr 1fr 1fr; gap:8px; padding:15px 0; border-top:1px solid #8883; overflow-wrap:anywhere }
+.ms-history li b { text-align:right }
+@media(max-width:760px){.ms-history li{grid-template-columns:1fr 1fr}.ms-history li strong{grid-column:1/-1}.ms-history li b{text-align:left}}
