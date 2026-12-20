@@ -34,7 +34,11 @@ export default function PublicPreview({platform, paused = false}) {
       <span>Public preview · {version}</span>
       <h2 id="cp-release-title">Download Codic</h2>
       <p>For trying Codic in a test workspace. These installers are unsigned. Mac images are also unnotarized. If your system blocks installation, keep its protections enabled and wait for a signed build.</p>
-
+      {version === '0.0.2' && <details className="cp-digests">
+        <summary>What’s new in {version}</summary>
+        <p>Open a site with <code>/browse example.org</code> or send a query to Google with <code>/search</code>. Preview the page text, then choose Send to share it with the selected model.</p>
+        <p>Enable read-only lookups for GitHub, GitLab, npm, PyPI, crates.io and RubyGems in Settings → Plugins. Snapshots now save only when you request them.</p>
+      </details>}
     </header>
     <div className="cp-options">
       <div role="group" aria-label="Codic operating system">
@@ -59,7 +63,7 @@ export default function PublicPreview({platform, paused = false}) {
         </div>)}
       </details>}
       <small>{selected==='mac' ? 'Check Apple menu → About This Mac for your processor.' : selected==='linux' ? 'AppImage requires FUSE 2. Choose DEB for Debian-based distributions.' : 'Requires a 64-bit Windows PC.'} This preview updates manually.</small>
-      {version==='0.0.1' && <small>Using a 0.2.x test build? Back up your workspace first. The version sequence restarted at 0.0.1, so you’ll need the manual installer.</small>}
+      {version.startsWith('0.0.') && <small>Using a 0.2.x test build? Back up your workspace first. The version sequence restarted at 0.0.1, so you’ll need the manual installer.</small>}
     </div>
     <div className="cp-connect">
       <h3>Sign in after installation</h3>
