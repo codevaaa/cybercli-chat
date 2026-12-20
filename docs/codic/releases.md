@@ -2,6 +2,32 @@
 
 [Production installer catalog](https://cybercli-api.onrender.com/api/v1/downloads/codic) · [Desktop builds](https://github.com/codevaaa/cybercli-chat/actions/workflows/codic-desktop.yml) · [Service status](https://www.cybermindcli.info/status)
 
+## 0.0.1 · Public preview
+
+[Download](https://github.com/codevaaa/cybercli-chat/releases/tag/codic-preview-0.0.1) · [SHA-256 checksums](https://github.com/codevaaa/cybercli-chat/releases/download/codic-preview-0.0.1/SHA256SUMS.txt) · [Build and native tests](https://github.com/codevaaa/cybercli-chat/actions/runs/50592179915) · [Publication checks](https://github.com/codevaaa/cybercli-chat/actions/runs/50592905489)
+
+The version sequence restarted at 0.0.1 after the 0.2.x test builds. **Use the manual installer.** Older previews have a higher version number and will not automatically downgrade. Back up local work before switching builds. The installers are unsigned and the Mac images are unnotarized. Keep your operating system protections enabled.
+
+1. Open Codic and select **Continue with Codeva** or **Create account**. Finish in the same browser profile using email or Google.
+2. If the browser cannot return directly, compare the eight characters on both screens. Choose **Connect this computer** only if you initiated the request and the codes match.
+3. Wait for **Codic is connected** and reopen the desktop app. A cancelled sign-in cannot overwrite your account. The [sign-in guide](device-sessions.md#browser-return-on-001) explains recovery, restart and time limits.
+
+[Source 9bfdaea](https://github.com/codevaaa/cybercli-chat/commit/9bfdaeafd79c2b8d5e339999b8fa795af4839bf4) passed the Windows, Linux and both macOS architecture checks. Chrome integration checks use deployed website assets, simulated identity responses and a local API. A live account, provider usage, an extended Windows stability run and signed updates still need verification before stable distribution.
+
+## 0.2.10 · Public preview
+
+[Download](https://github.com/codevaaa/cybercli-chat/releases/tag/codic-preview-0.2.10) · [SHA-256 checksums](https://github.com/codevaaa/cybercli-chat/releases/download/codic-preview-0.2.10/SHA256SUMS.txt) · [Seven build and launch checks](https://github.com/codevaaa/cybercli-chat/actions/runs/50548825779) · [Publication checks](https://github.com/codevaaa/cybercli-chat/actions/runs/50549493908)
+
+The preview ships an animated welcome screen, keyboard-accessible chat and project menus, and a browser return that waits for confirmation from Codic. See [browser sign-in and recovery](device-sessions.md#browser-return-on-001).
+
+Windows, Linux and both Mac architectures passed the native checks at [ec66425](https://github.com/codevaaa/cybercli-chat/commit/ec6642594ddb0b1f87bf219b4fcab7655fd9416d). Windows tests exercised renewal and restart with simulated identity data. A separate browser check exercised the deployed JavaScript and a simulated Google exchange. Real customer account sign-in, hosted model generation, and an extended Windows stability run remain open.
+
+These installers are unsigned and Mac images are not notarized. Use manual downloads only. Keep the stable feed disabled until signed update and recovery tests pass.
+
+### Refresh the website after publication
+
+Download the matching `codic-qa-manifest` artifact from the successful build. From the repository root run `node scripts/codic-preview-catalog.mjs path/to/codic-qa.json`. It checks the source commit, version, platform set, public URLs, sizes and GitHub digests before writing the website catalog. Run `node --test scripts/codic-preview-catalog.test.mjs` and the frontend tests. Review the generated JSON and check the public downloads before pushing. Revert the catalog to the previous verified release if distribution needs to roll back.
+
 ## 0.2.9 · Public preview
 
 [Download the public preview](https://github.com/codevaaa/cybercli-chat/releases/tag/codic-preview-0.2.9) · [Installer checksums](https://github.com/codevaaa/cybercli-chat/releases/download/codic-preview-0.2.9/SHA256SUMS.txt) · [Publication checks](https://github.com/codevaaa/cybercli-chat/actions/runs/50527623823)

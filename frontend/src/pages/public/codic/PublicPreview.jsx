@@ -1,20 +1,21 @@
 import { useState } from 'react'
-import { Apple, ArrowUpRight, Download, MonitorDown, Terminal } from 'lucide-react'
+import { Apple, ArrowUpRight, Download, MonitorDown, Terminal, Globe2, MonitorCheck, Laptop } from 'lucide-react'
 import './preview.css'
+import preview from './preview.json'
 
-const version = '0.2.9'
+const { version, files } = preview
 const releases = 'https://github.com/codevaaa/cybercli-chat/releases/'
 const tag = 'codic-preview-' + version
 const base = releases + 'download/' + tag + '/'
 const systems = {
-  windows: { title:'Windows', icon:MonitorDown, files:[['Windows x64', 'EXE', 'Codic-Setup-0.2.9.exe', 130485070]] },
+  windows: { title:'Windows', icon:MonitorDown, files:[['Windows x64', 'EXE', files['windows-x64-exe']]] },
   mac: { title:'macOS', icon:Apple, files:[
-    ['Apple silicon', 'DMG', 'Codic-0.2.9-arm64.dmg', 131272130],
-    ['Intel Mac', 'DMG', 'Codic-0.2.9-x64.dmg', 135294456],
+    ['Apple silicon', 'DMG', files['macos-arm64-dmg']],
+    ['Intel Mac', 'DMG', files['macos-x64-dmg']],
   ] },
   linux: { title:'Linux', icon:Terminal, files:[
-    ['Linux x64', 'AppImage', 'Codic-0.2.9.AppImage', 136765261],
-    ['Debian / Ubuntu x64', 'DEB', 'codic-desktop_0.2.9_amd64.deb', 107949780],
+    ['Linux x64', 'AppImage', files['linux-x64-AppImage']],
+    ['Debian / Ubuntu x64', 'DEB', files['linux-x64-deb']],
   ] },
 }
 
@@ -47,13 +48,30 @@ export default function PublicPreview({platform, paused = false}) {
           </button>)}
       </div>
       <div aria-live="polite">
-        {selected==='windows' && paused ? <p>Windows downloads are paused.</p> : current.files.map(([label,format,name,bytes])=>
+        {selected==='windows' && paused ? <p>Windows downloads are paused.</p> : current.files.map(([label,format,{name,size:bytes}])=>
           <a key={name} className="cp-installer" href={base + name} aria-label={'Download Codic preview for ' + label + ' (' + format + ')'}>
             <span><strong>{label}</strong><small>{format} · {(bytes/1048576).toFixed(1)} MiB</small></span>
             <Download size={18} aria-hidden="true"/>
           </a>)}
       </div>
+      {!(selected==='windows' && paused) && <details key={selected} className="cp-digests">
+        <summary>Verify your download</summary>
+        <p>Compare the SHA-256 of the file with the value below. If they differ, discard the download.</p>
+        {current.files.map(([label,format,file])=><div key={file.name}>
+          <strong>{label} · {format}</strong>
+          <code>{file.sha256}</code>
+        </div>)}
+      </details>}
       <small>{selected==='mac' ? 'Check Apple menu → About This Mac for your processor.' : selected==='linux' ? 'AppImage requires FUSE 2. Choose DEB for Debian-based distributions.' : 'Requires a 64-bit Windows PC.'} This preview updates manually.</small>
+      {version==='0.0.1' && <small>Using a 0.2.x test build? Back up your workspace first. The version sequence restarted at 0.0.1, so you’ll need the manual installer.</small>}
+    </div>
+    <div className="cp-connect">
+      <h3>Sign in after installation</h3>
+      <ol>
+        <li><Laptop aria-hidden="true"/><strong>Start in Codic</strong>Choose Continue with Codeva or Create account. Leave the app open.</li>
+        <li><Globe2 aria-hidden="true"/><strong>Use email or Google</strong>Finish in the browser tab Codic opened. If you get a verification email, open it on this computer.</li>
+        <li><MonitorCheck aria-hidden="true"/><strong>Check for confirmation</strong>Wait for “Codic is connected”. If prompted, match all eight characters on both screens before selecting Connect this computer.</li>
+      </ol>
     </div>
   </section>
 }

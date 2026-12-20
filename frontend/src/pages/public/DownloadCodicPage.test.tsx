@@ -294,12 +294,21 @@ it('separates five manual GitHub preview assets from the signed feed and honors 
     await act(async()=>[...box.querySelectorAll('button')].find(button=>button.textContent===os)!.click())
     return [...box.querySelectorAll<HTMLAnchorElement>('.cp-installer')].map(link=>link.href)
   }
-  const base='https://github.com/codevaaa/cybercli-chat/releases/download/codic-preview-0.2.9/'
-  expect(await choose('Windows')).toEqual([base+'Codic-Setup-0.2.9.exe'])
-  expect(await choose('macOS')).toEqual([base+'Codic-0.2.9-arm64.dmg',base+'Codic-0.2.9-x64.dmg'])
-  expect(await choose('Linux')).toEqual([base+'Codic-0.2.9.AppImage',base+'codic-desktop_0.2.9_amd64.deb'])
+  const {default:preview}=await import('./codic/preview.json')
+  const v=preview.version
+  expect(box.querySelectorAll('.cp-connect li')).toHaveLength(3)
+  expect(box.textContent).toContain('Use email or Google')
+  expect(box.textContent).toContain('Codic is connected')
+  expect(v).toMatch(/^\d+\.\d+\.\d+$/)
+  const base='https://github.com/codevaaa/cybercli-chat/releases/download/codic-preview-'+v+'/'
+  expect(await choose('Windows')).toEqual([base+'Codic-Setup-'+v+'.exe'])
+  expect(box.querySelector('details code')?.textContent).toMatch(/^[a-f0-9]{64}$/)
+  expect(await choose('macOS')).toEqual([base+'Codic-'+v+'-arm64.dmg',base+'Codic-'+v+'-x64.dmg'])
+  expect(box.querySelectorAll('details code')).toHaveLength(2)
+  expect(await choose('Linux')).toEqual([base+'Codic-'+v+'.AppImage',base+'codic-desktop_'+v+'_amd64.deb'])
   fetcher.mockResolvedValue({ok:true,json:async()=>({windows:{available:false,rollout:{state:'paused',percentage:0}}})})
   await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="Refresh Codic release availability"]')!.click())
   expect(await choose('Windows')).toEqual([])
+  expect(box.querySelector('details')).toBeNull()
   expect(box.textContent).toContain('Windows downloads are paused.')
 })

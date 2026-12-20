@@ -30,7 +30,10 @@ dependencies. It needs Chrome, Edge, 7-Zip and the local MongoDB test binary.
 It extracts the Windows payload into a disposable profile, loads the deployed
 web application in Chrome, simulates Google and the token exchange, verifies
 PKCE, and uses a local API and the desktop listener. It grants the test browser
-local-network permission. Append `--relay` to exercise the blocked return instead. Run the production account canary separately.
+local-network permission. Add `--email` to test the email form with a simulated identity.
+Add `--relay` to either method to exercise the blocked return.
+
+Run the separate [production account check](../../.github/workflows/codic-production-canary.yml) with a dedicated account. Store its email, password and account ID as `CODIC_CANARY_EMAIL`, `CODIC_CANARY_PASSWORD` and `CODIC_CANARY_USER_ID` in GitHub’s `codic-canary` environment. The check signs in, exercises the relay and save receipt protocol, renews the session, runs one billable title request and verifies usage and device revocation. It cannot verify an interactive Google account or local disk persistence.
 
 ## Rollout
 

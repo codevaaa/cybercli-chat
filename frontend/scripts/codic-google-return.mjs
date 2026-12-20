@@ -7,6 +7,7 @@ import {createRequire} from 'node:module'
 const {chromium}=createRequire(new URL('../../codic/desktop/package.json',import.meta.url))('playwright')
 
 export async function verifyGoogleReturn(target, api, token, user, relay=false) {
+  const email = process.argv.includes('--email')
   const site='https://www.cybermindcli.info'
   assert.equal(target.origin,site)
   assert.match(api,/^http:\/\/127\.0\.0\.1:\d+$/)
@@ -36,6 +37,7 @@ export async function verifyGoogleReturn(target, api, token, user, relay=false) 
       const req=route.request(),url=new URL(req.url())
       const json=body=>route.fulfill({json:body,headers:cors})
       if(url.hostname.endsWith('.supabase.co') && url.pathname==='/auth/v1/authorize'){
+        assert.ok(!email)
         assert.equal(url.searchParams.get('provider'),'google')
         callback=new URL(url.searchParams.get('redirect_to'))
         assert.equal(callback.hash,'')
@@ -50,8 +52,14 @@ export async function verifyGoogleReturn(target, api, token, user, relay=false) 
       }
       if(url.hostname.endsWith('.supabase.co') && url.pathname==='/auth/v1/token'){
         const body=req.postDataJSON()
-        assert.equal(body.auth_code,'codic-simulated-code')
-        assert.ok(createHash('sha256').update(body.code_verifier).digest('base64url')===pkce)
+        if(email) {
+          assert.equal(url.searchParams.get('grant_type'),'password')
+          assert.equal(body.email,user.email)
+          assert.ok(body.password)
+        } else {
+          assert.equal(body.auth_code,'codic-simulated-code')
+          assert.ok(createHash('sha256').update(body.code_verifier).digest('base64url')===pkce)
+        }
         exchanges++
         return json({user,token_type:'bearer',access_token:token,refresh_token:'demo-refresh',expires_in:3600})
       }
@@ -79,12 +87,18 @@ export async function verifyGoogleReturn(target, api, token, user, relay=false) 
       if(url.origin===site && req.method()==='GET' && !url.pathname.startsWith('/api/'))return route.continue()
       return route.abort()
     })
-    target.searchParams.set('method','google')
+    if(!email) target.searchParams.set('method','google')
     await page.goto(target.href,{waitUntil:'commit'})
-    await page.getByText('Test provider').waitFor({timeout:20000})
-    // Model the independently verified apex -> www HTTP redirect locally.
-    callback.hostname='www.cybermindcli.info'
-    await page.goto(callback.href,{waitUntil:'commit'})
+    if(email) {
+      await page.locator('input[type=email]').first().fill(user.email)
+      await page.locator('#password').fill('Local-Test-Only-123!')
+      await page.locator('form button[type=submit]').first().click()
+    } else {
+      await page.getByText('Test provider').waitFor({timeout:20000})
+      // Model the independently verified apex -> www HTTP redirect locally.
+      callback.hostname='www.cybermindcli.info'
+      await page.goto(callback.href,{waitUntil:'commit'})
+    }
     if(relay) {
       const confirm=page.getByRole('button',{name:'Connect this computer',exact:true})
       await confirm.waitFor({timeout:20000})
@@ -106,6 +120,6 @@ export async function verifyGoogleReturn(target, api, token, user, relay=false) 
     assert.deepEqual([exchanges,issued,receipts],[1,1,1])
     assert.equal(relayed,Number(relay))
     assert.equal(await page.getByText('Copy sign-in link').count(),0)
-    console.log('Published web bundle, simulated Google, PKCE, local account API and desktop save receipt passed')
+    console.log('Published web bundle,',email?'simulated email':'simulated Google with PKCE','and local desktop save receipt passed')
   } finally { await browser.close() }
 }

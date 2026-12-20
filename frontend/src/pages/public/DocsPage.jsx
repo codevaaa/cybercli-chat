@@ -55,11 +55,15 @@ export const collections = [
   ]},
   { id:'desktop', title:'Codic & extensions', icon:Monitor, articles:[
     guide('codic-sign-in','Connect Codic','Use your website account to start a desktop session.','/codic/account','Open Codic account',[
-      ['Start on desktop','Choose sign in from Codic. Keep the desktop window open while your browser opens Codeva.'],
-      ['Confirm the account','Check the signed-in identity before returning to the app. The handoff is single-use. If it expires, start again from Codic.'],
+      ['Start on desktop','Choose Continue with Codeva or Create account in the desktop app. Use email or Google in the browser tab it opens. Signing in on the homepage alone cannot connect the app.'],
+      ['Finish in your browser','Use the same browser profile for email verification. Wait for “Codic is connected”. The website shows this after the app confirms it saved the session.'],
+      ['If Chrome blocks the return','Check that all eight characters match the code in Codic. Only then choose Connect this computer. If the codes differ or you did not start the request, cancel it.'],
+      ['If the app still says waiting','Try Open Codic. If needed, choose Copy sign-in link on the confirmation page and Paste sign-in link in the waiting app. Keep that link private. It expires in two minutes. If the link expired, start again from Codic.'],
+      ['Check your session','Close and reopen Codic. A pending request can resume for 15 minutes. Once connected, the app saves your session using device encryption. If access expires or your device is removed, sign in again.'],
       ['Open a folder','Select a local project. When sharing a machine, finish active work before signing out. Signing out ends agent runs and terminal sessions.']
     ]),
     guide('codic-updates','Check desktop updates','Find the current release and understand unavailable updates.','/downloads/codic','Check availability',[
+      ['Using a preview','Download the installer for your operating system and processor. Preview releases use manual downloads. The version sequence restarted at 0.0.1, so an older 0.2.x test build will not automatically switch. Back up your project before installing.'],
       ['Check from Codic','On Windows, choose Help → Check for updates or open Settings → Updates. If the check fails, reconnect and try again.'],
       ['Read the result','A missing release means no update is published on that channel. Unsigned previews may have automatic updates disabled. Check the official downloads page before installing.']
     ]),

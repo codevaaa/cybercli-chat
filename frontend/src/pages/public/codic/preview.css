@@ -20,7 +20,23 @@
 .cp-release .cp-installer strong {display:block;font:600 16px/1.5 system-ui}
 .cp-release .cp-options small {font-size:13px;line-height:1.5;color:#bbb8b0;display:block}
 .cp-release .cp-options>small {margin-top:14px}
-.cp-release :is(a,button):focus-visible {outline:2px solid #f8bb98;outline-offset:3px}
+.cp-release .cp-digests {margin:14px 0;color:#cbc8c3;font:13px/1.5 system-ui}
+.cp-release .cp-digests summary {cursor:pointer;color:#ffc6a1}
+.cp-release .cp-digests :is(div,p) {margin-top:10px}
+.cp-release .cp-digests code {display:block;user-select:all;overflow-wrap:anywhere;color:#fff;font-size:13px}
+.cp-release :is(a,button,summary):focus-visible {outline:2px solid #f8bb98;outline-offset:3px}
+.cp-connect {grid-column:1/-1;border-top:1px solid #f1ac8036;padding-top:26px;min-width:0}
+.cp-connect h3 {font:normal 26px/1.2 Georgia,serif;color:#fff8ed;margin:0 0 22px}
+.cp-connect ol {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin:0;padding:0;list-style:none;counter-reset:connection}
+.cp-connect li {counter-increment:connection;font:14px/1.6 system-ui;color:#d2c8bf}
+.cp-connect li svg {color:#f4b595;margin-bottom:10px;width:24px;height:24px}
+.cp-connect li strong {display:block;color:#fff8ed;font:600 15px/1.5 system-ui;margin-bottom:5px}
+.cp-connect li strong:before {content:counter(connection) ". ";color:#f4b595}
+@media(max-width:730px){
+  .cp-connect ol {grid-template-columns:minmax(0,1fr)}
+  .cp-connect li {position:relative;padding-left:36px}
+  .cp-connect li svg {position:absolute;left:0;top:1px}
+}
 @media(max-width:850px){.cp-release{grid-template-columns:1fr}}
 @media(max-width:480px){.cp-release .cp-options button{font-size:12px;gap:3px;flex-direction:column;min-height:52px}}
 @media(prefers-reduced-motion:reduce){.cp-release .cp-installer{transition:none}}

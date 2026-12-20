@@ -6,7 +6,7 @@ const answers=[
   ['Account','How do I start using Codeva?','Create an account, follow any email verification instructions and sign in with the same method on each device.','/auth/signup'],
   ['Account','How do I change my response language?','Open General in Settings, select a language, then send a new message. Voice recognition also uses this preference. Browser support varies by language.','/settings'],
   ['Account','How can I review my plan?','Open Billing to check your subscription. Compare your current usage with your plan limits before changing plans.','/settings/billing'],
-  ['Codic','How do I sign in on desktop?','Start sign-in in Codic. Confirm the account in your browser and return to the app. If the request expired, start again from Codic and use the newest tab.','/codic'],
+  ['Codic','How do I sign in on desktop?','Start inside Codic and use email or Google in the tab it opens. Wait for “Codic is connected”. If asked, compare all eight characters before choosing Connect this computer.','/docs/codic-sign-in'],
   ['Codic','Why does my custom endpoint fail?','Use the base URL published by your provider. A 404 during discovery can mean that model listing uses a different path. Check for a repeated version segment and use a model ID your account can access.','/status'],
   ['Developers','Where do I create a key?','Create a key in API keys, store it in a server secret and use separate keys for test and production. Revoke exposed keys and replace them in every deployment.','/api-keys'],
   ['Developers','How do I connect VS Code?','Install the CyberCoder extension, open the command palette and run CyberCoder: Sign In. Open a trusted folder before starting a chat.','/docs/vscode-extension'],

@@ -1,0 +1,31 @@
+{
+  "version": "0.0.1",
+  "commit": "9bfdaeafd79c2b8d5e339999b8fa795af4839bf4",
+  "files": {
+    "windows-x64-exe": {
+      "name": "Codic-Setup-0.0.1.exe",
+      "size": 130492671,
+      "sha256": "1de5709b89ea4a98957297a1edf047750ce334a4b3fbf110d6d6f60bacfdee8a"
+    },
+    "macos-arm64-dmg": {
+      "name": "Codic-0.0.1-arm64.dmg",
+      "size": 131255904,
+      "sha256": "7bebae94c06a509f0bb30a198a390e507e5b7e1843983b56f04a2982cd4e54ce"
+    },
+    "macos-x64-dmg": {
+      "name": "Codic-0.0.1-x64.dmg",
+      "size": 135268780,
+      "sha256": "c68572bec412ea98d0e248f34f9d58be4eeee70462e1f1ea4c474500c9af4133"
+    },
+    "linux-x64-AppImage": {
+      "name": "Codic-0.0.1.AppImage",
+      "size": 136773490,
+      "sha256": "e551e03440d8523b45466e4a73cccb7be0a019045a0a7a4ced4f9bf57c487466"
+    },
+    "linux-x64-deb": {
+      "name": "codic-desktop_0.0.1_amd64.deb",
+      "size": 107958332,
+      "sha256": "e278b49ba402c6a9a5dae4a3b9f0bac75b20f2c1f8639721cb199f2a735033ae"
+    }
+  }
+}

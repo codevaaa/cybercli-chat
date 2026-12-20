@@ -23,7 +23,7 @@
 | [Developer playground](https://www.cybermindcli.info/playground) | Select a model, test a prompt and inspect the result. Available models depend on server configuration and account access. | [API and model routing](backend/) |
 | MrCodevaa Studio | Draft requirements, review a task list and hand a selected task to an editor project. | [Code-OSS integration](editors/) |
 
-**Codic 0.2.9 Public Preview** · [Choose your platform](https://www.cybermindcli.info/codic#codic-preview) · [GitHub downloads](https://github.com/codevaaa/cybercli-chat/releases/tag/codic-preview-0.2.9) · [Checksums and recovery](docs/codic/releases.md) · [Release checklist and 60 improvements](docs/codic/upgrade-roadmap.md)
+**Codic 0.0.1 Public Preview** · [Choose your platform](https://www.cybermindcli.info/codic#codic-preview) · [GitHub downloads](https://github.com/codevaaa/cybercli-chat/releases/tag/codic-preview-0.0.1) · [Checksums and recovery](docs/codic/releases.md) · [Release checklist and 60 improvements](docs/codic/upgrade-roadmap.md)
 
 Windows x64, Mac Intel and Apple silicon, and Linux x64 builds are available for testing. Preview installers are unsigned. Mac images are not notarized. Keep operating system protections enabled. Signed automatic updates are still on hold.
 

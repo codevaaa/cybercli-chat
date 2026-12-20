@@ -12,7 +12,7 @@ The review compared the [original work thread](codex://threads/01a266f8-b96b-7fa
 | Browser extension | MV3 side panel, writing review, document checks, source previews, window-specific queues and draft confirmation are in the 1.8.0 source. | Chrome Web Store review, upgrades from installed releases and real mailbox/editor compatibility. |
 | Distribution | [Release evidence](releases.md) covers Windows, Intel and Apple silicon Macs, and Linux package checks. | Signing, notarization, production update publication and rollback. The Windows freeze report still needs diagnostic evidence. |
 
-**Release decision** — The unsigned 0.2.9 public preview is for testing. Keep stable promotion on hold until the P0 checks below have evidence from the actual distribution channel. Keep test credentials and sample accounts separate from customer data. These are proposed improvements and acceptance tests, not a list of shipped features.
+**Release decision** — The unsigned 0.0.1 public preview is for testing. Keep stable promotion on hold until the P0 checks below have evidence from the actual distribution channel. Keep test credentials and sample accounts separate from customer data. These are proposed improvements and acceptance tests, not a list of shipped features.
 
 ## P0 · Identity and recovery
 
