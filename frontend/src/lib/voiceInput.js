@@ -41,10 +41,10 @@ export async function recordTurn({ signal, onStart, onSending }) {
   }
 }
 
-export async function checkWhisper(signal) {
+export async function checkTranscription(signal) {
   const token = await getFreshToken()
   if (!token) throw new Error('Sign in again to use transcription.')
-  const response = await fetch(`${API_BASE}/tts/stt/groq`, {
+  const response = await fetch(`${API_BASE}/tts/stt/status`, {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
   })
@@ -56,7 +56,7 @@ export async function checkWhisper(signal) {
 
 // MediaRecorder timeslices can lack container headers. Start a new recorder
 // on the same stream for each file and serialize uploads to preserve order.
-export async function recordWhisperTurn({ signal, onStart, onSending, onPartial }) {
+export async function recordLongTurn({ signal, onStart, onSending, onPartial }) {
   const mimeType = recordingFormat()
   if (!mimeType) throw new Error('Recording unavailable. Select browser input instead.')
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -106,7 +106,7 @@ export async function recordWhisperTurn({ signal, onStart, onSending, onPartial 
       if (clip.size) {
         uploads = uploads.then(async () => {
           active.throwIfAborted()
-          const part = await transcribeTurn(clip, active, 'groq')
+          const part = await transcribeTurn(clip, active, { allowSilence:true })
           active.throwIfAborted()
           if (!part) return
           transcript = [transcript, part].filter(Boolean).join(' ')
@@ -130,7 +130,7 @@ export async function recordWhisperTurn({ signal, onStart, onSending, onPartial 
   }
 }
 
-export async function transcribeTurn(clip, signal, provider = 'gemini') {
+export async function transcribeTurn(clip, signal, {allowSilence=false} = {}) {
   const token = await getFreshToken()
   signal.throwIfAborted()
   if (!token) throw new Error('Sign in again to use transcription.')
@@ -144,14 +144,13 @@ export async function transcribeTurn(clip, signal, provider = 'gemini') {
   const response = await fetch(`${API_BASE}/tts/stt`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audio_base64: audio, mime_type: clip.type.split(';')[0],
-      ...(provider === 'groq' ? { provider } : {}) }),
+    body: JSON.stringify({ audio_base64: audio, mime_type: clip.type.split(';')[0] }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
   })
   if (response.status === 401) throw new Error('Sign in again to use transcription.')
-  if (response.status === 429) throw new Error('Speech quota reached. Try again later or switch to browser input.')
-  if (!response.ok) throw new Error('Transcription unavailable. Try browser input.')
+  if (response.status === 429) throw new Error('Speech quota reached. Please try again later.')
+  if (!response.ok) throw new Error('Transcription unavailable. Please try again.')
   const { text } = await response.json()
-  if (typeof text !== 'string' || (!text.trim() && provider !== 'groq')) throw new Error('No speech detected. Please try again.')
+  if (typeof text !== 'string' || (!text.trim() && !allowSilence)) throw new Error('No speech detected. Please try again.')
   return text.trim()
 }

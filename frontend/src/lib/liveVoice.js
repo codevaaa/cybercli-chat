@@ -96,6 +96,15 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
     onMode(mode)
   }
   try {
+    // Overlap ticket issuance with microphone setup, without opening a socket before consent.
+    const ticketRequest = (async()=>{
+      const token=await getFreshToken()
+      if (!token) throw new Error('Sign in to use voice chat.')
+      return fetch(API_BASE+'/tts/live-ticket',{
+        method:'POST',headers:{Authorization:'Bearer '+token},signal:AbortSignal.any([signal,AbortSignal.timeout(4500)])
+      })
+    })()
+    ticketRequest.catch(()=>{}) // Permission prompts can outlast the request.
     await ctx.resume()
     await ctx.audioWorklet.addModule(micProcessor)
     signal.throwIfAborted()
@@ -110,17 +119,16 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
         socket.send(muted ? new ArrayBuffer(1280) : data)
       } else if (!muted && mode==='connecting') {
         leadIn.push(data)
-        if (leadIn.length>44) leadIn.shift()
+        if (leadIn.length>140) leadIn.shift()
       } else if (mode==='gemini' && !muted) detector.push(data)
     }
     ctx.createMediaStreamSource(mic).connect(node).connect(ctx.destination)
-    const token=await getFreshToken()
-    signal.throwIfAborted()
-    if (!token) throw new Error('Sign in to use voice chat.')
-    const response=await fetch(API_BASE+'/tts/live-ticket',{
-      method:'POST',headers:{Authorization:'Bearer '+token},signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])
+    const response=await ticketRequest.catch(err=>{
+      if (err.name==='TimeoutError'||err.name==='TypeError') return null
+      throw err
     })
-    if ([404,503].includes(response.status)) fallback()
+    signal.throwIfAborted()
+    if (!response || response.status===404 || response.status>=500) fallback()
     else {
       if (!response.ok) throw new Error('Could not open live input. Check your sign-in or try again later.')
       const {ticket}=await response.json()
@@ -128,7 +136,7 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
       const url=new URL(API_BASE+'/tts/live',window.location.href)
       url.protocol=url.protocol==='https:'?'wss:':'ws:'
       socket=new WebSocket(url)
-      timer=setTimeout(fallback,4000)
+      timer=setTimeout(fallback,5400)
       socket.onopen=()=>{if (!signal.aborted && mode==='connecting') socket.send(ticket)}
       socket.onclose=fallback
       socket.onmessage=({data})=>{

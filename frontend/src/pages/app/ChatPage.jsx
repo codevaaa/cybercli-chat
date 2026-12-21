@@ -3586,7 +3586,6 @@ export default function ChatPage() {
         e.preventDefault()
         setSidebarOpen(prev => !prev)
       }
-      if ((e.ctrlKey || e.metaKey) && e.key===',') { e.preventDefault(); openSettings() }
       // Escape to close modals
       if (e.key === 'Escape') {
         setShowShortcutsModal(false)

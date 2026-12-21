@@ -154,3 +154,18 @@ describe('release catalog validation', () => {
     }
   })
 })
+
+it('binds the installer name to the verified catalog before download and restart',()=>{
+  const release={available:true,signed:true,version:'1.2.3',sha512,filename:'Codic Setup.exe'}
+  const catalog=inspectCodicUpdateCatalog({windows:release})
+  expect(catalog.ready).toBe(true)
+  const matches=(url:string)=>matchesUpdateManifest(catalog,{version:release.version,files:[{url,sha512}]})
+  expect(matches(release.filename)).toBe(true)
+  expect(matches('Renamed.exe')).toBe(false)
+  expect(stillEligible(catalog,{...catalog,filename:'Renamed.exe'})).toBe(false)
+  expect(inspectCodicUpdateCatalog({windows:{...release,filename:'../Codic.exe'}}).ready).toBe(false)
+})
+it('labels a stalled release check as retryable',async()=>{
+  const fetcher=vi.fn<typeof fetch>().mockRejectedValue(new DOMException('aborted','TimeoutError'))
+  await expect(fetchCodicUpdateFeedReadiness('https://example.test/catalog',fetcher)).rejects.toMatchObject({statusCode:408})
+})

@@ -1,5 +1,6 @@
 import type { ProviderStore } from './providerStore'
-import { BrowserWindow, WebContentsView, ipcMain, shell, type WebContents } from 'electron'
+import { naradMicRequest } from '../shared/narad'
+import { dialog, BrowserWindow, WebContentsView, ipcMain, shell, type WebContents } from 'electron'
 import type { BrowserCommand, BrowserState } from '../shared/contracts'
 import type { BrowserGuideCommand, BrowserGuideResult } from '../shared/contracts'
 import { askBrowser, readBrowser } from './browserGuide'
@@ -15,6 +16,8 @@ function allowed(url: string) {
 
 // Each workspace owns its child views. Hiding a tab preserves its history and page state.
 export function installBrowserTabs(authorize: (event: Electron.IpcMainInvokeEvent) => void, provider:Parameters<typeof askBrowser>[0], providers:Pick<ProviderStore,'resolve'>) {
+  const parents = new WeakMap<WebContents, {view:WebContentsView; owner:BrowserWindow}>()
+  const asking = new WeakSet<WebContents>()
   const owners = new Map<WebContents, Map<string, WebContentsView>>()
   const guides = new WeakMap<WebContents, { controller:AbortController; snapshot?:Awaited<ReturnType<typeof readBrowser>>; destination?:string }>()
   const cancel = (wc:WebContents) => {
@@ -121,7 +124,23 @@ export function installBrowserTabs(authorize: (event: Electron.IpcMainInvokeEven
         tabs.set(id, child)
         child.setVisible(false)
         owner.contentView.addChildView(child)
-        wc.session.setPermissionRequestHandler((_wc, _permission, answer) => answer(false))
+        parents.set(wc,{view:child,owner})
+        // Sessions may be shared by tabs. Check the actual sender again after the dialog.
+        wc.session.setPermissionRequestHandler((sender, permission, answer, details) => {
+          const tab=parents.get(sender)
+          if(permission!=='media'||!tab||asking.has(sender))return answer(false)
+          const eligible=()=>!sender.isDestroyed() && !tab.owner.isDestroyed() && tab.owner.isVisible() &&
+            tab.view.getVisible() && naradMicRequest(sender.getURL(),details)
+          if(!eligible()||!tab.owner.isFocused())return answer(false)
+          const frame=sender.mainFrame
+          asking.add(sender)
+          void dialog.showMessageBox(tab.owner,{
+            type:'question',title:'Narad voice call',message:'Allow the microphone for this Narad call?',
+            detail:'Codeva processes speech online. End the call to stop recording.',
+            buttons:['Cancel','Allow microphone'],defaultId:0,cancelId:0,
+          }).then(({response})=>response===1 && eligible() && sender.mainFrame===frame)
+            .catch(()=>false).then(allowed=>{asking.delete(sender);answer(allowed)})
+        })
         wc.session.setPermissionCheckHandler(() => false)
         wc.setWindowOpenHandler(({url}) => {
           if (allowed(url)) void wc.loadURL(url).catch(() => {})

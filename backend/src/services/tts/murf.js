@@ -13,6 +13,8 @@ export async function* murfSpeech(text, agent, signal) {
     headers: { 'api-key': key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       text, voiceId: voices[agent], model: 'falcon-2.1', sampleRate: 24000, format: 'PCM',
+      // Slightly softer delivery without changing the audio sample rate.
+      rate: agent==='gemini_male_1' ? -4 : -2, pitch: agent==='gemini_male_1' ? 2 : 0,
       locale: /[\u0900-\u097f]/u.test(text) ? 'hi-IN' : 'en-IN',
     }),
   })

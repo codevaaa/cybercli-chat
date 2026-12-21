@@ -48,11 +48,12 @@ function bridge(client,origin,connect,finch) {
   let id, upstream, ready=false, closed=false, muted=false
   let bytes=0, frames=0, started=0, lastTurn=-1, openTurn=-1
   const timeout = setTimeout(()=>finish(1008,'Authentication timeout'),5000)
-  let expiry, startup, idle
+  let expiry, startup, idle, finchTimer
   function finish(code=1000, reason='') {
     if (closed) return
     closed = true
     clearTimeout(timeout)
+    clearTimeout(finchTimer)
     clearTimeout(expiry)
     clearTimeout(startup)
     clearTimeout(idle)
@@ -134,16 +135,19 @@ function bridge(client,origin,connect,finch) {
       }
       function begin() {
         if (!finch || !process.env.MURF_API_KEY?.trim()) return start()
-        const ws = upstream = finch()
+        let ws
+        try { ws = upstream = finch() } catch { return start() }
         streaming=true
         const disconnect = () => {
           if (closed || upstream!==ws) return
+          clearTimeout(finchTimer)
           if (ready) return finish(1011,'Live input disconnected')
           upstream=null
           ws.terminate()
           streaming=false
           try { start() } catch { finish(1011,'Live input unavailable') }
         }
+        finchTimer = setTimeout(disconnect, 2500)
         ws.on('error',disconnect)
         ws.on('close',disconnect)
         ws.on('message',frame=>{
@@ -152,6 +156,7 @@ function bridge(client,origin,connect,finch) {
             const msg=JSON.parse(frame.toString())
             if (msg.type==='Error') return disconnect()
             if (!ready && msg.type==='SessionStarted') {
+              clearTimeout(finchTimer)
               ws.send(JSON.stringify({type:'AudioConfig',codec:'pcm_s16le',sample_rate:16000,channels:1}))
               ready=true
               started=Date.now()

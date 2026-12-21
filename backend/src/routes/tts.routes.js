@@ -52,11 +52,13 @@ router.post('/stream', requireAuth, rateLimit({
       || !['auto','fish','murf','gemini'].includes(provider)) return res.status(400).json({error:'Invalid speech request'})
   const cancel = new AbortController()
   res.once('close',()=>cancel.abort())
-  const sources = provider==='auto' ? [murfSpeech,fishSpeech,geminiSpeech] : provider==='fish' ? [fishSpeech,geminiSpeech] : provider==='murf' ? [murfSpeech,geminiSpeech] : [geminiSpeech]
+  const engines = {murf:murfSpeech,fish:fishSpeech,gemini:geminiSpeech}
+  const sources = [...new Set([engines[provider], ...Object.values(engines)].filter(Boolean))]
   for (const source of sources) {
+    if (cancel.signal.aborted || res.destroyed) return
     const deadline = new AbortController()
     const signal = AbortSignal.any([cancel.signal,deadline.signal,AbortSignal.timeout(45000)])
-    const timer = setTimeout(()=>deadline.abort(),source===geminiSpeech?8000:3000)
+    const timer = setTimeout(()=>deadline.abort(),source===geminiSpeech?5500:2250)
     let size = 0
     try {
       for await (const chunk of source(text.trim(),voice_id,signal)) {
@@ -65,7 +67,7 @@ router.post('/stream', requireAuth, rateLimit({
         size += chunk.length
         if (size>16*1024*1024) throw new Error('Response too large')
         if (!res.headersSent) {
-          res.set({'Content-Type':'audio/pcm;rate=24000','X-Voice-Provider':provider==='auto'?'codeva':source===geminiSpeech?'gemini':provider,
+          res.set({'Content-Type':'audio/pcm;rate=24000','X-Voice-Provider':provider==='auto'?'codeva':source===geminiSpeech?'gemini':source===fishSpeech?'fish':'murf',
             'Access-Control-Expose-Headers':'X-Voice-Provider','X-Accel-Buffering':'no'})
         }
         if (!res.write(chunk)) await once(res,'drain',{signal})
@@ -135,11 +137,16 @@ function whisperConfig() {
   return apiKey && whisperModels.has(model) ? { apiKey, model } : null
 }
 
+router.get('/stt/status', requireAuth, (_req, res) => {
+  const configured = Boolean(process.env.MURF_API_KEY?.trim() || whisperConfig() || voiceKey())
+  res.set('Cache-Control', 'private, no-store').json({configured})
+})
+
 router.get('/stt/groq', requireAuth, (_req, res) => {
   res.set('Cache-Control', 'private, no-store').json({ configured: Boolean(whisperConfig()) })
 })
 
-async function whisper(res, audio, mime) {
+async function whisper(res, audio, mime, allowFallback=false) {
   const config = whisperConfig()
   if (!config) return unavailable(res, { status: 503 }, 'transcription')
   const body = new FormData()
@@ -153,21 +160,22 @@ async function whisper(res, audio, mime) {
     const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
       method: 'POST', redirect: 'error', body,
       headers: { Authorization: 'Bearer ' + config.apiKey },
-      signal: AbortSignal.any([client.signal, AbortSignal.timeout(25000)]),
+      signal: AbortSignal.any([client.signal, AbortSignal.timeout(allowFallback ? 3500 : 25000)]),
     })
     if (!response.ok) {
       await response.body?.cancel()
+      if (allowFallback) return null
       return unavailable(res, response, 'transcription')
     }
     const { text } = await response.json()
-    if (typeof text !== 'string') return unavailable(res, null, 'transcription')
+    if (typeof text !== 'string') return allowFallback ? null : unavailable(res, null, 'transcription')
     return res.json({ text: text.trim(), language: 'auto' })
   } finally {
     res.off('close', cancel)
   }
 }
 
-router.post('/stt', requireAuth, whisperLimit, async (req, res) => {
+router.post('/stt', requireAuth, rateLimit({windowMs:60000,limit:40,keyGenerator:req=>String(req.user.id)}), whisperLimit, async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store')
   try {
     const { audio_base64, mime_type = 'audio/webm', provider = 'gemini' } = req.body ?? {}
@@ -189,11 +197,16 @@ router.post('/stt', requireAuth, whisperLimit, async (req, res) => {
       const stop = () => cancel.abort()
       res.once('close',stop)
       try {
-        const result = await murfTranscript(audio,mime_type,AbortSignal.any([cancel.signal,AbortSignal.timeout(6000)]))
-        if (!res.destroyed) return res.json(result)
+        const result = await murfTranscript(audio,mime_type,AbortSignal.any([cancel.signal,AbortSignal.timeout(3500)]))
+        if (res.destroyed) return
+        return res.json(result)
       } catch {
         if (res.destroyed) return
       } finally { res.off('close',stop) }
+    }
+    if (req.body.provider == null && mime_type !== 'audio/aac' && whisperConfig()) {
+      const sent = await whisper(res, audio, mime_type, true).catch(() => null)
+      if (sent || res.destroyed || res.headersSent) return
     }
     const apiKey = voiceKey()
     if (!apiKey) {

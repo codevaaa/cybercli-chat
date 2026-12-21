@@ -1,3 +1,4 @@
+import { naradUrl } from '../../../shared/narad'
 import { projectIconColor } from '../dialogs/dialogLogic'
 import { useEffect, useMemo, useState } from 'react'
 import { callAppServer } from '../appServerClient'
@@ -110,6 +111,10 @@ export function Sidebar({ activeThreadId, onNavigate, drawer, onClose, onDialog 
         <button type="button" className="cx-icon-button" title="Workspace shortcuts" aria-label="Workspace shortcuts" aria-expanded={links} onClick={() => setLinks(!links)}><Icon name="more"/></button>
         {drawer && <button type="button" className="cx-link" aria-label="Close sidebar" onClick={onClose}>&times;</button>}
       </div>
+      <button type="button" className="cx-link" style={{display:'flex',gap:9,alignItems:'center',padding:'8px 14px'}} title="Talk, plan and search with Narad in a new tab" onClick={()=>{
+        window.dispatchEvent(new CustomEvent('codic-open-url',{detail:naradUrl}))
+        if(drawer)onClose()
+      }}><Icon name="spark" size={16}/>Narad</button>
       {searchOpen && <input autoFocus onKeyDown={e => { if(e.key === 'Escape') { setSearch(''); setSearchOpen(false) } }} id="cx-sidebar-search" className="cx-input cx-sidebar-search" type="search" aria-label="Search chats" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />}
       <div className="cx-sidebar-scroll">
         {error && signedIn && <p className="cx-notice">{error}</p>}

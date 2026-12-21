@@ -23,6 +23,8 @@ export async function* fishSpeech(text, agent, signal) {
   const model = process.env.FISH_AUDIO_TTS_MODEL?.trim() || 's3-pro-free'
   if (!['s3-pro-free','s3-pro','s2.1-pro','s2-pro'].includes(model)) throw new Error('Unknown Fish model')
   const reference = process.env['FISH_AUDIO_VOICE_'+voices[agent]]?.trim()
+  // The provider default may switch speakers. Never substitute it for Madhav.
+  if (agent === 'gemini_male_1' && !reference) throw new Error('Voice reference unavailable')
   const payload = {
     text, format:'pcm', sample_rate:24000, latency:model==='s3-pro-free'?'balanced':'low',
     ...(reference ? {reference_id:reference} : {}),

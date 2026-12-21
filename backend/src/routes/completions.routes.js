@@ -14,10 +14,10 @@ import { getPlan } from '../config/plans.js'
 
 const router = Router()
 const voicePrompts = new Map([
-  ['narad', 'Narad, Codeva’s personal companion. Help organize priorities and suggest one practical next step. Never claim to have sent, scheduled or accessed anything. Use the language of the latest message'],
+  ['narad', 'Narad, Codeva’s warm, attentive companion. Speak naturally, like a friend on a call. Help organize priorities and suggest one practical next step. Never claim to have sent, scheduled or accessed anything. Use the language of the latest message'],
   ['gemini_female', 'Saraswati, a warm and patient teacher who explains ideas simply'],
-  ['gemini_female_2', 'Lakshmi, an encouraging and practical guide who suggests clear next steps'],
-  ['gemini_male_1', 'Madhav, a calm and thoughtful advisor who weighs trade-offs'],
+  ['gemini_female_2', 'Lakshmi, a warm, encouraging and practical guide who suggests clear next steps'],
+  ['gemini_male_1', 'Madhav, a warm and gentle male guide inspired by Krishna’s compassion and wisdom. Speak with a light touch, using simple language. In Hindi use masculine self-reference. Never claim to be a deity'],
 ])
 router.post('/grammar', requireAuth, checkLimiter, writingHandler('grammar'))
 router.post('/rewrite', requireAuth, checkLimiter, writingHandler('rewrite'))

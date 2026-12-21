@@ -159,24 +159,24 @@ class TTSService {
     }
   }
 
-  pickBrowserVoice(voices) {
+  pickBrowserVoice(voices, text = '') {
     if (!voices || voices.length === 0) return null
     const wantMale = /male/.test(this.currentVoice) && !/female/.test(this.currentVoice)
     const wantFemale = /female/.test(this.currentVoice)
 
-    const femaleHints = ['female', 'aoede', 'zira', 'aria', 'jenny', 'samantha', 'victoria', 'susan', 'hazel', 'eva', 'sonia', 'michelle', 'libby', 'fiona', 'tessa', 'karen', 'moira', 'serena', 'google uk english female']
-    const maleHints = ['male', 'charon', 'puck', 'david', 'guy', 'mark', 'george', 'ryan', 'james', 'daniel', 'alex', 'fred', 'oliver', 'google uk english male']
+    const femaleHints = ['female', 'swara', 'kalpana', 'lekha', 'heera', 'aoede', 'zira', 'aria', 'jenny', 'samantha', 'victoria', 'susan', 'hazel', 'eva', 'sonia', 'michelle', 'libby', 'fiona', 'tessa', 'karen', 'moira', 'serena', 'google uk english female']
+    const maleHints = ['male', 'prabhat', 'hemant', 'ravi', 'madhur', 'arjun', 'charon', 'puck', 'david', 'guy', 'mark', 'george', 'ryan', 'james', 'daniel', 'alex', 'fred', 'oliver', 'google uk english male']
 
-    const lang = (localStorage.getItem('user_language') || 'en').toLowerCase()
+    const lang = /[\u0900-\u097f]/.test(text) ? 'hi' : (localStorage.getItem('user_language') || 'en').toLowerCase()
     const prefersLang = (v) => v.lang && v.lang.toLowerCase().startsWith(lang.slice(0, 2))
 
     const score = (v) => {
       const n = (v.name || '').toLowerCase()
       let s = 0
-      if (wantFemale && femaleHints.some(h => n.includes(h))) s += 10
-      if (wantMale && maleHints.some(h => n.includes(h))) s += 10
-      if (wantFemale && maleHints.some(h => n.includes(h))) s -= 8
-      if (wantMale && femaleHints.some(h => n.includes(h))) s -= 8
+      if (wantFemale && femaleHints.some(h => n.split(/[^a-z]+/).includes(h))) s += 10
+      if (wantMale && maleHints.some(h => n.split(/[^a-z]+/).includes(h))) s += 10
+      if (wantFemale && maleHints.some(h => n.split(/[^a-z]+/).includes(h))) s -= 8
+      if (wantMale && femaleHints.some(h => n.split(/[^a-z]+/).includes(h))) s -= 8
       if (prefersLang(v)) s += 3
       if (/google|microsoft|natural|online/.test(n)) s += 1
       return s
@@ -199,11 +199,11 @@ class TTSService {
       const voices = window.speechSynthesis.getVoices()
       const selectedVoice = (this.currentProvider === 'browser'
         ? voices.find(v => v.name === this.currentVoice)
-        : this.pickBrowserVoice(voices)) || voices[0]
+        : this.pickBrowserVoice(voices, text)) || voices[0]
       
       if (selectedVoice) utterance.voice = selectedVoice
       utterance.rate = this.currentSpeed
-      utterance.pitch = this.currentProvider === 'gemini' ? 1.0 : this.currentPitch
+      utterance.pitch = this.currentVoice === 'gemini_male_1' ? 0.94 : this.currentPitch
 
       const duration = Math.max(6000, text.length * 120)
       const safetyTimeout = setTimeout(() => resolve(), duration)

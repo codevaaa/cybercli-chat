@@ -70,6 +70,10 @@ global.fetch=async (url,options)=>{
 }
 app.use(express.json())
 const prefs={}
+app.post('/api/v1/coder/web-search',(req,res)=>res.json({results:[
+  {title:'First result',url:'https://example.org',snippet:'A public page about '+req.body.query},
+  {title:'Hidden result',url:'javascript:void(0)',snippet:'Never display'},
+]}))
 app.get('/api/v1/settings',(_,res)=>res.json(prefs))
 app.patch('/api/v1/settings',(req,res)=>{Object.assign(prefs,req.body);res.json(prefs)})
 app.use('/api/v1/tts',(await import('../src/routes/tts.routes.js')).default)
@@ -86,7 +90,7 @@ app.post('/api/v1/completions',(req,res)=>{
   else if (sent===5) res.end(event)
   else res.end(event+'\n\ndata: [DONE]\n\n')
 })
-app.get(['/voice','/voice-chat'],(_,res)=>res.type('html').send(`<!doctype html>
+app.get(['/voice','/voice-chat','/narad'],(_,res)=>res.type('html').send(`<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <div id="root"></div><script type="module" src="/voice-fixture.js"></script>`))
 const fixture=`
@@ -97,7 +101,7 @@ import Studio from '/src/pages/app/VoicePage.jsx'
 import Call from '/src/pages/app/VoiceChatPage.jsx'
 import '/src/index.css'
 createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,
-  React.createElement(Routes,null,...[['/voice',Studio],['/voice-chat',Call]].map(([path,component])=>
+  React.createElement(Routes,null,...[['/voice',Studio],['/voice-chat',Call],['/narad',Call]].map(([path,component])=>
     React.createElement(Route,{key:path,path,element:React.createElement(component)})))))
 `
 const vite=await createVite({
@@ -228,6 +232,33 @@ try {
   assert.equal(prefs.narad_name,'Guide')
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
   console.log('Narad setup, chat, call, mute, end and rename passed')
+  await page.getByText(/Call ended/).waitFor()
+  await button('Narad menu').click()
+  await button('Pause').click()
+  assert.equal(await page.getByLabel('Message Narad').isDisabled(),true)
+  await button('Resume conversation').click()
+  await button('Open Narad browser').click()
+  await page.getByLabel('Search or enter an address').fill('javascript:alert(1)')
+  await button('Go').click()
+  await page.getByText('Enter a public HTTPS address.').waitFor()
+  await button('Close browser').click()
+  await page.setViewportSize({width:1440,height:900})
+  await page.getByLabel('Message Narad').fill('Search for lotus')
+  await button('Send message').click()
+  await button('First result').waitFor()
+  assert.equal(await page.getByText('Hidden result').count(),0)
+  await button('Attach to chat').click()
+  await page.getByText(/Review attached excerpt/).waitFor()
+  await button('New browser tab').click()
+  await shot('narad-split')
+  await button('Close browser').click()
+  await button('Narad menu').click()
+  await button('Advanced').click()
+  await button('Restart session').click()
+  assert.equal(await page.getByText(/Call ended/).count(),0)
+  await page.goto('http://127.0.0.1:'+server.address().port+'/narad')
+  await page.getByLabel('Message Narad').waitFor()
+  console.log('Narad browser, search, attachment, pause, restart and dedicated route passed')
   assert.deepEqual(mistakes,[])
 } finally {
   await browser?.close()

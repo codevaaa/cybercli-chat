@@ -112,6 +112,7 @@ test('Murf routes all three agents to streaming PCM and never includes its key i
   assert.deepEqual(voices,['Pooja','Rachna','Pranav'])
 })
 test('socket enforces origin and one-time grants, ordered turns and mute',async()=>{
+  process.env.FISH_AUDIO_API_KEY_1='socket-fixture'
   const server=app.listen(0,'127.0.0.1')
   const peer=new WebSocketServer({port:0,host:'127.0.0.1'})
   await once(peer,'listening')
@@ -160,4 +161,25 @@ test('socket enforces origin and one-time grants, ordered turns and mute',async(
     sockets.close()
     server.close()
   }
+})
+
+test('Madhav retains a gentle male speaker when Murf fails and Fish has no matching reference',async t=>{
+  process.env.MURF_API_KEY='fixture'
+  delete process.env.FISH_AUDIO_VOICE_MADHAV
+  const hosts=[]
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    hosts.push(new URL(url).hostname)
+    const input=JSON.parse(options.body)
+    if(url.includes('murf.ai')){
+      assert.equal(input.voiceId,'Pranav')
+      assert.equal(input.rate,-4)
+      assert.equal(input.pitch,2)
+      return new Response('busy',{status:503})
+    }
+    assert.equal(input.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,'Algieba')
+    assert.match(input.contents[0].parts[0].text,/gentle male/)
+    return new Response('data: '+JSON.stringify({candidates:[{content:{parts:[{inlineData:{data:'AQIDBA==',mimeType:'audio/L16;rate=24000'}}]}}]})+'\n\n')
+  })
+  await post('stream').send({...body,provider:'auto',voice_id:'gemini_male_1'}).expect(200).expect('X-Voice-Provider','codeva')
+  assert.deepEqual(hosts,['global.api.murf.ai','generativelanguage.googleapis.com'])
 })

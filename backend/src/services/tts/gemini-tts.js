@@ -47,7 +47,7 @@ const VOICE_MAP = {
   gemini_female_5: 'Zephyr',   // Breezy, light (Female)
 
   // Male voices (deep, authoritative)
-  gemini_male_1: 'Charon',   // Dark, atmospheric (Male)
+  gemini_male_1: 'Algieba',  // Smooth male voice
   gemini_male_2: 'Puck',     // Upbeat, lively (Male)
   gemini_male_3: 'Fenrir',   // Bold, powerful (Male)
   gemini_male_4: 'Orus',     // Confident, direct (Male)
@@ -56,7 +56,7 @@ const VOICE_MAP = {
   // Mythological character voices
   saraswati: 'Aoede',   // Warm goddess voice
   lakshmi:   'Kore',
-  madhav:    'Charon',  // Deep omniscient voice
+  madhav:    'Algieba', // Madhav
   ravan:     'Fenrir',  // Bold authoritative voice
   arjun:     'Puck',    // Swift energetic voice
 
@@ -94,7 +94,10 @@ function speechRequest(text, voiceId) {
 export async function* geminiSpeech(text, voiceId, signal) {
   const key = process.env.GEMINI_VOICE_API_KEY?.trim() || getKey('gemini')
   if (!key) throw new Error('No Gemini voice key')
-  const {model,contents,config} = speechRequest(text,voiceId)
+  const direction = voiceId === 'gemini_male_1'
+    ? 'Speak warmly in a gentle male voice, softly melodic, reassuring and unhurried.'
+    : 'Use a warm, relaxed conversational tone with natural pauses.'
+  const {model,contents,config} = speechRequest(direction+' Read only the following words in their original language:\n'+text,voiceId)
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':streamGenerateContent?alt=sse'
   const response = await fetch(url, {
     method:'POST', signal, redirect:'error',

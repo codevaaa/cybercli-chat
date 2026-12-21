@@ -40,7 +40,7 @@ export default function VoiceStudio(){
       <section><small>02 / PERSONAL COMPANION</small>
         <Lotus/><h2>Meet Narad</h2>
         <p>Talk through a plan, share a note or keep track of a deadline. Switch between messages and calls in the same conversation.</p>
-        <Link to="/voice-chat?mode=narad">Open Narad <ArrowUpRight size={18}/></Link>
+        <Link to="/narad">Open Narad <ArrowUpRight size={18}/></Link>
       </section>
     </div>
   </main>

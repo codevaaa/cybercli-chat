@@ -246,3 +246,23 @@ test('invalid provider audio falls back without returning an empty WAV', async (
   response = { candidates: [{ content: { parts: [{ inlineData: { data: 'YQ==' } }] } }] }
   await speak().send({ text: 'test' }).expect(502)
 })
+
+test('long notes detect available engines and fail over without exposing provider names',async t=>{
+  const status=()=>request(app).get('/api/v1/tts/stt/status')
+  await status().expect(401)
+  serverKey=null
+  await status().set('Authorization','Bearer demo').expect(200,{configured:false})
+  process.env.MURF_API_KEY='fixture'
+  process.env.GROQ_VOICE_API_KEY='fixture'
+  t.after(()=>{delete process.env.MURF_API_KEY})
+  await status().set('Authorization','Bearer demo').expect(200,{configured:true})
+  const hosts=[]
+  t.mock.method(globalThis,'fetch',async url=>{
+    hosts.push(new URL(url).hostname)
+    return new Response('busy',{status:503})
+  })
+  serverKey='fixture'
+  await transcribe().send(wav()).expect(200,{text:'नमस्ते दुनिया',language:'auto'})
+  assert.deepEqual(hosts,['in.api.murf.ai','api.groq.com'])
+  assert.equal(calls.length,1)
+})

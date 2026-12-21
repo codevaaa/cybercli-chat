@@ -61,7 +61,7 @@ async function click(label:string) {
   await act(async () => button.click())
 }
 
-async function startWhisper() {
+async function startLongNote() {
   vi.useFakeTimers()
   vi.stubGlobal('FileReader', class {
     onload: () => void
@@ -69,26 +69,26 @@ async function startWhisper() {
     readAsDataURL() { this.onload() }
   })
   await click('Long voice note')
-  expect(api.mock.calls[0][0]).toBe('/api/v1/tts/stt/groq')
+  expect(api.mock.calls[0][0]).toBe('/api/v1/tts/stt/status')
 }
 
-it('checks Groq before asking for microphone access', async () => {
+it('checks server availability before asking for microphone access', async () => {
   api.mockResolvedValueOnce(Response.json({ configured: false }))
-  await startWhisper()
+  await startLongNote()
   expect(host.textContent).toContain('Long notes are unavailable')
   expect(devices.getUserMedia).not.toHaveBeenCalled()
 })
 
-it('renders ordered Whisper previews and interrupts a reply before playback', async () => {
+it('renders ordered long note previews and interrupts a reply before playback', async () => {
   let respond
   api.mockResolvedValueOnce(Response.json({ configured: true }))
     .mockResolvedValueOnce(Response.json({ text: 'part one' }))
     .mockResolvedValueOnce(Response.json({ text: 'part two' }))
     .mockReturnValueOnce(new Promise(resolve => { respond = resolve }))
-  await startWhisper()
+  await startLongNote()
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
   expect(api).toHaveBeenCalledTimes(2)
-  expect(JSON.parse(api.mock.calls[1][1].body).provider).toBe('groq')
+  expect(JSON.parse(api.mock.calls[1][1].body).provider).toBeUndefined()
   expect(host.querySelector('[role=log]').textContent).toContain('part one')
   await click('Send recording')
   expect(stopTrack).toHaveBeenCalledOnce()
@@ -107,7 +107,7 @@ it('cancels a pending clip upload and discards stale partial text', async () => 
   let respond
   api.mockResolvedValueOnce(Response.json({ configured: true }))
     .mockReturnValueOnce(new Promise(resolve => { respond = resolve }))
-  await startWhisper()
+  await startLongNote()
   await act(async () => { await vi.advanceTimersByTimeAsync(21000) })
   expect(api).toHaveBeenCalledTimes(2)
   await click('Cancel turn')
@@ -122,7 +122,7 @@ it('cancels a pending clip upload and discards stale partial text', async () => 
 it('stops recording on a Whisper quota failure', async () => {
   api.mockResolvedValueOnce(Response.json({ configured: true }))
     .mockResolvedValueOnce(Response.json({}, { status: 429 }))
-  await startWhisper()
+  await startLongNote()
   await act(async () => { await vi.advanceTimersByTimeAsync(10001) })
   expect(stopTrack).toHaveBeenCalledOnce()
   expect(host.textContent).toContain('Speech quota reached')
@@ -132,7 +132,7 @@ it('stops recording on a Whisper quota failure', async () => {
 it('ends Whisper capture after 45 seconds and ignores silence', async () => {
   api.mockResolvedValueOnce(Response.json({ configured: true }))
   for (let i=0; i<5; i++) api.mockResolvedValueOnce(Response.json({ text: '' }))
-  await startWhisper()
+  await startLongNote()
   await act(async () => { await vi.advanceTimersByTimeAsync(46000) })
   expect(stopTrack).toHaveBeenCalledOnce()
   expect(host.textContent).toContain('No speech detected')
@@ -183,7 +183,7 @@ it('limits recording to 45 seconds', async () => {
   expect(stopTrack).toHaveBeenCalledOnce()
 })
 
-it.each([[401, 'Sign in'], [429, 'quota'], [503, 'browser input'], [200, 'No speech']])('gives an actionable input error for %s', async (status, message) => {
+it.each([[401, 'Sign in'], [429, 'quota'], [503, 'Transcription unavailable'], [200, 'No speech']])('gives an actionable input error for %s', async (status, message) => {
   api.mockResolvedValueOnce(Response.json({ text: '' }, { status }))
   await expect(transcribeTurn(new Blob(['hello']), new AbortController().signal)).rejects.toThrow(String(message))
 })
