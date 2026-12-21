@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { meterTurn } from '../services/coder/meter.js'
 import UsageAnalytics from '../models/UsageAnalytics.js'
 import UserSettings from '../models/UserSettings.js'
 import codicProfileRoutes from './codicProfile.routes.js'
@@ -340,13 +341,9 @@ async function generate(req, res, next, { messages, model = 'auto', maxTokens, t
     })
     lifetime.signal.throwIfAborted()
     if (result?.error || typeof result?.content !== 'string' || !result.content.trim()) throw new Error('Empty result')
-    const exact = !result.token_estimate && Number.isSafeInteger(result.tokens_in) && result.tokens_in > 0
-      && Number.isSafeInteger(result.tokens_out) && result.tokens_out >= 0
-    const usage = {
-      input_tokens: exact ? result.tokens_in : inputEstimate,
-      output_tokens: exact ? result.tokens_out : Math.max(1, Math.ceil(result.content.length / 4)),
-      estimated: !exact,
-    }
+    const usage = meterTurn(inputEstimate, result.content.length,
+      result.token_estimate ? undefined : result.tokens_in,
+      result.token_estimate ? undefined : result.tokens_out)
     const response = format(result.content.trim(), usage)
     try {
       await context.analytics.trackUsage(String(result.model || model).slice(0, 160), String(result.provider || 'gateway').slice(0, 80), usage.input_tokens, usage.output_tokens, 0, Date.now() - startedAt, { source: 'codic' })
@@ -478,7 +475,18 @@ router.post('/responses', turnLimiter, async (req, res, next) => {
 
   const startedAt = Date.now()
   const route = { provider: 'gateway', model: requestedModel }
-  let completedUsage = null
+  let deliveredChars = 0
+  let settled = false
+  async function settle(usage) {
+    if (settled || (!usage && !deliveredChars)) return
+    settled = true
+    const counts = usage || meterTurn(inputEstimate, deliveredChars)
+    try {
+      await context.analytics.trackUsage(route.model, route.provider, counts.input_tokens, counts.output_tokens, 0, Date.now() - startedAt, { source: 'codic' })
+    } catch {
+      console.error('Could not persist coding response usage')
+    }
+  }
 
   try {
     const gatewayStream = llmGateway.complete({
@@ -511,16 +519,14 @@ router.post('/responses', turnLimiter, async (req, res, next) => {
 
     for await (const event of events) {
       if (abort.signal.aborted || res.destroyed) break
-      if (event.type === 'response.completed') completedUsage = event.response.usage
-      emit(res, event)
-    }
-
-    if (completedUsage && !abort.signal.aborted) {
-      try {
-        await context.analytics.trackUsage(route.model, route.provider, completedUsage.input_tokens, completedUsage.output_tokens, 0, Date.now() - startedAt, { source: 'codic' })
-      } catch {
-        // Usage persistence failures must not surface database details.
+      if (event.type === 'response.completed') await settle(event.response.usage)
+      if (abort.signal.aborted || res.destroyed) break
+      if (event.type === 'response.output_text.delta' || event.type === 'response.reasoning_summary_text.delta') {
+        deliveredChars += event.delta.length
+      } else if (event.type === 'response.output_item.done' && event.item.type === 'function_call') {
+        deliveredChars += event.item.name.length + event.item.arguments.length
       }
+      emit(res, event)
     }
   } catch {
     if (!abort.signal.aborted && !res.destroyed) {
@@ -529,6 +535,7 @@ router.post('/responses', turnLimiter, async (req, res, next) => {
   } finally {
     abort.abort()
     clearInterval(heartbeat)
+    await settle()
     res.removeListener('close', onClose)
     if (!res.destroyed && !res.writableEnded) res.end()
   }

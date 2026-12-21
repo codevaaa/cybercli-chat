@@ -132,3 +132,25 @@ describe('download recovery', () => {
     expect(acceptsDownload(state, true, '1.0.2')).toBe(false)
   })
 })
+
+describe('release catalog validation', () => {
+  it('rejects oversized catalogs with and without declared length', async () => {
+    for (const declared of [true,false]) {
+      const response=Response.json({windows:{available:false},padding:'x'.repeat(65536)})
+      if (declared) response.headers.set('content-length','70000')
+      await expect(fetchCodicUpdateFeedReadiness('https://api.example.test/catalog',async()=>response))
+        .rejects.toMatchObject({statusCode:502})
+      expect(response.body?.locked).toBe(false)
+    }
+  })
+  it('rejects misleading signed metadata and ambiguous versions', async () => {
+    for (const pair of [
+      {version:'01.2.3',sha512}, {version:'99999999999999999.2.3',sha512},
+      {version:'1.2.3',sha512:'missing'}, {version:'1.2.3',sha512:sha512.slice(0,85)+'x=='},
+    ]) {
+      const response=Response.json({windows:{available:true,signed:true,...pair}})
+      await expect(fetchCodicUpdateFeedReadiness('https://api.example.test/catalog',async()=>response))
+        .rejects.toMatchObject({statusCode:502})
+    }
+  })
+})

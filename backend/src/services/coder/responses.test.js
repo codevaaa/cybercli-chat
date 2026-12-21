@@ -136,3 +136,8 @@ test('a stream that ends without done fails with UPSTREAM_INCOMPLETE but keeps p
   assert.equal(events.at(-1).error.code, 'UPSTREAM_INCOMPLETE')
   assert.ok(events.some(event => event.type === 'response.output_item.done' && event.item.content[0].text === 'part'))
 })
+
+test('zero counters estimate missing tokens and preserve measured input',async()=>{
+  const events=await collect([{type:'token',content:'Hello'}, {type:'usage',usage:{inputTokens:19,outputTokens:0}}, {type:'done'}])
+  assert.deepEqual(events.at(-1).response.usage,{input_tokens:19,output_tokens:2,estimated:true})
+})

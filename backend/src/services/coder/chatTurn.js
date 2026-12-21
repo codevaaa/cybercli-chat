@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { meterTurn } from './meter.js'
 import UsageAnalytics from '../../models/UsageAnalytics.js'
 import { getPlan } from '../../config/plans.js'
 import { llmGateway } from '../llm/gateway.js'
@@ -241,6 +242,26 @@ export async function serveTurn(req, res, next, { cli = false } = {}) {
   let finishReason = 'completed'
   let providerUsage = null
   const toolCalls = new ToolCallAccumulator()
+  let settled = false
+  async function settle() {
+    if (settled) return
+    const chars = outputChars + toolCalls.chars
+    if (!chars && !completed && !(providerUsage?.outputTokens > 0)) return
+    settled = true
+    const measured = meterTurn(inputTokensEstimate, chars, providerUsage?.inputTokens, providerUsage?.outputTokens)
+    const { input_tokens: inputTokens, output_tokens: outputTokens, estimated } = measured
+    const elapsed = Date.now() - startedAt
+    try {
+      await analytics.trackUsage(routedModel, routedProvider, inputTokens, outputTokens, 0, elapsed, cli ? {} : { source: 'codic' })
+      if (cli) await req.session.addAIInteraction('chat', undefined, routedModel, inputTokens, outputTokens, 0, elapsed)
+    } catch {
+      console.error('Could not persist coding turn usage')
+      return
+    }
+    if (!res.destroyed && !lifetime.signal.aborted) {
+      send({type:'usage', inputTokens, outputTokens, estimated, ...(estimated ? {source:'character_count'} : {})})
+    }
+  }
 
   const sendError = (code, message) => send({ type: 'error', error: { code, message } })
   const flushToolCalls = () => {
@@ -315,24 +336,7 @@ export async function serveTurn(req, res, next, { cli = false } = {}) {
       sendError('UPSTREAM_INCOMPLETE', 'The model service ended the turn before completion. Please retry.')
     }
 
-    // Fall back to estimates only when the provider omits token counts.
-    const outputTokensEstimate = Math.max(0, Math.ceil((outputChars + toolCalls.chars) / 4))
-    const usage = providerUsage || { inputTokens: inputTokensEstimate, outputTokens: outputTokensEstimate }
-    if (outputChars || toolCalls.chars || completed || providerUsage) {
-      const elapsed = Date.now() - startedAt
-      try {
-        await analytics.trackUsage(routedModel, routedProvider, usage.inputTokens, usage.outputTokens, 0, elapsed, cli ? {} : { source: 'codic' })
-        if (cli) await req.session.addAIInteraction('chat', undefined, routedModel, usage.inputTokens, usage.outputTokens, 0, elapsed)
-        send({
-          type: 'usage',
-          ...usage,
-          ...(providerUsage ? { estimated: false } : { estimated: true, source: 'character_count' }),
-        })
-      } catch {
-        // Usage persistence failures must not expose database/provider details.
-      }
-    }
-
+    await settle()
     send({ type: 'done', reason: failed ? 'error' : finishReason })
   } catch (error) {
     if (!res.destroyed) {
@@ -342,6 +346,7 @@ export async function serveTurn(req, res, next, { cli = false } = {}) {
     return
   } finally {
     lifetime.dispose()
+    await settle()
     if (!res.destroyed && !res.writableEnded) res.end()
   }
 }

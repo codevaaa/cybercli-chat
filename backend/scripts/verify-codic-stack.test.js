@@ -25,8 +25,8 @@ mock.module('@supabase/supabase-js', { exports: {
 } })
 
 mock.module('../src/config/supabase.js', { exports: {
-  default: { from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { plan: 'pro' } }) }) }) }) },
-  verifyJWT: async token => verified.has(token) ? { user: { id: 'demo-user', email:'demo@example.test' } } : { user: null },
+  default: { from: () => ({ select: () => ({ eq: (_, id) => ({ single: async () => ({ data: { plan: id==='free-fixture'?'free':'pro' } }) }) }) }) },
+  verifyJWT: async token => token==='fixture-free' ? {user:{id:'free-fixture'}} : verified.has(token) ? { user: { id: 'demo-user', email:'demo@example.test' } } : { user: null },
 } })
 mock.module('../src/services/llm/gateway.js', { exports: {
   TOOL_CAPABLE_PROVIDERS: new Set(),
@@ -36,9 +36,9 @@ mock.module('../src/services/llm/gateway.js', { exports: {
         : { requirements: 'Test behavior', design: 'Test contract', tasks: ['Verify the feature'] }
       return { content: JSON.stringify(body), tokens_in: 12, tokens_out: 8 }
     },
-    async *complete() {
+    async *complete({plan}) {
       yield { type: 'token', content: 'Hello' }
-      yield { type: 'usage', usage: { prompt_tokens: 3, completion_tokens: 2 } }
+      yield { type: 'usage', usage: plan==='free' ? {prompt_tokens:0,completion_tokens:0} : { prompt_tokens: 3, completion_tokens: 2 } }
       yield { type: 'done' }
     },
   },
@@ -97,6 +97,19 @@ test('Codic desktop, extension and editor share one protected account and accura
 
   const api = request(app)
   const auth = req => req.set('Authorization', 'Bearer demo-session')
+  await t.test('a free Arjun turn with missing counters reduces both Codic and website balances',async()=>{
+    const asFree=req=>req.set('Authorization','Bearer fixture-free')
+    const balance=async path=>(await asFree(api.get('/api/v1/'+path)).expect(200)).body.limits.monthlyTokens
+    const before=await balance('codic/models')
+    const turn=()=>asFree(api.post('/api/v1/codic/turns')).send({model:'codeva/arjun',messages:[{role:'user',content:'Hello'}]})
+    const result=await turn().expect(200)
+    assert.match(result.text,/"estimated":true/)
+    const after=await balance('codic/models')
+    assert.ok(after.remaining < before.remaining)
+    assert.equal(after.remaining,(await balance('coder/account')).remaining)
+    await Analytics.updateOne({user_id:'free-fixture'},{$set:{'quota.tokens_used_this_month':after.limit}})
+    await turn().expect(429)
+  })
   await t.test('direct reports stay separate, private and idempotent',async()=>{
     const route='/api/v1/codic/direct-usage'
     const usage={eventId:randomUUID(),provider:'workbench',model:'local',inputTokens:12,outputTokens:7}

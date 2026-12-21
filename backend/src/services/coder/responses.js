@@ -1,3 +1,4 @@
+import { meterTurn } from './meter.js'
 import { ToolCallAccumulator } from './turnCore.js'
 
 // Translation between the Codex-style Responses wire format used by
@@ -147,10 +148,8 @@ export async function* streamResponse({ gatewayStream, allowedTools = [], respon
     return
   }
 
-  const estimated = !providerUsage
-  const usage = estimated
-    ? { input_tokens: inputEstimate, output_tokens: Math.max(0, Math.ceil((text.length + calls.chars) / 4)), estimated: true }
-    : { input_tokens: providerUsage.input, output_tokens: providerUsage.output, estimated: false }
+  const usage = meterTurn(inputEstimate, text.length + calls.chars + reasoningChars, providerUsage?.input, providerUsage?.output)
+  const { estimated } = usage
   if (!estimated && Number.isFinite(Number(providerUsage.reasoning))) usage.reasoning_output_tokens = Number(providerUsage.reasoning)
   if (!estimated && Number.isFinite(Number(providerUsage.cached))) usage.cached_input_tokens = Number(providerUsage.cached)
   if (estimated && reasoningChars) usage.reasoning_output_tokens = Math.ceil(reasoningChars / 4)

@@ -143,6 +143,8 @@ mock.module('../services/llm/gateway.js', {
           yield { type: 'tool_calls_delta', tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'read_', arguments: '{"path":' } }] }
           yield { type: 'tool_calls_delta', tool_calls: [{ index: 0, type: 'function', function: { name: 'file', arguments: '"README.md"}' } }] }
           yield { type: 'finish', finish_reason: 'tool_calls' }
+          if (providerMode === 'zero') yield {type:'usage',usage:{prompt_tokens:0,completion_tokens:0}}
+          if (providerMode === 'partial') throw new Error('interrupted')
           if (providerMode === 'exact-usage') {
             yield { type: 'usage', usage: { prompt_tokens: 7, completion_tokens: 3 }, provider: 'openrouter', model: 'model-x' }
           }
@@ -191,6 +193,23 @@ test('Codic auth handoff encrypts website sessions and redeems each ticket once 
   } finally {
     if (previousKey === undefined) delete process.env.CODEVA_CODIC_HANDOFF_KEY
     else process.env.CODEVA_CODIC_HANDOFF_KEY = previousKey
+  }
+})
+
+test('free Codic turns debit once even with zero counters or an interrupted reply', async () => {
+  plan = 'free'
+  try {
+    for (const mode of ['zero','partial']) {
+      providerMode = mode
+      const before = usageCalls.length
+      const response = await authorized(request(app).post('/codic/turns').send({...validTurn,model:'codeva/arjun'})).expect(200)
+      assert.equal(usageCalls.length, before+1)
+      assert.ok(usageCalls.at(-1)[2] > 0 && usageCalls.at(-1)[3] > 0)
+      if (mode === 'zero') assert.match(response.text, /"estimated":true/)
+    }
+  } finally {
+    plan = 'pro'
+    providerMode = 'success'
   }
 })
 

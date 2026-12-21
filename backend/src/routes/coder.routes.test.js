@@ -289,14 +289,17 @@ test('a client that disconnects aborts the gateway stream', async () => {
         port: server.address().port, path: '/coder/responses', method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer coder-test' },
       }, res => {
-        res.once('data', () => { req.destroy(); resolve() })
+        res.on('data', data => {
+          if (data.toString().includes('response.output_text.delta')) { req.destroy(); resolve() }
+        })
       })
       req.on('error', () => {})
       req.end(JSON.stringify(turn))
     })
     for (let i = 0; i < 50 && !lastSignal?.aborted; i += 1) await new Promise(resolve => setTimeout(resolve, 20))
     assert.equal(lastSignal?.aborted, true)
-    assert.equal(usageCalls.length, 0)
+    assert.equal(usageCalls.length, 1)
+    assert.equal(usageCalls[0][3], 2)
   } finally {
     server.close()
   }

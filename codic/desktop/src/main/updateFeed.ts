@@ -73,10 +73,12 @@ export function hasTrustedUpdatePublisher(configText: string): boolean {
 }
 
 const isVersion = (value: unknown): value is string =>
-  typeof value === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value)
+  typeof value === 'string' && value.length <= 96 &&
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(value) &&
+  value.split('-')[0].split('.').every(part => Number.isSafeInteger(Number(part)))
 
 const isSha512 = (value: unknown): value is string =>
-  typeof value === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(value) && Buffer.from(value, 'base64').length === 64
+  typeof value === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(value) && Buffer.from(value, 'base64').toString('base64') === value
 
 export function inspectCodicUpdateCatalog(catalog: CodicReleaseCatalog): CodicUpdateFeedReadiness {
   const release = catalog?.windows
@@ -87,6 +89,32 @@ export function inspectCodicUpdateCatalog(catalog: CodicReleaseCatalog): CodicUp
   return {
     ready: version !== null && release?.signed === true && sha512 !== null,
     version, sha512, ...(percentage === undefined ? {} : {rolloutPercentage:percentage}),
+  }
+}
+
+// Limit the decoded stream too, even when a proxy strips Content-Length.
+// The existing desktop scheduler retries transient errors with backoff.
+async function readCatalog(response: Response): Promise<CodicReleaseCatalog | null> {
+  const limit = 64 * 1024
+  const reader = response.body?.getReader()
+  if (!reader) return null
+  const decoder = new TextDecoder('utf-8', { fatal:true })
+  let size = 0
+  let text = ''
+  try {
+    if (Number(response.headers.get('content-length')) > limit) return null
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) return JSON.parse(text + decoder.decode())
+      size += value.byteLength
+      if (size > limit) return null
+      text += decoder.decode(value, {stream:true})
+    }
+  } catch {
+    return null
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
 }
 
@@ -101,13 +129,17 @@ export async function fetchCodicUpdateFeedReadiness(
     signal: AbortSignal.timeout(30_000),
     redirect: 'error',
   })
-  if (!response.ok) throw Object.assign(new Error(`Release catalog request failed (${response.status}).`), { statusCode: response.status })
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    throw Object.assign(new Error(`Release catalog request failed (${response.status}).`), { statusCode: response.status })
+  }
   // A proxy or host can return an HTML challenge or a JSON error with HTTP
   // 200. Neither indicates that there is no release. Retry without exposing
   // upstream response text to the desktop or treating it as a manifest.
-  const catalog = await response.json().catch(() => null) as CodicReleaseCatalog | null
+  const catalog = await readCatalog(response)
   if (!catalog || typeof catalog.windows?.available !== 'boolean' ||
-      (catalog.windows.available && !isVersion(catalog.windows.version))) {
+      (catalog.windows.available && (!isVersion(catalog.windows.version) ||
+        (catalog.windows.signed === true && !isSha512(catalog.windows.sha512))))) {
     throw Object.assign(new Error('The release service returned an invalid catalog.'), { statusCode: 502 })
   }
   return inspectCodicUpdateCatalog(catalog)
@@ -115,7 +147,7 @@ export async function fetchCodicUpdateFeedReadiness(
 
 /** Ignore prerelease installers for the stable desktop channel. */
 export function isNewStableVersion(candidate: string | null, current: string): boolean {
-  if (!candidate || !/^\d+\.\d+\.\d+$/.test(candidate) || !isVersion(current)) return false
+  if (!isVersion(candidate) || !/^\d+\.\d+\.\d+$/.test(candidate) || !isVersion(current)) return false
   const parts = candidate.split('.').map(Number)
   const installed = current.split('-')[0].split('.').map(Number)
   if (![...parts, ...installed].every(Number.isSafeInteger)) return false
