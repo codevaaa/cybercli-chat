@@ -1,6 +1,11 @@
 name: Publish Codic public preview
 
 on:
+  # Publish only the requested 0.0.5 preview after all seven checks pass.
+  workflow_run:
+    workflows: [Codic Desktop]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       run_id:
@@ -22,16 +27,23 @@ permissions:
 
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.id == 50840404810 &&
+        github.event.workflow_run.run_attempt == 1 &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_sha == 'df5466e83bc2876e0623dc2fd4bf1f7a33af7964'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      RUN_ID: ${{ inputs.run_id }}
-      SOURCE_SHA: ${{ inputs.commit }}
+      RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+      SOURCE_SHA: ${{ inputs.commit || github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Require the seven native and inventory checks from a trusted push
         env:
           GH_TOKEN: ${{ github.token }}
