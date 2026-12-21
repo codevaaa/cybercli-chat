@@ -69,6 +69,18 @@ global.fetch=async (url,options)=>{
   }),{headers:{'Content-Type':'audio/pcm'}})
 }
 app.use(express.json())
+const {naradRoutes}=await import('../src/routes/narad.routes.js')
+const {browserDriver}=await import('../src/services/naradWorker.mjs')
+let sessions=0
+app.use('/api/v1/narad/browser',naradRoutes(async()=>{
+  let context
+  const drive=await browserDriver({newContext:async opts=>(context=await browser.newContext(opts))})
+  await context.route('https://example.org/**',route=>route.fulfill({
+    contentType:'text/html',body:'<title>Live page</title><a href="/more" style="position:absolute;right:0">Next</a><button style="width:90vw;height:90vh" onclick="document.title=123">Press</button><p style="height:140vh">More</p>',
+  }))
+  sessions++
+  return {drive,end(){sessions--;void context.close().catch(()=>{})}}
+}))
 const prefs={}
 app.post('/api/v1/coder/web-search',(req,res)=>res.json({results:[
   {title:'First result',url:'https://example.org',snippet:'A public page about '+req.body.query},
@@ -143,7 +155,7 @@ try {
       return gain
     }
     const start=AudioBufferSourceNode.prototype.start
-    AudioBufferSourceNode.prototype.start=function(...args){window.started++;return start.apply(this,args)}
+    AudioBufferSourceNode.prototype.start=function(...args){window.lastSpeed=this.playbackRate.value;window.started++;return start.apply(this,args)}
   })
   const button=name=>page.getByRole('button',{name,exact:true})
   const shot=name=>process.env.VOICE_SHOTS && page.screenshot({path:path.join(process.env.VOICE_SHOTS,name+'.png'),fullPage:true})
@@ -219,7 +231,16 @@ try {
   await button('Send message').click()
   await page.getByText('Welcome back!',{exact:true}).waitFor()
   assert.equal(persona,'Narad')
+  await page.evaluate(()=>{window.useTone=true})
   await button('Start call').click()
+  await page.getByText(/मैं नारद हूँ|it’s Narad/).waitFor()
+  await page.waitForFunction(()=>window.lastSpeed>0 && window.lastSpeed<1)
+  assert.equal(played.at(-1),'Madhav')
+  const stopped=await page.evaluate(()=>{window.say();return window.stopped})
+  await page.waitForFunction(n=>window.stopped>n,stopped,{timeout:1200})
+  active.send(encode({type:'committed',turn_index:0,text:'Tell me more',user_turn:true}))
+  await page.getByText('Tell me more',{exact:true}).waitFor()
+  await page.getByText(/मैं सुन रहा हूँ|Take your time/).waitFor({timeout:21000})
   await button('Mute').click()
   await button('Unmute').click()
   await shot('narad-mobile-call')
@@ -228,7 +249,7 @@ try {
   await page.getByLabel('Companion name').fill('Guide')
   await button('Rename').click()
   await button('Close preferences').click()
-  await page.getByText('Guide',{exact:true}).waitFor()
+  await button('Guide').waitFor()
   assert.equal(prefs.narad_name,'Guide')
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
   console.log('Narad setup, chat, call, mute, end and rename passed')
@@ -238,6 +259,11 @@ try {
   assert.equal(await page.getByLabel('Message Narad').isDisabled(),true)
   await button('Resume conversation').click()
   await button('Open Narad browser').click()
+  await button('Connect browser').waitFor()
+  assert.equal(sessions,0)
+  await page.waitForTimeout(320)
+  await shot('narad-connect')
+  await button('Connect browser').click()
   await page.getByLabel('Search or enter an address').fill('javascript:alert(1)')
   await button('Go').click()
   await page.getByText('Enter a public HTTPS address.').waitFor()
@@ -245,6 +271,7 @@ try {
   await page.setViewportSize({width:1440,height:900})
   await page.getByLabel('Message Narad').fill('Search for lotus')
   await button('Send message').click()
+  await button('Connect browser').click()
   await button('First result').waitFor()
   assert.equal(await page.getByText('Hidden result').count(),0)
   await button('Attach to chat').click()
@@ -260,12 +287,25 @@ try {
   await page.route('https://example.org/**',route=>route.fulfill({contentType:'text/html',body:'Example'}))
   await page.getByLabel('Message Narad').fill('रिजल्ट एक खोलो')
   await button('Send message').click()
-  await page.locator('iframe[title="Website preview"]').waitFor()
-  assert.equal(await page.locator('iframe').getAttribute('sandbox'),'allow-scripts')
+  await page.getByAltText('Live page').waitFor()
+  assert.equal(sessions,1)
+  await shot('narad-page')
+  await page.getByLabel('Message Narad').fill('Open link Next')
+  await button('Send message').click()
+  await page.getByText('Opened the link.',{exact:true}).waitFor()
+  assert.ok((await page.getByLabel('Search or enter an address').last().inputValue()).endsWith('/more'))
+  await page.getByLabel('Message Narad').fill('Scroll down')
+  await button('Send message').click()
+  await page.getByText('Done.',{exact:true}).waitFor()
+  await button('Take over').click()
+  await button('Let Narad browse').waitFor()
+  await page.getByAltText('Live page').click({position:{x:50,y:25}})
+  await page.getByAltText('123').waitFor()
   await button('New browser tab').click()
   await shot('narad-split')
   await button('Close browser').click()
   await button('Narad menu').click()
+  assert.equal(sessions,0)
   await button('Advanced').click()
   await button('Restart session').click()
   assert.equal(await page.getByText(/Call ended/).count(),0)

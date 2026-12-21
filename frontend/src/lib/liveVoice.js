@@ -52,9 +52,21 @@ export function detectTurns(onSpeech,onTurn) {
   return {push,reset}
 }
 
-export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,onError,onSending}) {
+export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,onError,onSending,onActivity=()=>{}}) {
   const ctx = new AudioContext({sampleRate:16000})
   const leadIn=[]
+  let loudFrames=0
+  // Local speech onset cuts off playback before the server can return partial text.
+  // Do not discard these frames. STT still needs the first syllable.
+  function monitor(frame){
+    const samples=new Int16Array(frame)
+    let sum=0
+    for(const s of samples)sum+=s*s
+    const threshold=speaking?0.032:0.018
+    loudFrames=sum>samples.length*(32768*threshold)**2 ? loudFrames+1 : 0
+    if(loudFrames>=3)onActivity()
+    if(loudFrames===3 && mode!=='gemini')onInterrupt()
+  }
   let mic, node, socket, timer, muted=false, mode='connecting', pending, speaking=false
   const close=()=>{
     clearTimeout(timer)
@@ -114,6 +126,7 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
     node=new AudioWorkletNode(ctx,'codeva-microphone')
     node.port.onmessage=({data})=>{
       if (signal.aborted) return
+      if (!muted) monitor(data)
       if (mode==='fish') {
         if (socket.readyState!==1 || socket.bufferedAmount>60000) return fallback()
         socket.send(muted ? new ArrayBuffer(1280) : data)
@@ -159,6 +172,7 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
     }
     return {
       mute(value) {
+        loudFrames=0
         muted=value
         leadIn.length=0
         mic.getTracks().forEach(track=>{track.enabled=!value})

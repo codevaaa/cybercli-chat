@@ -4,6 +4,7 @@ import {searchNarad} from './NaradBrowser'
 import Narad, {Lotus} from './Narad'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Settings, Phone, Paperclip, ArrowUp, Mic, MicOff, PhoneOff, Check, Download, AudioLines } from 'lucide-react'
+import tts from '../../lib/tts.js'
 import { useTTS } from '../../hooks/useTTS.js'
 import { API_BASE, getFreshToken } from '../../lib/api.js'
 import { openLiveVoice, supportsLive } from '../../lib/liveVoice.js'
@@ -96,6 +97,7 @@ export default function VoiceChatPage() {
   const micAllowed=localStorage.getItem('voice_mic_enabled')!=='false'
   const [webResult,setWebResult]=useState(null)
   const [manual,setManual]=useState(false)
+  const bridge=useRef(null)
   const browserControl=useRef({manual:false,results:[]})
   const takeControl=value=>{
     browserControl.current.manual=value
@@ -123,6 +125,11 @@ export default function VoiceChatPage() {
   const sessionStartRef = useRef(null)
 
   const { speak, stop, isPlaying, isLoading: ttsLoading, fallback, currentProvider, updateVoice, updateProvider, unlock } = useTTS()
+  const callActivity=useRef(null)
+  function heardSpeech(){
+    const activity=callActivity.current
+    if(activity) activity.last=Date.now()
+  }
   const live = useRef(null)
   const liveController = useRef(null)
   const [liveMode,setLiveMode]=useState('connecting')
@@ -185,16 +192,24 @@ export default function VoiceChatPage() {
 
   // ── Sync voice choice to TTS hook when session becomes active ────────────
   useEffect(() => {
-    if (currentProvider === 'auto') {
-      updateVoice(selectedVoice.id)
+    if (!companion) {
+      if (currentProvider === 'auto') updateVoice(selectedVoice.id)
+      return
     }
-  }, [step, selectedVoice.id, currentProvider, updateVoice])
+    // Keep Narad independent of the saved narrator and speed in chat.
+    const {currentVoice,currentSpeed}=tts
+    tts.setVoice('gemini_male_1')
+    tts.setSpeed(0.93)
+    return ()=>{tts.setVoice(currentVoice);tts.setSpeed(currentSpeed)}
+  }, [companion,selectedVoice.id,currentProvider,updateVoice])
   useEffect(()=>{live.current?.speaking(isPlaying)},[isPlaying])
 
   // ── Core: send text to AI and stream back sentence-by-sentence ───────────
   const sendToAI = useCallback(async (text, typed=false) => {
     if (!text.trim() || isProcessingRef.current || stepRef.current!=='active') return
     if (mutedRef.current && !typed) return
+    heardSpeech()
+    if(callActivity.current) callActivity.current.prompted=false
     began.current=performance.now()
     setLatency(null)
     const userText = text.trim().slice(0,1600)
@@ -261,9 +276,25 @@ export default function VoiceChatPage() {
       const query=companion && !userText.includes('\n') && /^(?:search for|search the web for|web search|\/search|खोजो|सर्च करो)\s+(.{1,500})$/i.exec(userText)?.[1]
       const open=companion && /^(?:open (?:search )?result (?:number )?([1-6]|one|two|three|four|five|six)|(?:नतीजा|रिजल्ट|रिज़ल्ट) ([1-6]|एक|दो|तीन|चार|पाँच|छह) खोलो)[.!।]?$/i.exec(userText)
       const control=browserControl.current
-      if(open || (query && control.manual)){
+      const movement=companion && /^(scroll down|scroll up|go back|go forward|reload page|नीचे करो|ऊपर करो|पीछे जाओ)[.!।]?$/i.exec(userText)?.[1]?.toLowerCase()
+      const address=companion && /^(?:open|खोलो)\s+(?:https:\/\/)?([a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?)$/i.exec(userText)?.[1]
+      const link=companion && /^(?:open link|follow link|लिंक खोलो)\s+(.{1,100}?)\.?$/i.exec(userText)?.[1]
+      if(open || link || movement || address || (query && control.manual)){
         let answer='Browser control is yours. Select Let Narad browse to use voice commands.'
-        if(!control.manual){
+        if(!control.manual && link){
+          const ok=await bridge.current?.({type:'link',text:link,agent:true})
+          if(controller.signal.aborted)return
+          answer=ok?'Opened the link.':'I couldn’t open that link. Try its exact name or take over.'
+        }else if(!control.manual && movement){
+          const type=({'go back':'back','पीछे जाओ':'back','go forward':'forward','reload page':'reload'})[movement]||'scroll'
+          const ok=await bridge.current?.({type,agent:true,delta:['scroll up','ऊपर करो'].includes(movement)?-530:530})
+          if(controller.signal.aborted)return
+          answer=ok?'Done.':'Open a page in the connected browser first, then try again.'
+        }else if(!control.manual && address){
+          const url='https://'+address
+          setWebResult({url,value:url})
+          answer=bridge.current?'Opening the site.':'Check the browser panel to continue.'
+        }else if(!control.manual){
           const number=(open[1]||open[2]).toLowerCase()
           const index=Number(number)||1+['one','two','three','four','five','six','एक','दो','तीन','चार','पाँच','छह'].indexOf(number)%6
           const row=control.results[index-1]
@@ -451,6 +482,7 @@ export default function VoiceChatPage() {
 
     rec.onresult = (event) => {
       if (!current()) return
+      heardSpeech()
       // If AI is speaking or thinking, interrupt it INSTANTLY
       if (isPlayingRef.current || isProcessingRef.current) {
         abortControllerRef.current?.abort()
@@ -625,7 +657,8 @@ export default function VoiceChatPage() {
         const connection=await openLiveVoice({
           signal:controller.signal,
           onMode:mode=>{setLiveMode(mode);setIsListening(!mutedRef.current)},
-          onDraft:setTranscript,
+          onActivity:heardSpeech,
+          onDraft:value=>{if(value)heardSpeech();setTranscript(value)},
           onInterrupt:interruptReply,
           onSending:value=>setCapture(value?'sending':'idle'),
           onTurn:text=>{
@@ -688,6 +721,8 @@ export default function VoiceChatPage() {
   }
 
   const handleEndSession = useCallback(() => {
+    callActivity.current=null
+    setCapture('idle')
     liveController.current?.abort()
     liveController.current=null
     live.current=null
@@ -719,7 +754,7 @@ export default function VoiceChatPage() {
   }, [stop])
 
   useEffect(()=>{
-    if (!companion || !navigator.userAgent.includes('Electron/')) return
+    if (!companion || !navigator.userAgent?.includes('Electron/')) return
     const hide=()=>{
       if(document.hidden && (liveController.current || inCall)){
         handleEndSession()
@@ -752,6 +787,34 @@ export default function VoiceChatPage() {
   const clock=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')
   const animate=active && !reduced && (isListening || isPlaying || isProcessing)
   const busy=isProcessing || ttsLoading || isPlaying
+  const connected=companion && inCall && active && (input!=='live'||liveMode!=='connecting')
+  useEffect(()=>{
+    const activity=callActivity.current
+    if(!activity || !connected || muted || busy || capture!=='idle' || transcript || error) return
+    const prompt=greeting=>{
+      if(activity!==callActivity.current || mutedRef.current || isProcessingRef.current || tts.isPlaying || stepRef.current!=='active') return
+      const hindi=/^hi/i.test(localStorage.getItem('user_language')||'hi')
+      const content=greeting
+        ? (hindi?'नमस्ते! मैं नारद हूँ। आज आप कैसे हैं?':'Hi, it’s Narad. How are you today?')
+        : (hindi?'मैं सुन रहा हूँ। आप आराम से बोलिए।':'I’m here. Take your time.')
+      setTurns(old=>[...old.slice(-199),{role:'assistant',content}])
+      speak(content)
+    }
+    if(!activity.greeted){
+      activity.greeted=true
+      if(!activity.last) prompt(true)
+    }
+    if(activity.prompted) return
+    // Start the quiet interval after playback. Never loop a prompt at a silent caller.
+    const since=Date.now()
+    const timer=setInterval(()=>{
+      if(Date.now()-Math.max(since,activity.last)<14000)return
+      clearInterval(timer)
+      activity.prompted=true
+      prompt(false)
+    },500)
+    return ()=>clearInterval(timer)
+  },[connected,muted,busy,capture,transcript,error,speak])
   const callMode=canLive?'live':browserInput?'browser':'gemini'
   function enterCompanion(){
     handleEndSession()
@@ -760,11 +823,11 @@ export default function VoiceChatPage() {
     setInput('text')
     setCompanion(true)
   }
-  if(companion) return <Narad inCall={inCall&&active} busy={busy} clock={duration} muted={muted}
+  if(companion) return <Narad bridge={bridge} inCall={inCall&&active} busy={busy} clock={duration} muted={muted}
     webResult={webResult} manual={manual} takeControl={takeControl} clearBrowser={clearBrowser} reset={()=>{handleEndSession();clearBrowser();setTurns([]);messagesRef.current=[];setError(null);setInput('text')}}
     status={statusLabel} transcript={transcript} scroll={scroll} turns={turns} error={error} starting={starting} micAllowed={micAllowed&&(canLive||browserInput)}
     back={()=>{clearBrowser();handleEndSession();if(location.pathname==='/narad'||location.search)navigate('/voice-chat',{replace:true});setInCall(false);setCompanion(false);setInput(micAllowed?callMode:'text');setTurns([]);messagesRef.current=[];setError(null)}}
-    call={async()=>{interruptReply();handleEndSession();setInput(callMode);await handleStartSession(callMode);setInCall(stepRef.current==='active')}}
+    call={async()=>{interruptReply();handleEndSession();callActivity.current={last:0,greeted:false,prompted:false};setInput(callMode);await handleStartSession(callMode);setInCall(stepRef.current==='active')}}
     hangup={()=>{handleEndSession();setInCall(false);setInput('text')}}
     mute={toggleMicrophone} interrupt={interruptReply}
     send={async message=>{

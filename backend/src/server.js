@@ -27,6 +27,7 @@ import personasRoutes from './routes/personas.routes.js'
 import foldersRoutes from './routes/folders.routes.js'
 import snippetsRoutes from './routes/snippets.routes.js'
 import usageRoutes from './routes/usage.routes.js'
+import {naradRoutes} from './routes/narad.routes.js'
 import ttsRoutes from './routes/tts.routes.js'
 import { installLiveVoice } from './services/tts/live.js'
 import stripeRoutes from './routes/stripe.routes.js'
@@ -228,6 +229,7 @@ app.use('/api/v1/folders', foldersRoutes)
 app.use('/api/v1/snippets', snippetsRoutes)
 app.use('/api/v1/usage', usageRoutes)
 app.use('/api/v1/tts', ttsRoutes)
+app.use('/api/v1/narad/browser', naradRoutes())
 app.use('/api/v1/stripe', stripeRoutes)
 app.use('/api/v1/search', searchRoutes)
 app.use('/api/v1/webhook', webhookRoutes)

@@ -43,7 +43,7 @@ function chime(){
   }catch{/* Optional audio. */}
 }
 
-export default function Narad({webResult,manual,takeControl,clearBrowser,reset,inCall,busy,muted,clock,turns,transcript,scroll,call,hangup,mute,interrupt,send,back,status,error,starting,micAllowed}){
+export default function Narad({bridge,webResult,manual,takeControl,clearBrowser,reset,inCall,busy,muted,clock,turns,transcript,scroll,call,hangup,mute,interrupt,send,back,status,error,starting,micAllowed}){
   const [stage,setStage]=useState('loading')
   const [account,setAccount]=useState({name:'Narad',reminders:[]})
   const [name,setName]=useState('Narad')
@@ -155,7 +155,7 @@ export default function Narad({webResult,manual,takeControl,clearBrowser,reset,i
         <nav className="nr-options" aria-label="Companion actions">
           <a href="/narad" target="_blank" rel="noopener noreferrer" onClick={()=>setMenu(false)}><ExternalLink/>Open in new window</a>
           <button onClick={()=>{setBrowser(true);setMenu(false)}}><PanelRight/>Open Narad’s browser</button>
-          <button disabled={starting} onClick={()=>{if(!paused)hangup();setPaused(!paused);setMenu(false)}}>{paused?<Play/>:<Pause/>}{paused?'Resume':'Pause'}</button>
+          <button disabled={starting} onClick={()=>{if(!paused){hangup();clearBrowser();setBrowser(false)}setPaused(!paused);setMenu(false)}}>{paused?<Play/>:<Pause/>}{paused?'Resume':'Pause'}</button>
           <button onClick={()=>{localStorage.setItem('narad_sound',sounds?'off':'on');setSounds(!sounds);if(!sounds)chime()}}>{sounds?<Volume2/>:<VolumeX/>}Sounds {sounds?'on':'off'}</button>
           <button aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}><SlidersHorizontal/>Advanced <ChevronRight/></button>
           {advanced&&<><button onClick={()=>{restart();chime()}}><RotateCcw/>Restart session</button>
@@ -193,8 +193,8 @@ export default function Narad({webResult,manual,takeControl,clearBrowser,reset,i
           <button className="nr-accent" aria-label="Send message" disabled={paused||!draft.trim()||starting}><ArrowUp size={19}/></button>
         </form>
       </section>
-      {browser&&<NaradBrowser search={webResult} manual={manual} takeControl={takeControl} close={()=>{clearBrowser();setBrowser(false)}} attach={item=>{setContext(item);setDraft(value=>value.slice(0,500));if(innerWidth<850){clearBrowser();setBrowser(false)}}}/>}
-      {inCall&&<aside className="nr-call"><strong><Lotus busy={busy}/>{account.name}</strong><span>{clock} · {muted?'Muted':status}</span>
+      {browser&&<NaradBrowser bridge={bridge} lotus={<Lotus busy/>} search={webResult} manual={manual} takeControl={takeControl} close={()=>{clearBrowser();setBrowser(false)}} attach={item=>{setContext(item);setDraft(value=>value.slice(0,500));if(innerWidth<850){clearBrowser();setBrowser(false)}}}/>}
+      {inCall&&<aside className="nr-call"><strong><Lotus busy={busy}/>{account.name}</strong><span>{clock} · {muted?'Muted':status}{!muted&&<i aria-hidden="true" className="nr-meter"><b/><b/><b/><b/><b/></i>}</span>
         <button onClick={mute} aria-label={muted?'Unmute':'Mute'}>{muted?<MicOff/>:<Mic/>}</button>
         <button onClick={hangup} aria-label="End call"><PhoneOff/></button>
       </aside>}
