@@ -30,7 +30,13 @@ router.post('/complete', authenticateAgent, async (req, res, next) => {
   try {
     const plan = req.user?.plan || 'free'
 
-    const { messages, model, temperature = 0.4, tools, tool_choice, stream = false, system, max_tokens } = req.body
+    const { messages, model, temperature = 0.4, tools, tool_choice, stream = false, system, max_tokens } = req.body || {}
+    if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2 ||
+        typeof stream !== 'boolean' || (system != null && typeof system !== 'string') ||
+        (max_tokens != null && (!Number.isSafeInteger(max_tokens) || max_tokens < 1 || max_tokens > 32768)) ||
+        (tools != null && (!Array.isArray(tools) || tools.length > 128))) {
+      return res.status(400).json({ error:'Invalid generation options.' })
+    }
     if (!Array.isArray(messages) || !messages.length || messages.some(m => !m || !['system', 'user', 'assistant', 'tool'].includes(m.role)) || (model != null && typeof model !== 'string')) {
       return res.status(400).json({ error: 'messages array is required' })
     }
@@ -45,6 +51,9 @@ router.post('/complete', authenticateAgent, async (req, res, next) => {
       ? [{ role: 'system', content: system, _skip_inject: true }, ...agentMessages]
       : agentMessages
 
+    const abort = new AbortController()
+    res.once('close', () => abort.abort())
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(120000)])
     if (stream) {
       res.setHeader('Content-Type', 'text/event-stream')
       res.setHeader('Cache-Control', 'no-cache')
@@ -58,9 +67,10 @@ router.post('/complete', authenticateAgent, async (req, res, next) => {
           plan,
           tools,
           tool_choice,
-          max_tokens,
+          max_tokens, signal,
         })
         for await (const chunk of generator) {
+          if (signal.aborted || res.destroyed) break
           // Convert gateway format to OpenAI-compatible SSE
           if (chunk.type === 'token') {
             res.write(`data: ${JSON.stringify({
@@ -95,7 +105,7 @@ router.post('/complete', authenticateAgent, async (req, res, next) => {
           plan,
           tools,
           tool_choice,
-          max_tokens,
+          max_tokens, signal,
         })
         if (result.error) {
           return res.status(502).json({ error: 'Provider unavailable' })
@@ -161,9 +171,11 @@ router.post('/sub-agents', authenticateAgent, async (req, res, next) => {
   try {
     const plan = req.user?.plan || 'free'
     const planConfig = PLANS[plan] || PLANS.free
-    const { tasks } = req.body
+    const { tasks } = req.body || {}
 
-    if (!Array.isArray(tasks) || tasks.length === 0 || tasks.some(t => !t || typeof t.prompt !== 'string' || !t.prompt.trim())) {
+    if (!Array.isArray(tasks) || tasks.length === 0 || tasks.some(t => !t || typeof t.prompt !== 'string' || !t.prompt.trim() || t.prompt.length > 120000 ||
+        (t.system != null && typeof t.system !== 'string') ||
+        (t.temperature != null && (!Number.isFinite(t.temperature) || t.temperature < 0 || t.temperature > 2)))) {
       return res.status(400).json({ error: 'tasks array is required' })
     }
 
@@ -182,7 +194,8 @@ router.post('/sub-agents', authenticateAgent, async (req, res, next) => {
             { role: 'user', content: task.prompt },
           ],
           model: resolveModel(publicId(task.model)),
-          temperature: task.temperature || 0.4,
+          temperature: task.temperature ?? 0.4,
+          signal: AbortSignal.timeout(120000),
           plan,
         })
         if (result.error) throw new Error(result.error)

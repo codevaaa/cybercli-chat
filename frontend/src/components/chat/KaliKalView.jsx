@@ -15,13 +15,11 @@ import mermaid from 'mermaid'
 import { ImageGeneratorWidget } from './ImageGeneratorWidget'
 import api from '../../lib/api.js'
 
-// ─── Kali-compatible models (kali: true in EXTRA_MODELS) ────────────────────
+import { MODELS } from '../../pages/app/workspaceModels'
+
 const KALI_MODELS = [
-  { id: 'auto', name: 'Auto', tag: 'Auto Selector', color: '#8B5CF6', desc: 'Automatically selects the best model based on your query.' },
-  { id: 'openrouter/qwen-2.5-coder-32b-free', name: 'Kalikal1',        tag: 'Kalikal1 (Qwen Coder)', color: '#FF0055', desc: '100% Free Fullstack monster. Ultra-fast coding.' },
-  { id: 'cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast',  name: 'Rudra1',       tag: 'Rudra1 (Fast 70B)', color: '#EF4444', desc: 'Raw unconstrained intelligence at speed.' },
-  { id: 'groq/llama-3.3-70b', name: 'Danav1', tag: 'Danav1 (Groq 70B)', color: '#F59E0B', desc: 'Lightning-fast versatile reasoning.' },
-  { id: 'huggingface/cognitivecomputations/dolphin-2.9.4-llama3-70b', name: 'Ashwatthama', tag: 'Ashwatthama (Dolphin 70B)', color: '#38B2AC', desc: 'The free warrior. Uncensored high-parameter intelligence.' },
+  { id: 'auto', name: 'Auto', tag: 'Auto', color: '#8B5CF6', desc: 'Use automatic routing.' },
+  ...MODELS.map(m => ({ ...m, tag: m.paid ? 'Pro' : 'Free' })),
 ]
 
 // ─── Quick Action Cards ─────────────────────────────────────────────────────
@@ -631,12 +629,7 @@ export default function KaliKalView({
 
     const userText = rawText.trim()
     
-    // Auto-Routing Logic
-    let routingModel = selectedKaliModel;
-    if (routingModel === 'auto') {
-      const isTask = /code|script|build|create|hack|exploit|analyze|write|generate|function|component|app|web|html|react/i.test(userText) || userText.length > 50;
-      routingModel = isTask ? 'openrouter/qwen-2.5-coder-32b-free' : 'groq/llama-3.3-70b';
-    }
+    const routingModel = KALI_MODELS.some(m => m.id === selectedKaliModel) ? selectedKaliModel : 'auto'
 
     // If no active kali thread, create one first
     if (!activeKaliThread && !isCreating) {
@@ -699,7 +692,7 @@ export default function KaliKalView({
   // ── Get model display name ──
   const getModelName = useCallback((modelId) => {
     const model = KALI_MODELS.find(m => m.id === modelId)
-    return model ? model.tag : modelId
+    return model ? model.name : 'Codeva'
   }, [])
 
   // ── Keyboard shortcut ──

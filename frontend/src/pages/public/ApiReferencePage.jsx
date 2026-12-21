@@ -29,7 +29,7 @@ const ENDPOINTS_DATA = {
     desc: 'Send a prompt to the model and retrieve responses. Supports streaming via Server-Sent Events (SSE) for real-time output.',
     params: [
       { name: 'content', type: 'string', required: true, desc: 'The user message to send to the assistant.' },
-      { name: 'model', type: 'string', required: false, default: 'groq/llama-3.1-8b', desc: 'ID of the model to use. See Models page for all options.' },
+      { name: 'model', type: 'string', required: false, default: 'codeva/abhimanyu', desc: 'ID of the model to use. See Models page for all options.' },
       { name: 'stream', type: 'boolean', required: false, default: 'true', desc: 'Whether to stream responses back in real-time.' }
     ],
     code: {
@@ -38,7 +38,7 @@ const ENDPOINTS_DATA = {
   -H "Content-Type: application/json" \\
   -d '{
     "content": "Hello! Explain quantum computing.",
-    "model": "groq/llama-3.1-8b",
+    "model": "codeva/abhimanyu",
     "stream": true
   }'`,
       javascript: `import { Codeva } from '@codeva/sdk';
@@ -48,7 +48,7 @@ const cyber = new Codeva({ apiKey: 'YOUR_API_KEY' });
 const stream = await cyber.chat.messages.create({
   threadId: 'thr_01HX',
   content: 'Hello! Explain quantum computing.',
-  model: 'groq/llama-3.1-8b',
+  model: 'codeva/abhimanyu',
   stream: true
 });
 
@@ -62,7 +62,7 @@ client = Codeva(api_key="YOUR_API_KEY")
 stream = client.chat.messages.create(
     thread_id="thr_01HX",
     content="Hello! Explain quantum computing.",
-    model="groq/llama-3.1-8b",
+    model="codeva/abhimanyu",
     stream=True
 )
 
@@ -83,7 +83,7 @@ for chunk in stream:
     desc: 'Query multiple expert models simultaneously and retrieve a single synthesized consensus answer.',
     params: [
       { name: 'content', type: 'string', required: true, desc: 'The prompt to submit to the debating council.' },
-      { name: 'models', type: 'array', required: false, default: '["openrouter/gpt-4o-mini", "groq/llama-3.1-8b"]', desc: 'List of model IDs to participate.' },
+      { name: 'models', type: 'array', required: false, default: '["codeva/ravan", "codeva/abhimanyu"]', desc: 'List of model IDs to participate.' },
       { name: 'synthesize', type: 'boolean', required: false, default: 'true', desc: 'If true, compiles responses into a final consensus.' }
     ],
     code: {
@@ -92,7 +92,7 @@ for chunk in stream:
   -H "Content-Type: application/json" \\
   -d '{
     "content": "Should I use SQL or NoSQL?",
-    "models": ["groq/llama-3.1-70b", "gemini/gemini-2.5-pro"],
+    "models": ["codeva/arjun", "codeva/madhav"],
     "synthesize": true
   }'`,
       javascript: `const response = await fetch('${BASE_URL}/api/v1/completions/council', {
@@ -103,7 +103,7 @@ for chunk in stream:
   },
   body: JSON.stringify({
     content: 'Should I use SQL or NoSQL?',
-    models: ['groq/llama-3.1-70b', 'gemini/gemini-2.5-pro'],
+    models: ['codeva/arjun', 'codeva/madhav'],
     synthesize: true
   })
 });
@@ -116,7 +116,7 @@ res = requests.post(
     headers={"Authorization": "Bearer YOUR_API_KEY"},
     json={
         "content": "Should I use SQL or NoSQL?",
-        "models": ["groq/llama-3.1-70b", "gemini/gemini-2.5-pro"],
+        "models": ["codeva/arjun", "codeva/madhav"],
         "synthesize": True
     }
 )
@@ -124,8 +124,8 @@ print(res.json()["synthesis"])`
     },
     response: {
       individual: [
-        { model: 'groq/llama-3.1-70b', content: 'SQL is best for transactional systems...' },
-        { model: 'gemini/gemini-2.5-pro', content: 'NoSQL fits horizontal scaling needs...' }
+        { model: 'codeva/arjun', content: 'SQL is best for transactional systems...' },
+        { model: 'codeva/madhav', content: 'NoSQL fits horizontal scaling needs...' }
       ],
       synthesis: 'For robust relational integrity, SQL is preferred. For scale, NoSQL...',
       consensus_score: 0.92
@@ -134,7 +134,7 @@ print(res.json()["synthesis"])`
   'list-models': {
     method: 'GET',
     path: '/api/v1/models',
-    desc: 'Retrieve metadata for all supported AI models in the unified gateway, including tier and context details.',
+    desc: 'Retrieve metadata for all supported AI models in the unified gateway, including tier and access details.',
     params: [],
     code: {
       curl: `curl "${BASE_URL}/api/v1/models" \\
@@ -154,8 +154,8 @@ print(res.json()["models"])`
     },
     response: {
       models: [
-        { id: 'groq/llama-3.1-8b', name: 'Codeva-Swift', context: 131072, tier: 'Free' },
-        { id: 'gemini/gemini-2.5-pro', name: 'Codeva-Pro', context: 1048576, tier: 'Pro' }
+        { id: 'codeva/abhimanyu', name: 'Abhimanyu', tier: 'balanced', free: true },
+        { id: 'codeva/madhav', name: 'Madhav', tier: 'reasoning', free: false }
       ]
     }
   }

@@ -5,11 +5,18 @@ import { checkLimiter, writingHandler } from './writing.routes.js'
 import { requestLifetime } from '../services/llm/requestLifetime.js'
 import { streamLifetime } from '../services/llm/streamLifetime.js'
 import { requireAuth, optionalAuth } from '../middleware/auth.js'
+import { responseLanguage } from '../lib/responseLanguage.js'
+import { hasKeys, getPoolStats } from '../services/llm/keyPool.js'
 import { llmGateway } from '../services/llm/gateway.js'
 import { getPersonaById } from '../services/agents/registry.js'
 import { getPlan } from '../config/plans.js'
 
 const router = Router()
+const voicePrompts = new Map([
+  ['gemini_female', 'Saraswati, a warm and patient teacher who explains ideas simply'],
+  ['gemini_female_2', 'Lakshmi, an encouraging and practical guide who suggests clear next steps'],
+  ['gemini_male_1', 'Madhav, a calm and thoughtful advisor who weighs trade-offs'],
+])
 router.post('/grammar', requireAuth, checkLimiter, writingHandler('grammar'))
 router.post('/rewrite', requireAuth, checkLimiter, writingHandler('rewrite'))
 
@@ -79,6 +86,13 @@ router.post('/', optionalAuth, async (req, res) => {
     }
   }
 
+  const voice = req.body.purpose === 'voice' && stream && model === 'auto' && !!req.user &&
+    !webSearchEnabled && !deepResearchEnabled && !memoryEnabled && !persona
+  if (req.body.purpose === 'voice' && !req.user) return res.status(401).json({error:'Sign in to use voice.'})
+  if (req.body.purpose === 'voice' && (!voice || !voicePrompts.has(req.body.voiceId) ||
+      messages.some(m => !['user','assistant'].includes(m.role) || typeof m.content !== 'string'))) {
+    return res.status(400).json({error:'Invalid voice session.'})
+  }
   const lastUserMsg = messages.slice().reverse().find(m => m.role === 'user') || { content: '' }
 
   if (stream) {
@@ -104,7 +118,12 @@ After installation, they can run \`cybercli\` or \`cybercoder\` in their termina
       }
 
       // If user is authenticated, we can optionally fetch user settings
-      if (req.user) {
+      if (voice) {
+        const language = responseLanguage(req.body.language) || 'the language of the speaker'
+        extraSystemContent = 'On this call you are ' + voicePrompts.get(req.body.voiceId) +
+          '. Reply in one or two short sentences in ' + language + '. Speak naturally, without markup.'
+      }
+      if (req.user && !voice) {
         try {
           const UserSettings = (await import('../models/UserSettings.js')).default
           const settings = await UserSettings.findOne({ user_id: req.user.id })
@@ -174,11 +193,15 @@ After installation, they can run \`cybercli\` or \`cybercoder\` in their termina
         const { runCouncilStream } = await import('../services/llm/councilEngine.js')
         generator = runCouncilStream(history)
       } else {
-        generator = llmGateway.complete({ messages: history, model: model || 'auto', temperature, effort, thinking, plan: req.user?.plan || 'free', signal: lifetime.signal })
+        generator = llmGateway.complete({ messages: history,
+          model: voice && hasKeys('groq') && getPoolStats().groq?.available ? 'groq/llama-3.1-8b' : model || 'auto',
+          outputBudget: voice ? Math.min(256,res.locals.budget?.maxTokens ?? 256) : res.locals.budget?.maxTokens,
+          wantMeta: true, temperature, effort, thinking, plan: req.user?.plan || 'free', signal: lifetime.signal })
       }
 
       for await (const chunk of generator) {
         if (lifetime.signal.aborted) break
+        res.locals.budget?.chunk(chunk)
         if (chunk.type === 'token') {
           lifetime.token()
           res.write(`data: ${JSON.stringify({ type: 'token', content: chunk.content })}\n\n`)
@@ -214,9 +237,10 @@ After installation, they can run \`cybercli\` or \`cybercoder\` in their termina
       }
       const lifetime = requestLifetime(res)
       try {
-        const result = await llmGateway.completeNonStream({ messages: finalMessages, model, temperature, effort, thinking, plan: req.user?.plan || 'free', signal: lifetime.signal })
+        const result = await llmGateway.completeNonStream({ messages: finalMessages, model, temperature, effort, thinking, outputBudget: res.locals.budget?.maxTokens, plan: req.user?.plan || 'free', signal: lifetime.signal })
         lifetime.signal.throwIfAborted()
         if (!result || result.error) throw new Error('Provider unavailable')
+        res.locals.budget?.result(result)
         return res.json({ content: result.content, model: publicId(requestedModel) || 'council', finish_reason: result.finish_reason, tokens_in: result.tokens_in, tokens_out: result.tokens_out })
       } finally {
         lifetime.dispose()
@@ -244,6 +268,7 @@ router.post('/council', optionalAuth, async (req, res) => {
   try {
     const { runCouncilStream } = await import('../services/llm/councilEngine.js')
     for await (const chunk of runCouncilStream(messages)) {
+      res.locals.budget?.chunk(chunk)
       if (chunk.type === 'done') {
         res.write('data: [DONE]\n\n')
       } else {
@@ -278,6 +303,7 @@ router.post('/research', optionalAuth, async (req, res) => {
     const { runDeepResearch } = await import('../services/llm/researchEngine.js')
     const plan = req.user?.plan || 'free'
     for await (const chunk of runDeepResearch({ messages, plan, withCouncil })) {
+      res.locals.budget?.chunk(chunk)
       if (chunk.type === 'research_done') {
         res.write(`data: ${JSON.stringify(chunk)}\n\n`)
         res.write('data: [DONE]\n\n')
@@ -305,7 +331,8 @@ router.post('/compare', optionalAuth, async (req, res) => {
   try {
     const results = await Promise.all(models.map(async ({ id, name }) => {
       const start = Date.now()
-      const result = await llmGateway.completeNonStream({ messages, model: id, plan: plan.id, temperature: 0.7 })
+      const result = await llmGateway.completeNonStream({ messages, model: id, plan: plan.id, outputBudget: res.locals.budget?.maxTokens, temperature: 0.7 })
+      res.locals.budget?.result(result)
       const end = Date.now()
       
       return {

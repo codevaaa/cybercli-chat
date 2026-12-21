@@ -592,7 +592,7 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
       const { runCouncilStream } = await import('../services/llm/councilEngine.js')
       generator = runCouncilStream(history)
     } else {
-      generator = await llmGateway.complete({ messages: history, model, plan: req.user.plan || 'free', temperature, effort, thinking, isKaliKal, wantMeta: true, signal: lifetime.signal })
+      generator = await llmGateway.complete({ messages: history, model, plan: req.user.plan || 'free', temperature, effort, thinking, isKaliKal, outputBudget: res.locals.budget?.maxTokens, wantMeta: true, signal: lifetime.signal })
     }
     
     let assistantReply = ''
@@ -602,6 +602,7 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
 
     for await (const chunk of generator) {
       if (res.destroyed || res.writableEnded) return
+      res.locals.budget?.chunk(chunk)
       if (chunk.type === 'token') {
         lifetime.token()
         assistantReply += chunk.content

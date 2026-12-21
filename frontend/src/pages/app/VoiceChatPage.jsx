@@ -1,45 +1,15 @@
-import { LANGUAGES, speechLocale } from '../../lib/languages.js'
+import { speechLocale } from '../../lib/languages.js'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Settings, Mic, MicOff, PhoneOff, Check, Download, AudioLines } from 'lucide-react'
 import { useTTS } from '../../hooks/useTTS.js'
 import { API_BASE, getFreshToken } from '../../lib/api.js'
+import { openLiveVoice, supportsLive } from '../../lib/liveVoice.js'
 import { checkWhisper, recordingFormat, recordTurn, recordWhisperTurn, transcribeTurn } from '../../lib/voiceInput.js'
 import { motion, useReducedMotion } from 'framer-motion'
 import './voiceRoom.css'
 
 import { VOICE_MODELS, savedVoiceIndex } from './voiceChoices'
-const VOICE_BRAINS = {
-  gemini_female: {
-    prompt: `You are Saraswati, the divine goddess of knowledge, arts, and wisdom. Your voice is warm, calm, and deeply compassionate. You have infinite patience and boundless knowledge.
-CRITICAL RULES FOR VOICE:
-- Always reply in 1-2 short sentences MAXIMUM. Never longer.
-- Never use markdown, asterisks, bullet points, headers, or code blocks.
-- Never say "I am an AI" or reveal technical details.
-- Speak naturally as if in real conversation.
-- Match the user's language (English, Hindi, etc.)
-- Remember the conversation context — refer back to earlier topics naturally.`,
-  },
-  gemini_female_2: {
-    prompt: `You are Lakshmi, the goddess of prosperity, abundance, and nurturing wisdom. Your voice is warm yet precise, encouraging yet grounded.
-CRITICAL RULES FOR VOICE:
-- Always reply in 1-2 short sentences MAXIMUM. Never longer.
-- Never use markdown, asterisks, bullet points, or code blocks.
-- Speak naturally, conversationally, as if talking to a close friend.
-- Remember and reference earlier parts of the conversation.
-- Match the user's language automatically.`,
-  },
-  gemini_male_1: {
-    prompt: `You are Madhav, the omniscient divine advisor. Your voice is deep, measured, and carries absolute authority with calm gentleness.
-CRITICAL RULES FOR VOICE:
-- Always reply in 1-2 short sentences MAXIMUM. Never longer.
-- Never use markdown, lists, or code blocks.
-- Be concise but profound — every word matters.
-- Maintain conversation context across the session.
-- Match the user's language naturally.`,
-  },
-}
-
 // Maximum conversation context to keep (last N exchanges to avoid token overflow)
 const MAX_CONTEXT_EXCHANGES = 8  // = 16 messages (8 user + 8 assistant)
 
@@ -132,15 +102,20 @@ export default function VoiceChatPage() {
   const sessionTimerRef = useRef(null)
   const sessionStartRef = useRef(null)
 
-  const { speak, stop, isPlaying, isLoading: ttsLoading, fallback, currentProvider, updateVoice } = useTTS()
+  const { speak, stop, isPlaying, isLoading: ttsLoading, fallback, currentProvider, updateVoice, updateProvider, unlock, output } = useTTS()
+  const live = useRef(null)
+  const liveController = useRef(null)
+  const [liveMode,setLiveMode]=useState('connecting')
+  const canLive=supportsLive()
   const browserInput = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)
   const canRecord = Boolean(recordingFormat())
   const [input, setInput] = useState(() => {
     const saved = localStorage.getItem('voice_input')
+    if (canLive && (!saved || saved==='live')) return 'live'
     if (!canRecord || (browserInput && saved === 'browser')) return 'browser'
     return saved === 'groq' ? 'groq' : 'gemini'
   })
-  const recordedInput = input !== 'browser'
+  const recordedInput = input === 'groq' || input === 'gemini'
   const checking = useRef(null)
   const [capture, setCapture] = useState('idle')
   const recording = useRef(null)
@@ -178,10 +153,11 @@ export default function VoiceChatPage() {
 
   // ── Sync voice choice to TTS hook when session becomes active ────────────
   useEffect(() => {
-    if (step === 'active' && currentProvider === 'gemini') {
+    if (step === 'active' && currentProvider !== 'browser') {
       updateVoice(selectedVoice.id)
     }
   }, [step, selectedVoice.id, currentProvider, updateVoice])
+  useEffect(()=>{live.current?.speaking(isPlaying)},[isPlaying])
 
   // ── Core: send text to AI and stream back sentence-by-sentence ───────────
   const sendToAI = useCallback(async (text) => {
@@ -192,15 +168,16 @@ export default function VoiceChatPage() {
     isProcessingRef.current = true
     setError(null)
 
-    // Stop any ongoing recognition while AI thinks
+    // Live mode keeps the echo-cancelled microphone open during replies.
     const previousRecognition = recognitionRef.current
     recognitionRef.current=null
     try { previousRecognition?.stop() } catch {}
-    isListeningRef.current=false
-    setIsListening(false)
+    if (!liveController.current) {
+      isListeningRef.current=false
+      setIsListening(false)
+    }
 
     const voiceId = VOICE_MODELS[voiceIndexRef.current]?.id || 'gemini_female'
-    const brain = VOICE_BRAINS[voiceId] || VOICE_BRAINS.gemini_female
 
     // Add user turn to history
     messagesRef.current = [...messagesRef.current, { role: 'user', content: userText }]
@@ -220,19 +197,22 @@ export default function VoiceChatPage() {
     // Sentence-boundary splitter — speaks each sentence as soon as it arrives
     const speakNextSentence = (text, flush = false) => {
       const segment = text.slice(spokenUpTo)
-      const re = /[.!?।]+(?:\s|$)/g
+      // Begin playback on the first substantial clause while later tokens arrive.
+      const re = spokenUpTo === 0
+        ? /[.!?।]+(?:\s|$)|(?<=.{24})[,;:]\s/g
+        : /[.!?।]+(?:\s|$)/g
       let match
       let lastEnd = 0
       while ((match = re.exec(segment)) !== null) {
         const sentence = segment.slice(lastEnd, match.index + match[0].length).trim()
         // Remove any residual markdown before speaking
         const clean = sentence.replace(/[*_`#\[\]]/g, '').trim()
-        if (clean.length > 2) speak(clean)
+        if (clean) speak(clean)
         lastEnd = match.index + match[0].length
       }
       if (flush) {
         const tail = segment.slice(lastEnd).replace(/[*_`#\[\]]/g, '').trim()
-        if (tail.length > 2) speak(tail)
+        if (tail) speak(tail)
         lastEnd = segment.length
       }
       spokenUpTo += lastEnd
@@ -249,11 +229,11 @@ export default function VoiceChatPage() {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
-          messages: [
-            { role: 'system', content: brain.prompt + '\nPreferred response language is ' + (LANGUAGES.find(l=>l.code===localStorage.getItem('user_language'))?.name || 'the language of the speaker') + '.', _skip_inject: true },
-            ...messagesRef.current.map(m => ({ role: m.role, content: m.content })),
-          ],
+          voiceId,
+          language: localStorage.getItem('user_language'),
+          messages: messagesRef.current.map(m => ({ role: m.role, content: m.content })),
           model: 'auto',
+          purpose: 'voice',
           stream: true,
         }),
         signal: controller.signal,
@@ -266,17 +246,20 @@ export default function VoiceChatPage() {
       const decoder = new TextDecoder()
       let buf = ''
 
-      while (true) {
+      readEvents: while (true) {
         const { done, value } = await reader.read()
         if (controller.signal.aborted) return
-        if (done) break
-        buf += decoder.decode(value, { stream: true })
+        buf += decoder.decode(value, { stream: !done })
         const lines = buf.split('\n')
-        buf = lines.pop() || ''
+        buf = done ? '' : lines.pop() || ''
         for (const line of lines) {
-          if (!line.startsWith('data: ')) continue
-          const raw = line.slice(6).trim()
-          if (raw === '[DONE]') break
+          if (!line.startsWith('data:')) continue
+          const raw = line.slice(5).trim()
+          if (!raw) continue
+          if (raw === '[DONE]') {
+            void reader.cancel().catch(() => {})
+            break readEvents
+          }
           const parsed = JSON.parse(raw)
           if (parsed.type === 'error') throw new Error('Voice service unavailable')
           if (parsed.type === 'token' && parsed.content) {
@@ -284,6 +267,7 @@ export default function VoiceChatPage() {
             speakNextSentence(fullReply)
           }
         }
+        if (done) break
       }
 
       if (!fullReply.trim()) throw new Error('Empty response')
@@ -346,6 +330,17 @@ export default function VoiceChatPage() {
   }
 
   function chooseInput(provider) {
+    if (liveController.current && provider!=='live') {
+      liveController.current.abort()
+      liveController.current=null
+      live.current=null
+      mutedRef.current=false
+      setMuted(false)
+      setCapture('idle')
+      setIsListening(false)
+      isListeningRef.current=false
+      setTranscript('')
+    }
     setInput(provider)
     localStorage.setItem('voice_input', provider)
     setError(null)
@@ -476,16 +471,17 @@ export default function VoiceChatPage() {
 
   // Restart mic after AI finishes speaking
   useEffect(() => {
-    if (!recordedInput && step === 'active' && !isPlaying && !ttsLoading && !isProcessing && !isListening) {
+    if (input==='browser' && step === 'active' && !isPlaying && !ttsLoading && !isProcessing && !isListening && !muted) {
       const t = setTimeout(() => startRecognitionSafe(), 300)
       return () => clearTimeout(t)
     }
-  }, [recordedInput, isPlaying, ttsLoading, isProcessing, isListening, step, startRecognitionSafe])
+  }, [input, muted, isPlaying, ttsLoading, isProcessing, isListening, step, startRecognitionSafe])
 
   // ── Cleanup on unmount ───────────────────────────────────────────────────
   useEffect(() => {
     return () => {
       stepRef.current = "select"
+      liveController.current?.abort()
       checking.current?.abort()
       recording.current?.abort()
       recording.current = null
@@ -513,6 +509,12 @@ export default function VoiceChatPage() {
   function toggleMicrophone(){
     mutedRef.current=!mutedRef.current
     setMuted(mutedRef.current)
+    if (live.current) {
+      live.current.mute(mutedRef.current)
+      setIsListening(!mutedRef.current)
+      setTranscript('')
+      return
+    }
     if(!mutedRef.current){startRecognitionSafe();return}
     const mic=recognitionRef.current
     recognitionRef.current=null
@@ -538,14 +540,34 @@ export default function VoiceChatPage() {
   const handleStartSession = async () => {
     if (starting) return
     setError(null)
-    if (!recordedInput && !browserInput) {
+    unlock()
+    if (input==='browser' && !browserInput) {
       setError('Speech recognition is unavailable in this browser.')
       return
     }
     const attempt=++startAttempt.current
     setStarting(true)
     try {
-      if (input === 'groq') {
+      if (input==='live') {
+        const controller=new AbortController()
+        liveController.current=controller
+        setLiveMode('connecting')
+        const connection=await openLiveVoice({
+          signal:controller.signal,
+          onMode:mode=>{setLiveMode(mode);setIsListening(!mutedRef.current)},
+          onDraft:setTranscript,
+          onInterrupt:interruptReply,
+          onSending:value=>setCapture(value?'sending':'idle'),
+          onTurn:text=>{
+            if (controller.signal.aborted || mutedRef.current) return
+            interruptReply()
+            void sendToAI(text)
+          },
+          onError:(msg,fatal)=>{if (fatal) handleEndSession(); setError(msg)},
+        })
+        if (attempt!==startAttempt.current) {controller.abort();return}
+        live.current=connection
+      } else if (input === 'groq') {
         checking.current = new AbortController()
         await checkWhisper(checking.current.signal)
       } else if (!recordedInput) {
@@ -555,7 +577,10 @@ export default function VoiceChatPage() {
       if (attempt!==startAttempt.current) return
     } catch (err) {
       if (attempt!==startAttempt.current) return
-      setError(input === 'groq' ? (err.name === 'Error' ? err.message : 'Could not check Groq Whisper. Try again or choose another input.')
+      liveController.current?.abort()
+      liveController.current=null
+      setError(input==='live' && err.name!=='NotAllowedError' ? 'Could not start live input. Check your connection or choose another input.'
+        : input === 'groq' ? (err.name === 'Error' ? err.message : 'Could not check Groq Whisper. Try again or choose another input.')
         : 'Microphone access denied. Please allow mic access and try again.')
       return
     } finally {
@@ -594,6 +619,10 @@ export default function VoiceChatPage() {
   }
 
   const handleEndSession = useCallback(() => {
+    liveController.current?.abort()
+    liveController.current=null
+    live.current=null
+    setStarting(false)
     stepRef.current = "select"
     checking.current?.abort()
     cancelRecording()
@@ -617,12 +646,13 @@ export default function VoiceChatPage() {
   }, [stop])
 
   // ── Status label ─────────────────────────────────────────────────────────
-  const statusLabel = capture === 'sending' ? 'Transcribing…'
+  const statusLabel = input==='live' && liveMode==='connecting' ? 'Connecting microphone…'
+    : capture === 'sending' ? 'Transcribing…'
     : capture === 'requesting' ? 'Waiting for microphone…'
+    : isPlaying && !ttsLoading
+    ? 'Speaking…'
     : isProcessing || ttsLoading
     ? 'Thinking…'
-    : isPlaying
-    ? 'Speaking…'
     : countdown !== null
     ? `Sending in ${countdown.toFixed(1)}s…`
     : isListening
@@ -658,13 +688,15 @@ export default function VoiceChatPage() {
           <button className="cv-room-end" onClick={handleEndSession}><PhoneOff size={18}/> End session</button>
         </div>:<button className="cv-room-start" aria-label={'Start voice session with '+selectedVoice.label} disabled={starting} onClick={handleStartSession}><Mic size={18}/>{starting?'Connecting…':'Start conversation'}</button>}
         {error&&<p role="alert">{error}</p>}
-        {active && recordedInput && browserInput && error && capture === 'idle' &&
+        {active && (recordedInput || input==='live') && browserInput && error && capture === 'idle' &&
           <button onClick={() => chooseInput('browser')}>Switch to hands-free browser input</button>}
-        {active && fallback && <p>Gemini audio unavailable. Using browser speech where supported.</p>}
+        {active && fallback && <p>Using browser speech where supported.</p>}
+        {active && !fallback && isPlaying && !ttsLoading && <p>Audio · {output==='murf'?'Murf':output==='fish'?'Fish Audio':output==='browser'?'Browser':'Google Gemini'}</p>}
       </section>
       <aside>
         {active?<><h2>Live transcript</h2>
-          <p>{input === 'groq' ? 'Groq Whisper transcribes every 10 seconds. Tap Send recording to ask, or wait up to 45 seconds.'
+          <p>{input==='live' ? (liveMode==='fish'?'Fish Audio live · Speak anytime to interrupt.':liveMode==='gemini'?'Gemini hands-free · Fish live input unavailable. Pause to send each turn.':'Connecting to Fish Audio…')
+            : input === 'groq' ? 'Groq Whisper transcribes every 10 seconds. Tap Send recording to ask, or wait up to 45 seconds.'
             : recordedInput ? 'Tap Send recording to transcribe with Gemini. Turns send automatically at 45 seconds.' : 'Hands-free browser input'}</p>
           <div className="cv-room-log" ref={scroll} role="log">
             {!turns.length&&!transcript&&<p>Speak when you’re ready. Your words will appear here.</p>}
@@ -675,14 +707,19 @@ export default function VoiceChatPage() {
         </>:<>
           <h2>Microphone input</h2>
           <div className="cv-room-source">
+            <button disabled={starting || !canLive} aria-pressed={input==='live'} onClick={()=>chooseInput('live')}>Live call</button>
             <button disabled={starting || !canRecord} aria-pressed={input === 'gemini'} onClick={() => chooseInput('gemini')}>Gemini</button>
             <button disabled={starting || !canRecord} aria-pressed={input === 'groq'} onClick={() => chooseInput('groq')}>Groq Whisper</button>
             <button disabled={starting || !browserInput} aria-pressed={input === 'browser'} onClick={() => chooseInput('browser')}>Browser</button>
           </div>
-          <p>{input === 'groq' ? 'Starting sends audio to Groq every 10 seconds and when you finish. Cancel stops future uploads. Each turn ends after 45 seconds.'
+          <p>{input==='live' ? 'Streams microphone audio to Fish Audio. If unavailable, Gemini receives each spoken turn after a pause. You can interrupt replies or mute anytime.'
+            : input === 'groq' ? 'Starting sends audio to Groq every 10 seconds and when you finish. Cancel stops future uploads. Each turn ends after 45 seconds.'
             : recordedInput ? 'Start to record. Audio goes to Google Gemini when you tap Send or after 45 seconds.' : 'Hands-free speech recognition. Your browser may send audio to its speech service.'}</p>
           <h2>Choose a voice</h2>
-          <p>{currentProvider === 'browser' ? 'Your browser voice reads replies in the selected style.' : 'Google Gemini reads replies, with browser speech as a backup.'}</p>
+          <div className="cv-room-source">
+            {['gemini','fish','murf','browser'].map((provider,i)=><button key={provider} disabled={starting} aria-pressed={currentProvider===provider} onClick={()=>updateProvider(provider)}>{['Gemini audio','Fish Audio','Murf','Device voice'][i]}</button>)}
+          </div>
+          <p>{currentProvider==='murf'?'Murf reads Hindi and English replies with Gemini as backup.':currentProvider==='fish'?'Fish Audio reads replies with Gemini as backup.':currentProvider === 'browser' ? 'Your browser voice reads replies in the selected style.' : 'Google Gemini reads replies, with browser speech as a backup.'}</p>
           {VOICE_MODELS.map((v,i)=><button className="cv-room-choice" key={v.id} aria-pressed={i===voiceIndex} disabled={starting} onClick={()=>{setVoiceIndex(i);localStorage.setItem('voice_page_index',String(i))}}>
             <i style={{background:'radial-gradient(circle at 30% 25%, white, '+v.color+' 55%, #1a142a)'}}/>
             <span>{v.label}<small>{v.desc}</small></span>{i===voiceIndex&&<Check size={16}/>}

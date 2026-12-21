@@ -1,3 +1,4 @@
+import { MODELS } from '../../pages/app/workspaceModels.js'
 import { Navigate, useLocation } from 'react-router-dom'
 import { authPagePath } from '../../lib/authFlow.js'
 import { useAuthStore } from '../../stores/authStore.js'
@@ -15,7 +16,10 @@ export default function ProtectedRoute({ children, returnTo }) {
   }
 
   if (!user) {
-    return <Navigate to={authPagePath('login', { next: returnTo || location.pathname })} state={{ from: location }} replace />
+    const requested = new URLSearchParams(location.search).get('model')
+    const next = location.pathname === '/chat' && MODELS.some(m => m.id === requested)
+      ? '/chat?model=' + encodeURIComponent(requested) : location.pathname
+    return <Navigate to={authPagePath('login', { next: returnTo || next })} state={{ from: location }} replace />
   }
 
   if (!accountReady) {

@@ -57,7 +57,7 @@ router.post('/', requireAuth, async (req, res) => {
 
       try {
         const result = await llmGateway.completeNonStream({
-          messages, model: modelId, temperature, plan: req.user?.plan || 'free',
+          messages, model: modelId, temperature, outputBudget: res.locals.budget?.maxTokens, plan: req.user?.plan || 'free',
           signal: AbortSignal.any([closed.signal, AbortSignal.timeout(20000)]),
         })
         if (closed.signal.aborted) return
@@ -68,6 +68,7 @@ router.post('/', requireAuth, async (req, res) => {
           send({ type: 'model_error', model: modelId, index, error: 'Comparison unavailable.', elapsed })
         } else {
           // Stream the content in chunks for a nice progressive feel
+          res.locals.budget?.result(result)
           const content = result.content || ''
           const chunkSize = 80 // chars per chunk
           for (let i = 0; i < content.length; i += chunkSize) {

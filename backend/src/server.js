@@ -17,6 +17,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 import authRoutes from './routes/auth.routes.js'
+import { generationBudget } from './middleware/generationBudget.js'
 import chatRoutes from './routes/chat.routes.js'
 import completionsRoutes from './routes/completions.routes.js'
 import careersRoutes from './routes/careers.routes.js'
@@ -208,6 +209,13 @@ app.get('/', (req, res) => {
   })
 })
 
+// Generation limits are separate from navigation, polling and authentication.
+// Codic, writing and API credits have their own accounting paths.
+app.post([
+  '/api/v1/chat/:id/messages', '/api/v1/completions', '/api/v1/completions/council',
+  '/api/v1/completions/compare', '/api/v1/compare', '/api/v1/completions/research',
+], generationBudget)
+
 // API routes
 app.use('/api/v1/auth', authRoutes)
 app.use('/api/v1/chat', chatRoutes)
@@ -238,7 +246,7 @@ app.use('/api/v1/support', supportRoutes)
 app.use('/api/v1/cli', cliRoutes)
 app.use('/api/v1/downloads', downloadsRoutes)
 app.use('/api/v1/editor-updates', editorUpdatesRoutes)
-app.use('/api/v1/agent',    agentRoutes)
+app.use('/api/v1/agent', agentRoutes)
 app.use('/api/v1/agents',   agentsRoutes) // Curated persona registry (agency-agents)
 app.use('/api/v1/ide',      ideRoutes)
 app.use('/api/v1/status', statusRoutes)
@@ -263,7 +271,10 @@ app.use(errorHandler)
 // Loading the app for a build check must not seed data, fork a worker or bind
 // a public port. The normal node src/server.js entry point performs startup.
 async function startServer() {
-  const server = http.createServer(app)
+  const server = http.createServer({
+    headersTimeout: 15000, requestTimeout: 90000, keepAliveTimeout: 5000,
+  }, app)
+  server.maxHeadersCount = 100
   installLiveVoice(server)
   await connectMongoDB()
   // Seed feedback testimonials if none exist

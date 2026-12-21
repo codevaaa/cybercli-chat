@@ -156,6 +156,7 @@ export function getPlan(planName) {
 // Keep the established monthly allowances shared by billing, Codic and writing.
 export function monthlyTokenLimit(planName) {
   const { id } = getPlan(planName)
+  if (id === 'enterprise') return 100_000_000
   if (id === 'max') return 25_000_000
   if (id === 'pro') return 10_000_000
   return 500_000

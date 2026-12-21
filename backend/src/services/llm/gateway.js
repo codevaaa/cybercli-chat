@@ -718,7 +718,7 @@ export function reasoningEffortParams(provider, model, effort) {
 }
 
 export const llmGateway = {
-  async *complete({ messages, model: modelId = 'auto', temperature = 0.7, plan = 'free', effort = 'low', thinking = false, isKaliKal = false, tools, tool_choice, max_tokens, auditRoutes = false, routePolicy, response_format, signal, wantMeta = false, reasoningEffort }) {
+  async *complete({ messages, model: modelId = 'auto', temperature = 0.7, plan = 'free', effort = 'low', thinking = false, isKaliKal = false, tools, tool_choice, max_tokens, outputBudget = Infinity, auditRoutes = false, routePolicy, response_format, signal, wantMeta = false, reasoningEffort }) {
     if (signal?.aborted) return
     const dossierFormat = routePolicy && ['json_object', 'json_schema'].includes(response_format?.type) ? { response_format } : {}
     let activeModelId = modelId
@@ -726,7 +726,7 @@ export const llmGateway = {
     if (selectedExternal && !selectedExternal.configured) { yield { type: 'error', content: `${selectedExternal.name} is not configured on the Codeva server.` }; return }
     let workingMessages = [...messages]
     const hasTools = Array.isArray(tools) && tools.length > 0
-    const tokenLimit = max_tokens || EFFORT_MAX_TOKENS[effort] || 4096
+    const tokenLimit = Math.min(outputBudget, max_tokens || (Object.hasOwn(EFFORT_MAX_TOKENS, effort) && EFFORT_MAX_TOKENS[effort]) || 4096)
 
     if (thinking) {
       workingMessages.push({
@@ -1139,7 +1139,7 @@ export const llmGateway = {
     }
   },
 
-  async completeNonStream({ messages, model: modelId = 'auto', temperature = 0.7, plan = 'free', effort = 'low', thinking = false, isKaliKal = false, tools, tool_choice, max_tokens, task, signal }) {
+  async completeNonStream({ messages, model: modelId = 'auto', temperature = 0.7, plan = 'free', effort = 'low', thinking = false, isKaliKal = false, tools, tool_choice, max_tokens, outputBudget = Infinity, task, signal }) {
     if (signal?.aborted) return { error: 'The request timed out or was cancelled. Please try again.' }
     const requested = resolveModelForPlan(modelId, plan, contentText([...messages].reverse().find(m => m.role === 'user')?.content || ''), { preferApinex: !isKaliKal, requireTools: Array.isArray(tools) && tools.length > 0 })
     if (requested === 'codeva/unavailable') return { error: 'No automatic route is available for this request. Choose a configured model that supports the requested features.' }
@@ -1148,7 +1148,7 @@ export const llmGateway = {
     if (task === 'writing' || browserProvider(requested) || requested === 'brahma-v1' || !isKaliKal && (requested.startsWith('apinex/') || /^codeva-(?!kali)/.test(requested) && hasKeys('apinex'))) {
       let content = '', finish_reason = 'stop', route = null
       const calls = new Map()
-      for await (const chunk of this.complete({ messages, model: requested, temperature, plan, effort, thinking, isKaliKal, tools, tool_choice, max_tokens, auditRoutes: true, signal })) {
+      for await (const chunk of this.complete({ messages, model: requested, temperature, plan, effort, thinking, isKaliKal, tools, tool_choice, max_tokens, outputBudget, auditRoutes: true, signal })) {
         if (chunk.type === 'token') content += chunk.content
         if (chunk.type === 'finish') finish_reason = chunk.finish_reason
         if (chunk.type === 'route' && chunk.phase === 'success') route = chunk
@@ -1167,7 +1167,7 @@ export const llmGateway = {
     let activeModelId = modelId
     let workingMessages = [...messages]
     const hasTools = Array.isArray(tools) && tools.length > 0
-    const tokenLimit = max_tokens || EFFORT_MAX_TOKENS[effort] || 4096
+    const tokenLimit = Math.min(outputBudget, max_tokens || (Object.hasOwn(EFFORT_MAX_TOKENS, effort) && EFFORT_MAX_TOKENS[effort]) || 4096)
 
     if (thinking) {
       workingMessages.push({

@@ -1,3 +1,4 @@
+import { PLANS, monthlyTokenLimit } from '../config/plans.js'
 import { Router } from 'express'
 import { automaticBrowserModels } from '../services/llm/browserProviders.js'
 import { publicModels, publicId } from '../services/llm/publicModels.js'
@@ -9,7 +10,11 @@ router.get('/', (req, res) => {
   const models = publicModels
   const automatic = automaticBrowserModels().length ? ['auto'] : []
   res.set('Cache-Control', 'no-store')
-  res.json({ models, routing: { defaultModel: automatic[0] || null, automatic, status: automaticStatus(automatic.length) } })
+  const plans = Object.fromEntries(Object.values(PLANS).map(plan => [plan.id, {
+    monthlyTokens: monthlyTokenLimit(plan.id), requestsPerHour: plan.requestsPerHour,
+    contextWindowCap: plan.contextWindowCap, maxParallelAgents: plan.maxParallelAgents,
+  }]))
+  res.json({ models, plans, routing: { defaultModel: automatic[0] || null, automatic, status: automaticStatus(automatic.length) } })
 })
 
 router.get('/:id', (req, res) => {

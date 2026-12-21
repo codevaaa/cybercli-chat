@@ -11,6 +11,7 @@ export function useTTS() {
     pitch: tts.currentPitch
   })
   const [fallback, setFallback] = useState(false)
+  const [output,setOutput] = useState(null)
 
   useEffect(() => {
     // Sync settings from local storage to tts service
@@ -36,6 +37,7 @@ export function useTTS() {
       setIsPlaying(state.isPlaying)
       setIsLoading(state.isLoading)
       setFallback(state.fallback)
+      setOutput(state.output)
     }
 
     return () => {
@@ -89,6 +91,8 @@ export function useTTS() {
   }, [updateProvider, updateVoice, updateSpeed, updatePitch])
 
   return {
+    unlock: () => tts.unlock(),
+    output,
     speak,
     stop,
     isPlaying,

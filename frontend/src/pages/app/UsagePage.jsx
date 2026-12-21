@@ -93,6 +93,12 @@ export default function UsagePage() {
 export function UsagePanel({standalone = false}) {
   const userId = useAuthStore(s=>s.user?.id)
   const [days, setDays] = useState(28)
+  const balance = useQuery({
+    queryKey:['usageBalance',userId],
+    queryFn:async ({signal})=>(await api.get('/usage',{signal})).data,
+    enabled:Boolean(userId), retry:1, staleTime:30000,
+  })
+  const quota = balance.data
   const { data, isError, isFetching, refetch } = useQuery({
     queryKey:['usageHistory',userId,days],
     queryFn:async ({signal})=>{
@@ -108,8 +114,22 @@ export function UsagePanel({standalone = false}) {
       <div className="cv-usage-row">
         <div><Link to="/codic/account">Codic usage ↗</Link><Link to="/settings/api-keys">API keys ↗</Link></div>
         <div>{[7,28,90].map(n=><button key={n} aria-pressed={days===n} onClick={()=>setDays(n)}>{n} days</button>)}
-        <button disabled={isFetching} aria-label="Refresh usage" onClick={()=>refetch()}><RefreshCw size={15}/></button></div>
+        <button disabled={isFetching || balance.isFetching} aria-label="Refresh usage" onClick={()=>{refetch(); balance.refetch()}}><RefreshCw size={15}/></button></div>
       </div>
+      {quota?.monthly_token_limit > 0 && <div className="my-5 rounded-2xl border border-white/10 p-5">
+        <div className="flex flex-wrap justify-between gap-2">
+          <strong className="capitalize">{quota.current_plan} · Monthly tokens</strong>
+          <span>{count(quota.monthly_tokens_remaining)} of {count(quota.monthly_token_limit)} left</span>
+        </div>
+        <progress aria-label="Tokens used this month" className="my-3 h-2 w-full accent-[#D97757]"
+          max={quota.monthly_token_limit} value={quota.tokens_used_this_month}/>
+        <div className="flex flex-wrap justify-between gap-2 text-sm opacity-80">
+          <span>{quota.rate_limit_remaining} of {quota.rate_limit_total} web requests left this hour</span>
+          {quota.resets_at && <span>Resets {dateLabel(quota.resets_at)} UTC</span>}
+        </div>
+        <p className="mt-3 text-xs opacity-70">Includes Codic and voice chat. Tokens are estimated when the provider omits usage.</p>
+      </div>}
+      {balance.isError && <p role="status">Token balance unavailable. Refresh to try again.</p>}
       {isError && <p role="alert">Unable to refresh usage. <button onClick={()=>refetch()}>Retry</button></p>}
       {data ? <Activity key={days} rows={data} days={days}/> : isFetching && <p role="status">Loading usage…</p>}
     </section>

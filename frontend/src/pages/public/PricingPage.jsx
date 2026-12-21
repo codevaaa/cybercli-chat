@@ -19,8 +19,8 @@ const PLANS = [
     href: '/auth/signup',
     popular: false,
     features: [
-      'Access to all free-tier models',
-      'Fast & balanced model tiers',
+      'Abhimanyu and Arjun',
+      '500,000 tokens per month',
       '50 messages per hour',
       'Voice chat & image generation',
       'Web search built in',
@@ -38,7 +38,8 @@ const PLANS = [
     popular: true,
     features: [
       'Everything in Free',
-      'Reasoning-tier models (Gemini Pro, DeepSeek R1, Kimi)',
+      'All six models, including Ravan and Madhav',
+      '10 million tokens per month',
       '500 messages per hour',
       'Council Mode (multi-model consensus)',
       'Parallel agents & conversation branching',
@@ -57,7 +58,7 @@ const PLANS = [
     popular: false,
     features: [
       'Everything in Pro',
-      'Premium BYOK models (Anthropic / OpenAI direct)',
+      '25 million tokens per month',
       '2,000 messages per hour',
       'Up to 6 parallel agents',
       'Largest context windows',
@@ -71,9 +72,9 @@ const COMPARE = [
   {
     group: 'Models & usage',
     rows: [
-      { label: 'Free-tier models (30+)', free: true, pro: true, max: true },
-      { label: 'Reasoning-tier models', free: false, pro: true, max: true },
-      { label: 'Premium BYOK models', free: false, pro: false, max: true },
+      { label: 'Two free models', free: true, pro: true, max: true },
+      { label: 'Four additional models', free: false, pro: true, max: true },
+      { label: 'Monthly tokens', free: '500K', pro: '10M', max: '25M' },
       { label: 'Messages per hour', free: '50', pro: '500', max: '2,000' },
       { label: 'Context window cap', free: '16K', pro: '128K', max: '200K+' },
       { label: 'Auto model routing', free: true, pro: true, max: true },
@@ -113,8 +114,8 @@ const COMPARE = [
 ]
 
 const FAQ = [
-  { q: 'Is the free plan really free?', a: 'Yes. Codeva\'s free tier gives you access to 30+ AI models with no credit card required. We route to the best available free provider automatically based on your task.' },
-  { q: 'How does plan-based model access work?', a: 'Your plan governs which model tiers you can use. Free gets fast + balanced models; Pro unlocks reasoning-tier models and Council Mode; Max adds premium BYOK models and the highest limits.' },
+  { q: 'Is the free plan really free?', a: 'Yes. Codeva\'s free tier gives you access to two AI models with no credit card required. We route to the best available free provider automatically based on your task.' },
+  { q: 'How does plan-based model access work?', a: 'Your plan governs which model tiers you can use. Free gets fast + balanced models; Pro unlocks reasoning-tier models and Council Mode; Max increases your monthly allowance to 25 million tokens.' },
   { q: 'What happens when I hit my message limit?', a: 'Once you reach your hourly limit you can wait for the next window, or upgrade for a larger allowance. Limits reset every hour.' },
   { q: 'Can I cancel anytime?', a: 'Yes. Manage or cancel your subscription from Settings → Billing at any time. You keep access until the end of the billing cycle.' },
   { q: 'Is my data secure?', a: 'We never train on your conversations. Sensitive fields are encrypted, and enterprise workloads run on isolated, SOC2-compliant nodes.' },
@@ -153,7 +154,7 @@ export default function PricingPage() {
     <div className="cv-catalog pt-32 pb-20 bg-[#161615] relative overflow-hidden">
       <SEOHead
         title="Pricing — Free, Pro & Max"
-        description="Codeva pricing: start free with 30+ AI models, upgrade to Pro for reasoning models and Council Mode, or Max for premium models and the highest limits."
+        description="Codeva pricing: start free with two AI models, upgrade to Pro for reasoning models and Council Mode, or Max for larger usage limits."
         keywords="Codeva pricing, AI chat pricing, Pro plan, Max plan, free AI models"
         path="/pricing"
       />

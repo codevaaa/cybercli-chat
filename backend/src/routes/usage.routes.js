@@ -1,6 +1,9 @@
 import { Router } from 'express'
 import { requireAuth } from '../middleware/auth.js'
 import { publicId } from '../services/llm/publicModels.js'
+import UsageAnalytics from '../models/UsageAnalytics.js'
+import { getPlan } from '../config/plans.js'
+import { webTurns } from '../middleware/generationBudget.js'
 import Message from '../models/Message.js'
 
 const router = Router()
@@ -25,15 +28,22 @@ router.get('/', requireAuth, async (req, res) => {
     const totalTokensOut = tokenStats[0]?.total_tokens_out || 0
     const currentPlan = req.user.plan || 'free'
     
-    // Limits
-    const limitTotal = currentPlan === 'pro' ? 500 : 50
-    const limitRemaining = Math.max(0, limitTotal - totalMessages)
+    const limitTotal = getPlan(currentPlan).requestsPerHour
+    const [analytics, bucket] = await Promise.all([
+      UsageAnalytics.getOrCreate(req.user.id,currentPlan),
+      webTurns.get('user:' + req.user.id),
+    ])
+    const limitRemaining = Math.max(0, limitTotal - (bucket?.totalHits || 0))
+    const { monthly_token_limit, tokens_used_this_month, resets_at } = analytics.quota
 
     res.json({
       total_messages: totalMessages,
       total_tokens_in: totalTokensIn,
       total_tokens_out: totalTokensOut,
       current_plan: currentPlan,
+      monthly_token_limit, tokens_used_this_month, resets_at,
+      monthly_tokens_remaining: Math.max(0,monthly_token_limit-tokens_used_this_month),
+      rate_limit_resets_at: bucket?.resetTime || null,
       rate_limit_remaining: limitRemaining,
       rate_limit_total: limitTotal,
     })

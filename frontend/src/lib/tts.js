@@ -1,6 +1,17 @@
 import { API_BASE, getFreshToken } from './api.js'
+import { requestSpeech,playStream } from './streamSpeech.js'
 
 const TTS_PROVIDERS = {
+  murf: { name:'Murf · Gemini backup', description:'Streaming Hindi and English speech' },
+  fish: {
+    name: 'Fish Audio · Gemini backup',
+    description: 'Streaming speech for voice calls',
+    voices: [
+      {id:'gemini_female',name:'Saraswati'},
+      {id:'gemini_female_2',name:'Lakshmi'},
+      {id:'gemini_male_1',name:'Madhav'},
+    ],
+  },
   gemini: {
     name: 'Google Gemini Flash TTS',
     description: 'Google Gemini Flash Text-to-Speech (Server-side)',
@@ -56,8 +67,9 @@ class TTSService {
       const isActuallyPlaying = this.isPlaying || (this.queue.length > 0)
       this.onStateChange({
         isPlaying: isActuallyPlaying,
-        isLoading: this.isFetching && !this.isPlaying,
-        fallback: this.fallback && this.currentProvider === 'gemini'
+        isLoading: this.buffering || (this.isFetching && !this.isPlaying),
+        fallback: this.fallback && this.currentProvider !== 'browser',
+        output: this.output || this.currentProvider,
       })
     }
   }
@@ -65,7 +77,7 @@ class TTSService {
   setProvider(provider) {
     if (TTS_PROVIDERS[provider]) {
       this.currentProvider = provider
-      if (provider === 'gemini') {
+      if (provider !== 'browser') {
         this.currentVoice = 'gemini_female'
       } else if (provider === 'browser' && this.browserVoices.length > 0) {
         this.currentVoice = this.browserVoices[0].name
@@ -88,6 +100,7 @@ class TTSService {
   }
 
   getVoices(provider = this.currentProvider) {
+    if (provider === 'fish' || provider === 'murf') return TTS_PROVIDERS.fish.voices
     if (provider === 'gemini') {
       return TTS_PROVIDERS.gemini.voices
     } else if (provider === 'browser') {
@@ -221,10 +234,16 @@ class TTSService {
     })
   }
 
+  unlock() {
+    if (!window.AudioContext) return
+    this.ctx ??= new AudioContext()
+    if (this.ctx.state==='suspended') void this.ctx.resume().catch(()=>{})
+  }
+
   speak(text) {
     if (!text || !text.trim()) return
     this.stopped = false
-    this.queue.push({ text, blob: null, fetching: false, error: false })
+    this.queue.push({ text, voice:this.currentVoice, provider:this.currentProvider, blob:null, fetching:false, error:false })
     this._notifyState()
     // Immediately start fetching this item AND kick playback
     this._prefetchNext()
@@ -233,14 +252,19 @@ class TTSService {
 
   // Prefetch the NEXT unfetched item (runs in background, non-blocking)
   async _prefetchNext() {
-    if (this.isFetching || this.currentProvider !== 'gemini') return
+    if (this.isFetching || this.currentProvider === 'browser') return
     const generation = this.generation
-    const item = this.queue.find(i => !i.blob && !i.fetching && !i.error)
+    const item = this.queue.slice(0,2).find(i => !i.stream && !i.blob && !i.fetching && !i.error)
     if (!item) return
     this.isFetching = true
     item.fetching = true
     this._notifyState()
     try {
+      if (this.ctx?.state==='running' && TTS_PROVIDERS.fish.voices.some(v=>v.id===item.voice)) {
+        item.cancel=new AbortController()
+        item.stream=await requestSpeech(item.text,item.voice,item.provider,item.cancel.signal)
+        if (item.stream || item.cancel.signal.aborted) return
+      }
       const blob = await this.fetchGeminiAudio(item.text)
       item.error = !blob?.size
       item.blob = item.error ? null : blob
@@ -278,7 +302,38 @@ class TTSService {
       return
     }
 
-    if (item.blob) {
+    if (item.stream) {
+      this.queue.shift()
+      this.playingStream=item.cancel
+      this.buffering=true
+      this.isPlaying=true
+      this.fallback=false
+      this.output=item.stream.headers.get('X-Voice-Provider') || item.provider
+      this._notifyState()
+      this._prefetchNext()
+      let started=false
+      try {
+        await playStream(this.ctx,item.stream,this.currentSpeed,item.cancel.signal,()=>{
+          started=true
+          this.buffering=false
+          this._notifyState()
+        })
+      } catch {
+        if (generation!==this.generation) return
+        if (!started) {
+          this.fallback=true
+          this._notifyState()
+          await this.speakWithBrowser(item.text)
+        }
+      }
+      if (generation!==this.generation) return
+      this.playingStream=null
+      this.buffering=false
+      this.isPlaying=false
+      this._notifyState()
+      this._drainPlayback()
+    } else if (item.blob) {
+      this.output='gemini'
       this.fallback = false
       this.isPlaying = true
       this._notifyState()
@@ -316,6 +371,11 @@ class TTSService {
   }
 
   stop() {
+    this.buffering=false
+    this.playingStream?.abort()
+    this.playingStream=null
+    for (const item of this.queue) item.cancel?.abort()
+    this.output=null
     this.fallback = false
     this.generation++
     this.stopped = true

@@ -38,12 +38,7 @@ const ImageGeneratorWidget = lazy(() => import('../../components/chat/ImageGener
 // ─── Constants ──────────────────────────────────────────────────────────────
 
 import { MODELS, workspaceModel } from './workspaceModels'
-import { useProviderModels, ModelBrowser, AutomaticNotice } from './ProviderModels.jsx'
-
-const EXTRA_MODELS = ['Bheem', 'Nakul', 'Chanakya', 'Sahadeva', 'Shiv', 'Yudhishthir'].map(name => ({
-  id: 'codeva/' + name.toLowerCase(), name, tag: name,
-  reasoning: !['Bheem', 'Nakul'].includes(name),
-}))
+import { AutomaticNotice } from './ProviderModels.jsx'
 
 const NAV_ITEMS = [
   { id: 'search',         label: 'Search',         icon: Search        },
@@ -420,7 +415,7 @@ function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onF
           <div className="flex items-center gap-3 mt-2 h-6">
             {isAssistant && msg.model && !isStreaming && (
               <span className="text-[11px] text-foreground-muted font-medium tracking-wide">
-                {MODELS.find(m => m.id === msg.model)?.name || EXTRA_MODELS.find(m => m.id === msg.model)?.name || msg.model}
+                {MODELS.find(m => m.id === msg.model)?.tag || (msg.model === 'council' ? 'Council' : 'Codeva')}
               </span>
             )}
             
@@ -519,7 +514,6 @@ function MessageBubble({ msg, index, isStreaming, onCopy, onRevert, onSpeak, onF
 
 function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffortLevel, thinkingEnabled, setThinkingEnabled, onRequirePro }) {
   const [open, setOpen] = useState(false)
-  const [showMore, setShowMore] = useState(false)
   const [showEffort, setShowEffort] = useState(false)
   const ref = useRef(null)
 
@@ -527,7 +521,6 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
     const handler = (e) => {
       if (ref.current && !ref.current.contains(e.target)) {
         setOpen(false)
-        setShowMore(false)
         setShowEffort(false)
       }
     }
@@ -535,10 +528,9 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  const catalog = useProviderModels(userPlan, open || selectedModel.includes('/configured/') || selectedModel.endsWith('/default'))
-  const allAvailableModels = [...MODELS, ...EXTRA_MODELS, ...catalog.models]
-  const selected = allAvailableModels.find(m => m.id === selectedModel) || MODELS[1]
-  const baseModels = MODELS.filter(m => m.id !== 'council')
+  const selected = workspaceModel(selectedModel)
+  const baseModels = MODELS
+  const paid = ['pro','max','enterprise'].includes(userPlan)
   const isAdaptive = selectedModel === 'council'
 
   return (
@@ -546,7 +538,7 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
       <button
         aria-expanded={open}
         aria-label={'Choose model, '+(isAdaptive ? 'Council' : selected.tag)}
-        onClick={() => { setOpen(!open); setShowMore(false); setShowEffort(false) }}
+        onClick={() => { setOpen(!open); setShowEffort(false) }}
         className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[13px] font-medium text-foreground-secondary hover:text-foreground-primary hover:bg-black/5 dark:hover:bg-white/5 transition-all"
       >
         <span>{isAdaptive ? 'Council' : selected.tag}</span>
@@ -614,12 +606,6 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
                    </button>
                 </div>
               </div>
-            ) : showMore ? (
-              <ModelBrowser catalog={catalog} selected={selectedModel}
-                extras={EXTRA_MODELS.map(m => ({...m, locked: m.reasoning && (!userPlan || userPlan === 'free'), plan:'Pro'}))}
-                onBack={() => setShowMore(false)}
-                onUpgrade={() => { setOpen(false); onRequirePro?.() }}
-                onSelect={id => { onSelect(id); setOpen(false); setShowMore(false) }} />
             ) : (
               <div className="p-1">
                 {baseModels.map((model) => {
@@ -628,6 +614,7 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
                     <button
                       key={model.id}
                       onClick={() => {
+                        if (!paid && model.paid) { setOpen(false); onRequirePro?.(); return }
                         onSelect(model.id)
                         setOpen(false)
                       }}
@@ -635,6 +622,7 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
                     >
                       <div className="flex items-center gap-2">
                         <span className="text-[13px] text-foreground-primary">{model.tag}</span>
+                        {model.paid && <span className="text-[10px] font-semibold text-accent">Pro</span>}
                         {model.caps && (
                           <div className="flex items-center gap-0.5">
                             {model.caps.includes('vision') && <span title="Vision" className="text-[9px] px-1 py-0.5 rounded bg-blue-500/10 text-blue-400 font-bold">👁</span>}
@@ -651,6 +639,7 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
                 <div className="h-px bg-border-subtle my-1" />
                 <button
                   onClick={() => {
+                    if (!paid) { setOpen(false); onRequirePro?.(); return }
                     onSelect('council')
                     setOpen(false)
                   }}
@@ -669,19 +658,6 @@ function ModelSelector({ selectedModel, onSelect, userPlan, effortLevel, setEffo
                     <span className="text-[13px] capitalize">{effortLevel}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
                   </div>
-                </button>
-                <div className="h-px bg-border-subtle my-1" />
-                <button
-                  onClick={() => {
-                    setShowMore(true)
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-lg hover:bg-foreground-primary/5 transition-all flex items-center justify-between text-foreground-secondary"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13px]">More models</span>
-
-                  </div>
-                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             )}
@@ -1840,7 +1816,7 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
             <span className="text-sm font-semibold text-foreground-primary">Free Plan</span>
             <span className="text-xs px-2 py-0.5 rounded-md bg-accent/20 text-accent font-bold">CURRENT</span>
           </div>
-          <p className="text-xs text-foreground-muted">50 requests/hr · 8+ providers · All features</p>
+          <p className="text-xs text-foreground-muted">2 Free assistants · 4 Pro specialists</p>
         </div>
         <div className="p-5 rounded-2xl border border-border-subtle bg-background-secondary">
           <div className="flex items-center justify-between mb-2">
@@ -3405,6 +3381,7 @@ export default function ChatPage() {
     if (!id) {
       setLaunch(null)
       setActiveProject(null)
+      if (params.has('model')) setSelectedModel(workspaceModel(params.get('model')).id)
       if (params.get('mode') === 'council') {
         setSelectedModel('council')
         setActiveNav('chats')
@@ -3911,7 +3888,7 @@ export default function ChatPage() {
       const thread = threads.find(t => t._id === id)
       const lastAnswer = data.messages?.findLast(message => message.role === 'assistant')
       if (lastAnswer?.model === 'council' || lastAnswer?.councilResponses?.length) setSelectedModel('council')
-      else if (thread?.model_id) setSelectedModel(thread.model_id)
+      else if (thread?.model_id) setSelectedModel(workspaceModel(thread.model_id).id)
       if (thread?.mode === 'kali_kal') {
         setActiveNav('kali_kal')
       }
@@ -4146,12 +4123,8 @@ export default function ChatPage() {
       const compareQuery = compareMatch[1]
       setInput('')
       setComparePrompt(compareQuery)
-      // Use 3 diverse models for comparison
-      setCompareModels([
-        'gemini/gemini-2.5-flash',
-        'mistral/mistral-large-latest',
-        'groq/llama-3.3-70b',
-      ])
+      setCompareModels(MODELS.filter(m => !m.paid || ['pro','max','enterprise'].includes(userPlan))
+        .slice(0,3).map(m => m.id))
       setCompareOpen(true)
       return true
     }
@@ -4698,7 +4671,7 @@ export default function ChatPage() {
   const recentThreads = standardThreads.filter(t => !t.is_pinned).slice(0, 30)
   const kaliThreads = threads.filter(t => t.mode === 'kali_kal' || t.mode === 'kalikal')
 
-  const selectedModelObj = [...MODELS, ...EXTRA_MODELS].find(m => m.id === selectedModel)
+  const selectedModelObj = MODELS.find(m => m.id === selectedModel)
   const isKaliMode = selectedModelObj?.kali === true
 
   // Desktop drag & drop handlers

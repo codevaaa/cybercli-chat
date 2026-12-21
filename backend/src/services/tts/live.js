@@ -5,12 +5,15 @@ import { fishKeys, pauseKey } from './fish.js'
 
 // Single-use tickets are issued through the normal authenticated, rate-limited HTTP router.
 // The browser sends the ticket in the first frame, keeping credentials out of access logs.
+// Fish can allow speech synthesis but require separate paid transcription.
+const asrRetryAfter = new Map()
+const availableForInput = key => (asrRetryAfter.get(key) || 0) <= Date.now()
 const tickets = new Map()
 const calls = new Set()
 export function issueTicket(req, res) {
   res.set('Cache-Control','no-store')
   if (req.user.viaApiKey || !req.headers.origin) return res.sendStatus(403)
-  if (!fishKeys(false).length) return res.status(503).json({error:'Live input unavailable'})
+  if (!fishKeys(false).some(availableForInput)) return res.status(503).json({error:'Live input unavailable'})
   if (tickets.size >= 1000 || calls.has(req.user.id)) return res.sendStatus(429)
   const ticket = randomBytes(32).toString('base64url')
   const timer = setTimeout(() => tickets.delete(ticket), 30000)
@@ -75,7 +78,7 @@ function bridge(client,origin,connect) {
       calls.add(id)
       expiry = setTimeout(()=>finish(1000,'Session ended'),40*60000)
       startup = setTimeout(()=>finish(1013,'Live input unavailable'),10000)
-      const keys = fishKeys()
+      const keys = fishKeys().filter(availableForInput)
       function start() {
         const key = keys.shift()
         if (!key) return finish(1013,'Live input unavailable')
@@ -86,9 +89,10 @@ function bridge(client,origin,connect) {
           response.resume()
           if (closed || ws!==upstream) return
           pauseKey(key,response.statusCode)
+          if (response.statusCode === 402) asrRetryAfter.set(key,Date.now()+300000)
           upstream = null
           ws.terminate()
-          if ([401,403].includes(response.statusCode) && keys.length) return start()
+          if ([401,402,403].includes(response.statusCode) && keys.length) return start()
           finish(1013,response.statusCode===402?'Fish Audio credit required':'Live input unavailable')
         })
         ws.on('open',()=>ws.send(encode({

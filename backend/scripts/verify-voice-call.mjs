@@ -70,8 +70,10 @@ global.fetch=async (url,options)=>{
 app.use(express.json())
 app.use('/api/v1/tts',(await import('../src/routes/tts.routes.js')).default)
 app.post('/api/v1/completions',(req,res)=>{
-  persona=req.body.messages[0].content
-  lastHistory=req.body.messages.slice(1).map(entry=>entry.content)
+  assert.equal(req.body.purpose,'voice')
+  assert.ok(req.body.messages.every(m=>['user','assistant'].includes(m.role)))
+  persona={gemini_female:'Saraswati',gemini_female_2:'Lakshmi',gemini_male_1:'Madhav'}[req.body.voiceId]
+  lastHistory=req.body.messages.map(entry=>entry.content)
   sent++
   res.type('text/event-stream')
   const event='data: {"type":"token","content":"Welcome back!"}'

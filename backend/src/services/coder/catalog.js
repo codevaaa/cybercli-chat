@@ -29,18 +29,18 @@ function routeFor(id) {
   const routeId = resolveCoderModel(id)
   if (routeId === 'auto') return { provider: null, upstream: '' }
   const configured = browserProvider(routeId)
-  if (configured) return { provider: configured.provider, upstream: configured.model, supportsTools: configured.supportsTools }
+  if (configured) return { extra: routeId.includes('/configured/'), provider: configured.provider, upstream: configured.model, supportsTools: configured.supportsTools }
   const provider = routeId.split('/')[0]
   return { provider, upstream: routeId.slice(provider.length + 1) }
 }
 
 function toModelInfo(entry, plan) {
-  const { provider, upstream, supportsTools: configuredTools } = routeFor(entry.id)
+  const { provider, upstream, extra, supportsTools: configuredTools } = routeFor(entry.id)
   const isAuto = entry.id === 'auto'
   const contextWindow = contextWindowFor(upstream)
   const reasoning = !isAuto && (entry.tier === 'reasoning' || REASONING_MODEL.test(upstream))
   // `auto` can fall over to a tool-capable route, so tools are always available.
-  const supportsTools = entry.id.includes('/configured/') ? configuredTools === true
+  const supportsTools = extra ? configuredTools === true
     : isAuto || TOOL_CAPABLE_PROVIDERS.has(provider) || configuredTools === true
   return {
     slug: entry.id,

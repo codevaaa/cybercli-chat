@@ -42,7 +42,7 @@ const HELP_COLLECTIONS = [
     articles: [
       {
         title: 'How does the free tier work?',
-        content: 'Early adopters get 50+ free models with a limit of 50 messages per hour. There is no credit card required, and we route to the best available free API provider nodes dynamically to minimize latency.'
+        content: 'Free accounts include Abhimanyu and Arjun with a limit of 50 requests per hour. Paid plans add four specialist assistants.'
       },
       {
         title: 'What features are in the Pro plan?',

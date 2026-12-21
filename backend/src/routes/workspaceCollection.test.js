@@ -33,7 +33,7 @@ test('projects supply instructions to chat and workflows round-trip editable dra
     app.use('/projects',(await import('./projects.routes.js')).default)
     app.use('/workflows',(await import('./workflows.routes.js')).default)
     const client=request(app)
-    const model='groq/llama-3.1-8b'
+    const model='codeva/arjun'
     const fields={name:'Release',description:'Notes',model}
     await client.post('/projects').send({name:'  '}).expect(400)
     const {body:project}=await client.post('/projects').send(fields).expect(201)
@@ -46,6 +46,10 @@ test('projects supply instructions to chat and workflows round-trip editable dra
     await client.post('/chat/'+thread._id+'/messages').send({messages:[{role:'user',content:'Hello'}]}).expect(200)
     assert.equal(received.model,model)
     assert.ok(received.messages.some(m=>m.role==='system' && m.content.includes('Use numbered lists')))
+    const {body:legacy}=await client.post('/chat').send({model_id:'groq/llama-3.1-8b'}).expect(200)
+    assert.equal(legacy.model_id,'auto')
+    await client.post('/chat/'+legacy._id+'/messages').send({messages:[{role:'user',content:'Hello'}]}).expect(200)
+    assert.equal(received.model,'auto')
     await client.delete(path).expect(200)
     assert.equal((await Thread.findById(thread._id)).project_id,null)
     await client.post('/workflows').send({...fields,prompt:'  '}).expect(400)

@@ -227,7 +227,8 @@ UsageAnalyticsSchema.statics.getOrCreate = async function(userId, planName) {
     }
   }
   const expired = analytics.quota.resets_at && new Date(analytics.quota.resets_at) <= now
-  const planChanged = planName && analytics.quota.plan !== plan
+  const planChanged = planName && (analytics.quota.plan !== plan ||
+    (plan === 'enterprise' && analytics.quota.monthly_token_limit === monthlyTokenLimit('free')))
   if (expired || planChanged) {
     const quota = { ...(analytics.quota.toObject?.() ?? analytics.quota) }
     if (planChanged) {

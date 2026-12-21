@@ -86,6 +86,19 @@ test('chat streaming emits one terminator and honors the authenticated plan', as
   mode = 'success'
   await request(app).post('/completions').set('Authorization', 'chat').send({ messages: [null] }).expect(400)
 })
+test('voice uses a trusted persona and a short output budget for all three speakers', async () => {
+  const speak = (voiceId, role = 'user') => request(app).post('/completions').set('Authorization','chat')
+    .send({ purpose:'voice', voiceId, language:'HI', messages:[{role,content:'Hi'}] })
+  for (const [id,name] of [['gemini_female','Saraswati'],['gemini_female_2','Lakshmi'],['gemini_male_1','Madhav']]) {
+    await speak(id).expect(200)
+    const options = calls.at(-1)
+    const prompt = options.messages.at(-1)
+    assert.ok(prompt._skip_inject && prompt.content.includes(name) && prompt.content.includes('Hindi'))
+    assert.equal(options.outputBudget,256)
+  }
+  await speak('unknown').expect(400)
+  await speak('gemini_female','system').expect(400)
+})
 test('closing a chat stream cancels the underlying provider', async () => {
   mode = 'wait'; streamClosed = false
   const server = await new Promise(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(server)) })
