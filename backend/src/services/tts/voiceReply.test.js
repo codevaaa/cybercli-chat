@@ -40,3 +40,12 @@ test('a stalled first token yields to the fallback and cancels the slow stream',
   assert.deepEqual(await result,[{type:'fallback'}])
   assert.equal(cancelled,true)
 })
+
+test('a transport reset can fail over only before the first spoken token',async()=>{
+  const reset=Object.assign(new Error('reset'),{code:'ECONNRESET'})
+  assert.deepEqual(await run(async()=>{throw reset}),[{type:'fallback'}])
+  await assert.rejects(run(async function*(){
+    yield {choices:[{delta:{content:'First phrase'}}]}
+    throw reset
+  }),/reset/)
+})

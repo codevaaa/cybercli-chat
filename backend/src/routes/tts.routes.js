@@ -13,7 +13,7 @@ const router = Router()
 // Only fixed application copy can enter this small, process-local cache.
 // Never retain arbitrary user text, conversation replies or recordings.
 const prompts = new Set([
-  'नमस्ते! मैं नारद हूँ। आज आप कैसे हैं?', 'Hi, it’s Narad. How are you today?',
+  'नमस्ते! मैं नारद हूँ। आज आप कैसे हैं?', 'Hi, it’s Naarad. How are you today?',
   'मैं सुन रहा हूँ। आप आराम से बोलिए।', 'I’m here. Take your time.',
 ])
 const promptAudio = new Map()

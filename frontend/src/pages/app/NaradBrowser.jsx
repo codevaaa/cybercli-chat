@@ -3,11 +3,11 @@ import {useState,useEffect,useRef} from 'react'
 import {ArrowLeft,ArrowRight,ArrowUpRight,Globe,Plus,RotateCw,X,Search,Maximize2,Minimize2} from 'lucide-react'
 import {API_BASE,getFreshToken} from '../../lib/api.js'
 
-function publicUrl(raw){
+export function publicUrl(raw){
   try {
     const u=new URL(raw)
-    if(u.protocol!=='https:'||u.username||u.password||!u.hostname.includes('.')||
-      /(^|\.)localhost$|\.local$|\.internal$|^\d+\./i.test(u.hostname)||u.origin===location.origin) return null
+    if(u.protocol!=='https:'||u.username||u.password||u.port||!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname)||
+      /(^|\.)(localhost|local|internal|test|invalid|arpa|onion)$/i.test(u.hostname)||u.origin===location.origin) return null
     return u.href
   } catch {return null}
 }
@@ -114,13 +114,13 @@ export default function NaradBrowser({close,attach,search,manual,takeControl,bri
     setTabs(old=>[...old.slice(-5),tab]);setActive(tab.id)
   }
   useEffect(()=>{
-    if(session && search && !manual && last.current!==search){
+    if(session && search?.value && !manual && last.current!==search){
       last.current=search
       add(search)
     }
   },[search,session,manual])
-  return <aside className={'nb'+(full?' nb-full':'')} aria-label="Narad browser">
-    <nav><Globe/> Narad’s browser
+  return <aside className={'nb'+(full?' nb-full':'')} aria-label="Naarad browser">
+    <nav><Globe/> Naarad’s browser
       <button aria-label="New browser tab" disabled={!session||tabs.length>=6} onClick={()=>add()}><Plus/></button>
       <button aria-label={full?'Restore split view':'Expand browser'} onClick={()=>setFull(!full)}>{full?<Minimize2/>:<Maximize2/>}</button>
       <button aria-label="Close browser" onClick={close}><X/></button></nav>
@@ -128,14 +128,16 @@ export default function NaradBrowser({close,attach,search,manual,takeControl,bri
     {!session?<section className="nb-connect">
       <div>{connecting&&<i className="nb-dots" aria-hidden="true"/>}{lotus}</div>
       {connecting?<h3 role="status">Connecting to browser…</h3>:<>
-        <h3>Browse with Narad</h3>
-        <p>Start a private Chromium session with your Codeva account. Narad can open public sites and scroll at your request. Take over anytime.</p>
+        <h3>Browse with Naarad</h3>
+        <p>Start a private Chromium session with your Codeva account. Naarad can open public sites and scroll at your request. Take over anytime.</p>
+        {search?.url && publicUrl(search.url) && <p>Ready to open <a href={publicUrl(search.url)} target="_blank" rel="noopener noreferrer">{new URL(search.url).hostname} ↗</a></p>}
+        {search?.results?.length>0 && <ul>{search.results.map((r,i)=>publicUrl(r.url)&&<li key={i}><a href={publicUrl(r.url)} target="_blank" rel="noopener noreferrer">{r.title}</a></li>)}</ul>}
         <button className="nr-accent" onClick={connect}>Connect browser</button>
         <small>Closes after 2 minutes idle or 10 minutes total. Cookies are discarded.</small>
       </>}
     </section>:<>
-    <div className="nb-control"><span>{manual?'You control this browser':'Narad has control'}</span>
-      <button aria-pressed={manual} disabled={changing} onClick={toggle}>{manual?'Let Narad browse':'Take over'}</button>
+    <div className="nb-control"><span>{manual?'You control this browser':'Naarad has control'}</span>
+      <button aria-pressed={manual} disabled={changing} onClick={toggle}>{manual?'Let Naarad browse':'Take over'}</button>
     </div>
     <div className="nb-tabs">{tabs.map(t=><div key={t.id} data-active={active===t.id}>
       <button aria-pressed={active===t.id} onClick={()=>setActive(t.id)}>{t.name}</button>

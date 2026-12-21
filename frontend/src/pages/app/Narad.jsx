@@ -20,7 +20,7 @@ async function profile(patch) {
     body:patch?JSON.stringify(patch):undefined,cache:'no-store'})
   if(!res.ok) throw new Error('Your changes could not be synced. Please try again.')
   const data=await res.json()
-  return {name:data.narad_name || 'Narad',setup:!!data.narad_setup,reminders:data.narad_reminders || [],
+  return {name:data.narad_name && data.narad_name!=='Narad' ? data.narad_name : 'Naarad',setup:!!data.narad_setup,reminders:data.narad_reminders || [],
     first:(data.nickname||data.display_name||'').split(' ')[0]}
 }
 
@@ -50,10 +50,10 @@ function CallTimings({data}){
     {items.map(([label,value])=>Number.isFinite(value)?<small key={label}>{label} {value} ms</small>:null)}
   </div>
 }
-export default function Narad({timings,testCall,bridge,webResult,manual,takeControl,clearBrowser,reset,inCall,busy,muted,clock,turns,transcript,scroll,call,hangup,mute,interrupt,send,back,status,error,starting,micAllowed}){
+export default function Naarad({timings,testCall,bridge,webResult,manual,takeControl,clearBrowser,reset,inCall,busy,muted,clock,turns,transcript,scroll,call,hangup,mute,interrupt,send,back,status,error,starting,micAllowed}){
   const [stage,setStage]=useState('loading')
-  const [account,setAccount]=useState({name:'Narad',reminders:[]})
-  const [name,setName]=useState('Narad')
+  const [account,setAccount]=useState({name:'Naarad',reminders:[]})
+  const [name,setName]=useState('Naarad')
   const [draft,setDraft]=useState('')
   const [notice,setNotice]=useState('')
   const [saving,setSaving]=useState(false)
@@ -138,15 +138,15 @@ export default function Narad({timings,testCall,bridge,webResult,manual,takeCont
     <header><button onClick={back}><ArrowLeft size={17}/> Voice</button>
       <div><Link aria-label="Voice settings" to="/chat?settings=voice"><SlidersHorizontal size={18}/></Link>
         {stage==='chat'&&<>
-        <button aria-label="Narad menu" aria-expanded={menu} onClick={()=>{setMenu(!menu);setAdvanced(false);setTools(false)}}><Ellipsis size={18}/></button>
-        <button aria-label="Open Narad browser" aria-pressed={browser} onClick={()=>{if(browser)clearBrowser();setBrowser(!browser);setMenu(false)}}><PanelRight size={18}/></button>
+        <button aria-label="Naarad menu" aria-expanded={menu} onClick={()=>{setMenu(!menu);setAdvanced(false);setTools(false)}}><Ellipsis size={18}/></button>
+        <button aria-label="Open Naarad browser" aria-pressed={browser} onClick={()=>{if(browser)clearBrowser();setBrowser(!browser);setMenu(false)}}><PanelRight size={18}/></button>
         <button aria-label="Reminders and preferences" aria-expanded={tools} onClick={()=>{setMenu(false);setTools(!tools)}}><Bell size={17}/>{reminders.length||''}</button>
         {!inCall&&micAllowed&&!paused&&<button className="nr-accent" disabled={starting} onClick={()=>{chime();call()}}><Phone size={16}/>{starting?'Connecting…':'Start call'}</button>}</>}
       </div></header>
     {stage!=='chat'?<section className="nr-intro">
       <Lotus busy={stage==='loading'}/>
       {stage==='loading'?<p>Opening your companion…</p>:stage==='hello'?<>
-        <small>PERSONAL COMPANION</small><h1>Meet Narad</h1>
+        <small>PERSONAL COMPANION</small><h1>Meet Naarad</h1>
         <p>Bring a question, a deadline or a messy list. Talk it through and choose what to do first.</p>
         <label>Companion name<input value={name} onChange={e=>setName(e.target.value)} maxLength={32}/></label>
         <button className="nr-accent" disabled={!name.trim()} onClick={()=>setStage('context')}>Continue <ChevronRight size={17}/></button>
@@ -162,7 +162,7 @@ export default function Narad({timings,testCall,bridge,webResult,manual,takeCont
       {menu&&<><button className="nr-dismiss" aria-label="Close menu" onClick={()=>setMenu(false)}/>
         <nav className="nr-options" aria-label="Companion actions">
           <a href="/narad" target="_blank" rel="noopener noreferrer" onClick={()=>setMenu(false)}><ExternalLink/>Open in new window</a>
-          <button onClick={()=>{setBrowser(true);setMenu(false)}}><PanelRight/>Open Narad’s browser</button>
+          <button onClick={()=>{setBrowser(true);setMenu(false)}}><PanelRight/>Open Naarad’s browser</button>
           <button disabled={starting} onClick={()=>{if(!paused){hangup();clearBrowser();setBrowser(false)}setPaused(!paused);setMenu(false)}}>{paused?<Play/>:<Pause/>}{paused?'Resume':'Pause'}</button>
           <button onClick={()=>{localStorage.setItem('narad_sound',sounds?'off':'on');setSounds(!sounds);if(!sounds)chime()}}>{sounds?<Volume2/>:<VolumeX/>}Sounds {sounds?'on':'off'}</button>
           <button aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}><SlidersHorizontal/>Advanced <ChevronRight/></button>
@@ -170,13 +170,13 @@ export default function Narad({timings,testCall,bridge,webResult,manual,takeCont
           <button className="nr-danger" onClick={()=>{setConfirm(true);setMenu(false)}}><Trash2/>Delete companion</button></>}
         </nav></>}
       {confirm&&<section className="nr-options" role="alertdialog" aria-label="Delete companion">
-        <p>Clear this conversation, saved name and all Narad reminders? This cannot be undone.</p>
+        <p>Clear this conversation, saved name and all Naarad reminders? This cannot be undone.</p>
         <button disabled={saving} onClick={()=>setConfirm(false)}>Cancel</button>
         <button disabled={saving} className="nr-danger" onClick={async()=>{
-          if(await save({narad_setup:false,narad_name:'Narad',narad_reminders:[]})){
-            restart();setFiles(false);setName('Narad');setStage('hello')
+          if(await save({narad_setup:false,narad_name:'Naarad',narad_reminders:[]})){
+            restart();setFiles(false);setName('Naarad');setStage('hello')
           }
-        }}>Delete Narad</button>{notice&&<p role="alert">{notice}</p>}
+        }}>Delete Naarad</button>{notice&&<p role="alert">{notice}</p>}
       </section>}
       <section className="nr-chat">
         <div className="nr-id"><Lotus busy={busy||inCall}/><button onClick={()=>{setMenu(false);setTools(!tools)}}>{account.name} <ChevronRight size={14}/></button></div>
@@ -198,7 +198,7 @@ export default function Narad({timings,testCall,bridge,webResult,manual,takeCont
         {busy&&<button className="nr-stop" onClick={interrupt}>{status} · Stop</button>}
         {context&&<details><summary>{context.name} · Review attached excerpt</summary><pre>{context.text}</pre><button onClick={()=>setContext(null)}>Remove</button></details>}
         <form onSubmit={submit}>{files&&<label aria-label="Attach context" title="Attach a note"><Paperclip size={18}/><input type="file" onChange={upload} accept=".txt,.md,.ics"/></label>}
-          <input disabled={paused} aria-label="Message Narad" placeholder="Send a message" value={draft} maxLength={context?500:1500} onChange={e=>setDraft(e.target.value)}/>
+          <input disabled={paused} aria-label="Message Naarad" placeholder="Send a message" value={draft} maxLength={context?500:1500} onChange={e=>setDraft(e.target.value)}/>
           <button className="nr-accent" aria-label="Send message" disabled={paused||!draft.trim()||starting}><ArrowUp size={19}/></button>
         </form>
       </section>

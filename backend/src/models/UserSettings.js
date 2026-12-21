@@ -30,7 +30,7 @@ const userSettingsSchema = new mongoose.Schema({
   chat_font: { type: String, default: 'inter' },
   voice: { type: String, default: 'ava' },
   narad_setup: { type: Boolean, default: false },
-  narad_name: { type: String, trim:true, maxlength:32, default:'Narad' },
+  narad_name: { type: String, trim:true, maxlength:32, default:'Naarad' },
   narad_reminders: { type:[String], default:[] },
   voice_speed: { type: String, default: 'normal' },
   notifications_responses: { type: Boolean, default: true },

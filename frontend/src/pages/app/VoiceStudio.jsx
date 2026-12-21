@@ -38,9 +38,9 @@ export default function VoiceStudio(){
         <Link to="/voice-chat">Open voice chat <ArrowUpRight size={18}/></Link>
       </section>
       <section><small>02 / PERSONAL COMPANION</small>
-        <Lotus/><h2>Meet Narad</h2>
+        <Lotus/><h2>Meet Naarad</h2>
         <p>Talk through a plan, share a note or keep track of a deadline. Switch between messages and calls in the same conversation.</p>
-        <Link to="/narad">Open Narad <ArrowUpRight size={18}/></Link>
+        <Link to="/narad">Open Naarad <ArrowUpRight size={18}/></Link>
       </section>
     </div>
   </main>

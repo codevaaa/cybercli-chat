@@ -63,7 +63,11 @@ export function NewTabScreen({ initialModel, initialUrl, onConsumed, onPreview, 
     let previous = ''
     const update = () => {
       const { x,y,width,height } = target.getBoundingClientRect()
-      const blocked = !width || !height || document.querySelector('.cx-shell-host[data-hidden=true],[role=dialog],[role=alertdialog],.cx-overlay,.cx-popover,.cx-drawer-backdrop,.cx-panel-overlay,.cx-palette')
+      // The classic workbench can keep a first-run dialog mounted under display:none.
+      // Only overlays with a rendered box should obscure the native browser view.
+      const blocked = !width || !height || target.closest('.cx-shell-host[data-hidden=true]') ||
+        Array.from(document.querySelectorAll('[role=dialog],[role=alertdialog],.cx-overlay,.cx-popover,.cx-drawer-backdrop,.cx-panel-overlay,.cx-palette'))
+          .some(el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
       const rect: [number,number,number,number] | null = blocked ? null : [x,y,width,height]
       const key = JSON.stringify(rect)
       if (key === previous) return
@@ -73,7 +77,7 @@ export function NewTabScreen({ initialModel, initialUrl, onConsumed, onPreview, 
     const resize = new ResizeObserver(update)
     const overlays = new MutationObserver(update)
     resize.observe(target)
-    overlays.observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['data-hidden','style','class']})
+    overlays.observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['data-hidden','style','class','hidden','open']})
     window.addEventListener('resize', update)
     update()
     return () => {

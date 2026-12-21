@@ -1,7 +1,8 @@
 import { speechLocale } from '../../lib/languages.js'
 import { useState, useEffect, useRef, useCallback } from 'react'
-import {searchNarad} from './NaradBrowser'
-import Narad, {Lotus} from './Narad'
+import {browserIntent} from '../../lib/naaradCommands.js'
+import {publicUrl,searchNarad} from './NaradBrowser'
+import Naarad, {Lotus} from './Narad'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Settings, Phone, Paperclip, ArrowUp, Mic, MicOff, PhoneOff, Check, Download, AudioLines } from 'lucide-react'
 import tts from '../../lib/tts.js'
@@ -220,7 +221,7 @@ export default function VoiceChatPage() {
       if (currentProvider === 'auto') updateVoice(selectedVoice.id)
       return
     }
-    // Keep Narad independent of the saved narrator and speed in chat.
+    // Keep Naarad independent of the saved narrator and speed in chat.
     const {currentVoice,currentSpeed}=tts
     tts.setVoice('gemini_male_1')
     tts.setSpeed(0.93)
@@ -312,15 +313,14 @@ export default function VoiceChatPage() {
       if (controller.signal.aborted) return
       if (!token) throw new Error('Session expired')
       const messages = messagesRef.current.map(({role,content})=>({role,content}))
-      const query=companion && !userText.includes('\n') && /^(?:search for|search the web for|web search|\/search|खोजो|सर्च करो)\s+(.{1,500})$/i.exec(userText)?.[1]
-      const open=companion && /^(?:open (?:search )?result (?:number )?([1-6]|one|two|three|four|five|six)|(?:नतीजा|रिजल्ट|रिज़ल्ट) ([1-6]|एक|दो|तीन|चार|पाँच|छह) खोलो)[.!।]?$/i.exec(userText)
+      const {query,open,link,movement,address,panel}=companion?browserIntent(userText):{}
       const control=browserControl.current
-      const movement=companion && /^(scroll down|scroll up|go back|go forward|reload page|नीचे करो|ऊपर करो|पीछे जाओ)[.!।]?$/i.exec(userText)?.[1]?.toLowerCase()
-      const address=companion && /^(?:open|खोलो)\s+(?:https:\/\/)?([a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?)$/i.exec(userText)?.[1]
-      const link=companion && /^(?:open link|follow link|लिंक खोलो)\s+(.{1,100}?)\.?$/i.exec(userText)?.[1]
-      if(open || link || movement || address || (query && control.manual)){
-        let answer='Browser control is yours. Select Let Narad browse to use voice commands.'
-        if(!control.manual && link){
+      if(panel || open || link || movement || address || (query && control.manual)){
+        let answer='Browser control is yours. Select Let Naarad browse to use voice commands.'
+        if(!control.manual && panel){
+          setWebResult({panel:true})
+          answer='Which site should I open? Tell me its name or address.'
+        }else if(!control.manual && link){
           const ok=await bridge.current?.({type:'link',text:link,agent:true})
           if(controller.signal.aborted)return
           answer=ok?'Opened the link.':'I couldn’t open that link. Try its exact name or take over.'
@@ -330,9 +330,9 @@ export default function VoiceChatPage() {
           if(controller.signal.aborted)return
           answer=ok?'Done.':'Open a page in the connected browser first, then try again.'
         }else if(!control.manual && address){
-          const url='https://'+address
-          setWebResult({url,value:url})
-          answer=bridge.current?'Opening the site.':'Check the browser panel to continue.'
+          const url=publicUrl('https://'+address)
+          if(url)setWebResult({url,value:url})
+          answer=!url?'Please choose a public HTTPS site.':bridge.current?'Opening the site.':'Select Connect browser to continue, or open the link in a new tab.'
         }else if(!control.manual){
           const number=(open[1]||open[2]).toLowerCase()
           const index=Number(number)||1+['one','two','three','four','five','six','एक','दो','तीन','चार','पाँच','छह'].indexOf(number)%6
@@ -806,7 +806,7 @@ export default function VoiceChatPage() {
       if(document.hidden && (liveController.current || inCall)){
         handleEndSession()
         setInput('text')
-        setError('Call ended when Narad was hidden. Start a new call to reconnect.')
+        setError('Call ended when Naarad was hidden. Start a new call to reconnect.')
       }
     }
     document.addEventListener('visibilitychange',hide)
@@ -849,7 +849,7 @@ export default function VoiceChatPage() {
       if(activity!==callActivity.current || mutedRef.current || isProcessingRef.current || tts.isPlaying || stepRef.current!=='active') return
       const hindi=/^hi/i.test(localStorage.getItem('user_language')||'hi')
       const content=greeting
-        ? (hindi?'नमस्ते! मैं नारद हूँ। आज आप कैसे हैं?':'Hi, it’s Narad. How are you today?')
+        ? (hindi?'नमस्ते! मैं नारद हूँ। आज आप कैसे हैं?':'Hi, it’s Naarad. How are you today?')
         : (hindi?'मैं सुन रहा हूँ। आप आराम से बोलिए।':'I’m here. Take your time.')
       activity.pending=greeting?{greeting:true}:null
       setTurns(old=>[...old.slice(-199),{role:'assistant',content}])
@@ -878,7 +878,7 @@ export default function VoiceChatPage() {
     setInput('text')
     setCompanion(true)
   }
-  if(companion) return <Narad timings={timings} testCall={testCall} bridge={bridge} inCall={inCall&&active} busy={busy} clock={duration} muted={muted}
+  if(companion) return <Naarad timings={timings} testCall={testCall} bridge={bridge} inCall={inCall&&active} busy={busy} clock={duration} muted={muted}
     webResult={webResult} manual={manual} takeControl={takeControl} clearBrowser={clearBrowser} reset={()=>{handleEndSession();clearBrowser();setTurns([]);messagesRef.current=[];setError(null);setInput('text')}}
     status={statusLabel} transcript={transcript} scroll={scroll} turns={turns} error={error} starting={starting} micAllowed={micAllowed&&(canLive||browserInput)}
     back={()=>{clearBrowser();handleEndSession();if(location.pathname==='/narad'||location.search)navigate('/voice-chat',{replace:true});setInCall(false);setCompanion(false);setInput(micAllowed?callMode:'text');setTurns([]);messagesRef.current=[];setError(null)}}
@@ -898,7 +898,7 @@ export default function VoiceChatPage() {
     {!active?<section className="vc-home">
       <div className="vc-modes">
         <button aria-pressed="true"><AudioLines size={16}/> Voice chat</button>
-        <button onClick={enterCompanion}><Lotus/> Narad <small>New</small></button>
+        <button onClick={enterCompanion}><Lotus/> Naarad <small>New</small></button>
       </div>
       <div className="vc-art"><VoiceSphere isActive={false} orbColors={selectedVoice.orbColors}/></div>
       <h2>Talk with {selectedVoice.label}</h2>

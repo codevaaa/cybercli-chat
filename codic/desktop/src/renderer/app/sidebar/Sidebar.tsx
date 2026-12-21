@@ -1,3 +1,4 @@
+import './shortcuts.css'
 import { naradUrl } from '../../../shared/narad'
 import { projectIconColor } from '../dialogs/dialogLogic'
 import { useEffect, useMemo, useState } from 'react'
@@ -108,13 +109,26 @@ export function Sidebar({ activeThreadId, onNavigate, drawer, onClose, onDialog 
       </div>
       <div className="cx-sidebar-top">
         <button type="button" className="cx-button primary cx-new" onClick={() => { onNavigate('#/new'); if (drawer) onClose() }}><Icon name="compose" size={16}/>New chat</button>
-        <button type="button" className="cx-icon-button" title="Workspace shortcuts" aria-label="Workspace shortcuts" aria-expanded={links} onClick={() => setLinks(!links)}><Icon name="more"/></button>
         {drawer && <button type="button" className="cx-link" aria-label="Close sidebar" onClick={onClose}>&times;</button>}
       </div>
-      <button type="button" className="cx-link" style={{display:'flex',gap:9,alignItems:'center',padding:'8px 14px'}} title="Talk, plan and search with Narad in a new tab" onClick={()=>{
-        window.dispatchEvent(new CustomEvent('codic-open-url',{detail:naradUrl}))
-        if(drawer)onClose()
-      }}><Icon name="spark" size={16}/>Narad</button>
+      <div className="cx-shortcuts">
+        <button type="button" title="Talk, plan and browse with Naarad" onClick={()=>{
+          window.dispatchEvent(new CustomEvent('codic-open-url',{detail:naradUrl}))
+          if(drawer)onClose()
+        }}><Icon name="pet" size={17}/>Naarad</button>
+        {[
+          ['Space', 'folder', '#/projects'],
+          ['Code Review', 'branch', '#/pull-requests'],
+          ['Plugins', 'spark', '#/plugins'],
+        ].map(([label,icon,hash]) => <button type="button" key={hash}
+          aria-current={window.location.hash===hash?'page':undefined}
+          onClick={()=>{onNavigate(hash); if(drawer)onClose()}}>
+          <Icon name={icon} size={17}/>{label}
+        </button>)}
+        <button type="button" title="Workspace shortcuts" aria-expanded={links} onClick={()=>setLinks(!links)}>
+          <Icon name="more" size={17}/>More
+        </button>
+      </div>
       {searchOpen && <input autoFocus onKeyDown={e => { if(e.key === 'Escape') { setSearch(''); setSearchOpen(false) } }} id="cx-sidebar-search" className="cx-input cx-sidebar-search" type="search" aria-label="Search chats" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />}
       <div className="cx-sidebar-scroll">
         {error && signedIn && <p className="cx-notice">{error}</p>}

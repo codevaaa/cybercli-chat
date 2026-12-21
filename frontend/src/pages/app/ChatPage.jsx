@@ -1576,7 +1576,7 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
       })}
       <Row label="Playback speed"><Pills options={['Slow','Normal','Fast'].map(label=>({label,value:label.toLowerCase()}))} value={settings.voice_speed || 'normal'} onChange={v=>patchSetting('voice_speed',v)}/></Row>
       <Row label="Voice input" desc="Allow microphone controls in voice chat."><Toggle value={settings.voice_input!==false} onChange={v=>patchSetting('voice_input',v)}/></Row>
-      <Row label="Voice studio" desc="Listen to a sample or talk with Narad."><Link className="cv-pref-action" to="/voice">Open <ArrowRight size={14}/></Link></Row>
+      <Row label="Voice studio" desc="Listen to a sample or talk with Naarad."><Link className="cv-pref-action" to="/voice">Open <ArrowRight size={14}/></Link></Row>
     </div>,
     general: (
       <div className="space-y-4">

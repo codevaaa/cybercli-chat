@@ -135,7 +135,7 @@ export function installBrowserTabs(authorize: (event: Electron.IpcMainInvokeEven
           const frame=sender.mainFrame
           asking.add(sender)
           void dialog.showMessageBox(tab.owner,{
-            type:'question',title:'Narad voice call',message:'Allow the microphone for this Narad call?',
+            type:'question',title:'Naarad voice call',message:'Allow the microphone for this Naarad call?',
             detail:'Codeva processes speech online. End the call to stop recording.',
             buttons:['Cancel','Allow microphone'],defaultId:0,cancelId:0,
           }).then(({response})=>response===1 && eligible() && sender.mainFrame===frame)
