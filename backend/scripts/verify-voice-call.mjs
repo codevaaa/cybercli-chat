@@ -40,6 +40,8 @@ const server=createServer(app)
 const asr=new WebSocketServer({port:0,host:'127.0.0.1'})
 await once(asr,'listening')
 const live=installLiveVoice(server,()=>new WebSocket('ws://127.0.0.1:'+asr.address().port))
+let delayTicket=false,finishTurn=null
+const phrases=[]
 let active, frames=0, persona='', played=[], sent=0, mistakes=[], lastHistory=[]
 asr.on('connection',ws=>{
   active=ws
@@ -61,6 +63,7 @@ global.fetch=async (url,options)=>{
   const body=JSON.parse(options.body)
   assert.equal(body.format,'pcm')
   played.push(body.reference_id)
+  phrases.push(body.text)
   return new Response(new ReadableStream({
     start(out){
       out.enqueue(new Uint8Array(24000))
@@ -88,6 +91,10 @@ app.post('/api/v1/coder/web-search',(req,res)=>res.json({results:[
 ]}))
 app.get('/api/v1/settings',(_,res)=>res.json(prefs))
 app.patch('/api/v1/settings',(req,res)=>{Object.assign(prefs,req.body);res.json(prefs)})
+app.post('/api/v1/tts/live-ticket',(_,res,next)=>{
+  if(!delayTicket)return next()
+  setTimeout(()=>{if(!res.destroyed)next()},950)
+})
 app.use('/api/v1/tts',(await import('../src/routes/tts.routes.js')).default)
 app.post('/api/v1/completions',(req,res)=>{
   assert.equal(req.body.purpose,'voice')
@@ -97,6 +104,12 @@ app.post('/api/v1/completions',(req,res)=>{
   sent++
   res.type('text/event-stream')
   const event='data: {"type":"token","content":"Welcome back!"}'
+  if(lastHistory.at(-1)==='Tell me more'){
+    const token=content=>'data: '+JSON.stringify({type:'token',content})+'\n\n'
+    res.write(token('Let us start with a short walk outside and then we can plan '))
+    finishTurn=()=>res.end(token('your evening.')+'data: [DONE]\n\n')
+    return
+  }
   // A proxy can leave the connection open after DONE or close without a final newline.
   if (sent===4) res.write(event+'\n\ndata: [DONE]\n\n')
   else if (sent===5) res.end(event)
@@ -155,7 +168,7 @@ try {
       return gain
     }
     const start=AudioBufferSourceNode.prototype.start
-    AudioBufferSourceNode.prototype.start=function(...args){window.lastSpeed=this.playbackRate.value;window.started++;return start.apply(this,args)}
+    AudioBufferSourceNode.prototype.start=function(...args){window.lastSpeed=this.playbackRate.value;window.firstPcm??=performance.now();window.started++;return start.apply(this,args)}
   })
   const button=name=>page.getByRole('button',{name,exact:true})
   const shot=name=>process.env.VOICE_SHOTS && page.screenshot({path:path.join(process.env.VOICE_SHOTS,name+'.png'),fullPage:true})
@@ -231,16 +244,31 @@ try {
   await button('Send message').click()
   await page.getByText('Welcome back!',{exact:true}).waitFor()
   assert.equal(persona,'Narad')
-  await page.evaluate(()=>{window.useTone=true})
+  delayTicket=true
+  const beforeCall=active
+  await page.evaluate(()=>{window.useTone=true;window.firstPcm=null;window.lastSpeed=0})
+  await button('Start call').evaluate(button=>button.addEventListener('click',()=>{window.tap=performance.now()},{once:true}))
   await button('Start call').click()
   await page.getByText(/मैं नारद हूँ|it’s Narad/).waitFor()
   await page.waitForFunction(()=>window.lastSpeed>0 && window.lastSpeed<1)
   assert.equal(played.at(-1),'Madhav')
+  const elapsedMs=await page.evaluate(()=>Math.round(window.firstPcm-window.tap))
+  console.log('Narad click to first scheduled PCM (simulated TTS, 950ms ticket delay):',elapsedMs,'ms')
+  assert.ok(elapsedMs<950 && active===beforeCall)
+  delayTicket=false
   const stopped=await page.evaluate(()=>{window.say();return window.stopped})
   await page.waitForFunction(n=>window.stopped>n,stopped,{timeout:1200})
+  await page.locator('.nr-call').getByText(/Listening/).waitFor()
+  const phraseStart=phrases.length
+  const scheduled=await page.evaluate(()=>window.started)
   active.send(encode({type:'committed',turn_index:0,text:'Tell me more',user_turn:true}))
   await page.getByText('Tell me more',{exact:true}).waitFor()
+  await page.waitForFunction(n=>window.started>n,scheduled,{timeout:2500})
+  assert.ok(phrases[phraseStart].startsWith('Let us start'))
+  finishTurn()
+  await page.getByText(/we can plan your evening/).waitFor()
   await page.getByText(/मैं सुन रहा हूँ|Take your time/).waitFor({timeout:21000})
+  assert.equal(phrases.slice(phraseStart,phraseStart+2).join(' '),'Let us start with a short walk outside and then we can plan your evening.')
   await button('Mute').click()
   await button('Unmute').click()
   await shot('narad-mobile-call')

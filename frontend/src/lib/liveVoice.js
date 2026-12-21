@@ -55,7 +55,7 @@ export function detectTurns(onSpeech,onTurn) {
 export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,onError,onSending,onActivity=()=>{}}) {
   const ctx = new AudioContext({sampleRate:16000})
   const leadIn=[]
-  let loudFrames=0
+  let loudFrames=0,earlySpeech=false
   // Local speech onset cuts off playback before the server can return partial text.
   // Do not discard these frames. STT still needs the first syllable.
   function monitor(frame){
@@ -64,7 +64,10 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
     for(const s of samples)sum+=s*s
     const threshold=speaking?0.032:0.018
     loudFrames=sum>samples.length*(32768*threshold)**2 ? loudFrames+1 : 0
-    if(loudFrames>=3)onActivity()
+    if(loudFrames>=3){
+      onActivity()
+      if(mode==='connecting')earlySpeech=true
+    }
     if(loudFrames===3 && mode!=='gemini')onInterrupt()
   }
   let mic, node, socket, timer, muted=false, mode='connecting', pending, speaking=false
@@ -113,7 +116,7 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
       const token=await getFreshToken()
       if (!token) throw new Error('Sign in to use voice chat.')
       return fetch(API_BASE+'/tts/live-ticket',{
-        method:'POST',headers:{Authorization:'Bearer '+token},signal:AbortSignal.any([signal,AbortSignal.timeout(4500)])
+        method:'POST',headers:{Authorization:'Bearer '+token},signal:AbortSignal.any([signal,AbortSignal.timeout(2600)])
       })
     })()
     ticketRequest.catch(()=>{}) // Permission prompts can outlast the request.
@@ -132,47 +135,60 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
         socket.send(muted ? new ArrayBuffer(1280) : data)
       } else if (!muted && mode==='connecting') {
         leadIn.push(data)
-        if (leadIn.length>140) leadIn.shift()
+        // The live bridge permits a 64 kB initial burst. Keep 320 ms of
+        // silence and preserve the whole utterance via HTTP if setup is slow.
+        if(!earlySpeech && leadIn.length>8)leadIn.shift()
+        if(leadIn.length>=40 && socket?.readyState===1)fallback()
+        if(leadIn.length>140)leadIn.shift()
       } else if (mode==='gemini' && !muted) detector.push(data)
     }
     ctx.createMediaStreamSource(mic).connect(node).connect(ctx.destination)
-    const response=await ticketRequest.catch(err=>{
-      if (err.name==='TimeoutError'||err.name==='TypeError') return null
-      throw err
-    })
-    signal.throwIfAborted()
-    if (!response || response.status===404 || response.status>=500) fallback()
-    else {
-      if (!response.ok) throw new Error('Could not open live input. Check your sign-in or try again later.')
-      const {ticket}=await response.json()
+    // Mic capture is already armed. Play the greeting and allow hangup while
+    // the ticket and WebSocket settle. The lead-in preserves early replies.
+    async function connect(){
+      const response=await ticketRequest.catch(err=>{
+        if (err.name==='TimeoutError'||err.name==='TypeError') return null
+        throw err
+      })
       signal.throwIfAborted()
-      const url=new URL(API_BASE+'/tts/live',window.location.href)
-      url.protocol=url.protocol==='https:'?'wss:':'ws:'
-      socket=new WebSocket(url)
-      timer=setTimeout(fallback,5400)
-      socket.onopen=()=>{if (!signal.aborted && mode==='connecting') socket.send(ticket)}
-      socket.onclose=fallback
-      socket.onmessage=({data})=>{
-        if (signal.aborted || mode==='gemini') return
-        const msg=JSON.parse(data)
-        if (msg.type==='ready') {
-          clearTimeout(timer)
-          mode='fish'
-          if (!muted) for (const frame of leadIn) socket.send(frame)
-          leadIn.length=0
-          if (muted) control('mute')
-          if (speaking) control('speaking')
-          onMode(mode)
-        } else if (!muted) {
-          if (msg.type==='interrupt') onInterrupt()
-          if (msg.type==='draft') onDraft(msg.text)
-          if (msg.type==='final') { onDraft(''); if (msg.text) onTurn(msg.text) }
+      if (!response || response.status===404 || response.status>=500) fallback()
+      else {
+        if (!response.ok) throw new Error('Could not open live input. Check your sign-in or try again later.')
+        const {ticket}=await response.json()
+        signal.throwIfAborted()
+        const url=new URL(API_BASE+'/tts/live',window.location.href)
+        url.protocol=url.protocol==='https:'?'wss:':'ws:'
+        socket=new WebSocket(url)
+        timer=setTimeout(fallback,2900)
+        socket.onopen=()=>{if (!signal.aborted && mode==='connecting') socket.send(ticket)}
+        socket.onclose=fallback
+        socket.onmessage=({data})=>{
+          if (signal.aborted || mode==='gemini') return
+          const msg=JSON.parse(data)
+          if (msg.type==='ready') {
+            if(leadIn.length>=40)return fallback()
+            clearTimeout(timer)
+            mode='fish'
+            if (!muted) for (const frame of leadIn) socket.send(frame)
+            leadIn.length=0
+            if (muted) control('mute')
+            if (speaking) control('speaking')
+            onMode(mode)
+          } else if (!muted) {
+            if (msg.type==='interrupt') onInterrupt()
+            if (msg.type==='draft') onDraft(msg.text)
+            if (msg.type==='final') { onDraft(''); if (msg.text) onTurn(msg.text) }
+          }
         }
       }
     }
+    void connect().catch(()=>{
+      if(!signal.aborted)onError('Live input could not connect. Check your sign-in and try again.',true)
+    })
     return {
       mute(value) {
         loudFrames=0
+        earlySpeech=false
         muted=value
         leadIn.length=0
         mic.getTracks().forEach(track=>{track.enabled=!value})

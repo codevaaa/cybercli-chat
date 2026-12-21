@@ -9,8 +9,8 @@ export async function startBrowser(){
     apiKey:process.env.E2B_API_KEY.trim(),
     timeoutMs:600000,secure:true,
     network:{allowPublicTraffic:false,denyOut:[
-      '0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16',
-      '172.16.0.0/12','192.168.0.0/16','198.18.0.0/15','224.0.0.0/4','240.0.0.0/4',
+      '10.0.0.0/8','100.64.0.0/10','169.254.0.0/16',
+      '172.16.0.0/12','192.168.0.0/16','198.18.0.0/15',
     ]},
   })
   let pending,closed=false,buffer=''
@@ -46,7 +46,7 @@ export async function startBrowser(){
     phase='dependencies'
     await vm.commands.run('npm install --prefix /tmp --ignore-scripts --no-audit --no-fund --fetch-retries=1 node-linux-x64@22.22.0 playwright-core@1.63.0 @sparticuz/chromium@153.0.0',{timeoutMs:45000})
     phase='launch'
-    const ready=receive(20000)
+    const ready=receive(27000)
     ready.catch(()=>{})
     const child=await vm.commands.run('/tmp/node_modules/node-linux-x64/bin/node /tmp/narad.mjs',{
       background:true,stdin:true,retainOutput:false,onStdout:output,timeoutMs:600000,

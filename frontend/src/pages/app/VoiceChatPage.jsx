@@ -244,12 +244,14 @@ export default function VoiceChatPage() {
     let fullReply = ''
     let spokenUpTo = 0
 
+    let firstChunkAt
     // Sentence-boundary splitter — speaks each sentence as soon as it arrives
     const speakNextSentence = (text, flush = false) => {
       const segment = text.slice(spokenUpTo)
+      firstChunkAt??=performance.now()
       // Begin playback on the first substantial clause while later tokens arrive.
       const re = spokenUpTo === 0
-        ? /[.!?।]+(?:\s|$)|(?<=.{24})[,;:]\s/g
+        ? /[.!?।]+(?:\s|$)|(?<=.{16})[,;:]\s/g
         : /[.!?।]+(?:\s|$)/g
       let match
       let lastEnd = 0
@@ -259,6 +261,14 @@ export default function VoiceChatPage() {
         const clean = sentence.replace(/[*_`#\[\]]/g, '').trim()
         if (clean) speak(clean)
         lastEnd = match.index + match[0].length
+      }
+      // A long first sentence should not block audio until its final full stop.
+      if (!flush && !lastEnd && !spokenUpTo && (segment.length>=56 || performance.now()-firstChunkAt>=240)){
+        const boundary=/^(\s*(?:\S+\s+){5,9})/u.exec(segment)?.[1]
+        if(boundary && boundary.trim().length>=18){
+          const clean=boundary.replace(/[*_\x60#\[\]]/g,'').trim()
+          if(clean){speak(clean);lastEnd=boundary.length}
+        }
       }
       if (flush) {
         const tail = segment.slice(lastEnd).replace(/[*_`#\[\]]/g, '').trim()
@@ -767,7 +777,7 @@ export default function VoiceChatPage() {
   },[companion,inCall,handleEndSession])
 
   // ── Status label ─────────────────────────────────────────────────────────
-  const statusLabel = input==='live' && liveMode==='connecting' ? 'Connecting microphone…'
+  const statusLabel = input==='live' && liveMode==='connecting' && !isPlaying ? 'Connecting…'
     : capture === 'sending' ? 'Transcribing…'
     : capture === 'requesting' ? 'Waiting for microphone…'
     : isPlaying && !ttsLoading
@@ -787,7 +797,7 @@ export default function VoiceChatPage() {
   const clock=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')
   const animate=active && !reduced && (isListening || isPlaying || isProcessing)
   const busy=isProcessing || ttsLoading || isPlaying
-  const connected=companion && inCall && active && (input!=='live'||liveMode!=='connecting')
+  const connected=companion && inCall && active
   useEffect(()=>{
     const activity=callActivity.current
     if(!activity || !connected || muted || busy || capture!=='idle' || transcript || error) return

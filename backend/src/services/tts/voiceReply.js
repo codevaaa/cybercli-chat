@@ -7,7 +7,9 @@ export async function* voiceReply(options, open, fallback) {
   const context = messages.slice(-9,-1).map(({role,content})=>({role,content:content.slice(-1600)}))
   const prompt = messages.at(-1).content
   const controller = new AbortController()
-  const deadline = setTimeout(()=>controller.abort(), 3500)
+  // Only fail over before the first spoken token. A partial reply must not
+  // be replayed or billed twice if the caller interrupts.
+  const deadline = setTimeout(()=>controller.abort(), 1800)
   let started = false
   try {
     const stream = await route.client.chat.completions.create({
@@ -36,9 +38,9 @@ export async function* voiceReply(options, open, fallback) {
     return
   } catch (error) {
     if (signal.aborted) return
-    route.reportFailure(error.status || 503)
+    route.reportFailure(error.status || (controller.signal.aborted ? 504 : 503))
     // Never start a second completion after speech began.
-    if (started || ![400,401,402,403,404,429,503].includes(error.status)) throw error
+    if (started || (!controller.signal.aborted && ![400,401,402,403,404,429,502,503,504].includes(error.status))) throw error
   } finally {
     clearTimeout(deadline)
     controller.abort()

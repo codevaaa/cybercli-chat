@@ -10,6 +10,13 @@ import { getKey } from '../services/llm/keyPool.js'
 
 const router = Router()
 
+// Only fixed application copy can enter this small, process-local cache.
+// Never retain arbitrary user text, conversation replies or recordings.
+const prompts = new Set([
+  'नमस्ते! मैं नारद हूँ। आज आप कैसे हैं?', 'Hi, it’s Narad. How are you today?',
+  'मैं सुन रहा हूँ। आप आराम से बोलिए।', 'I’m here. Take your time.',
+])
+const promptAudio = new Map()
 const VALID_VOICES = new Set([
   'gemini_female', 'gemini_female_2', 'gemini_female_3', 'gemini_female_4', 'gemini_female_5',
   'gemini_male_1', 'gemini_male_2', 'gemini_male_3', 'gemini_male_4', 'gemini_male_5',
@@ -50,6 +57,13 @@ router.post('/stream', requireAuth, rateLimit({
   res.set('Cache-Control','private, no-store, no-transform')
   if (typeof text!=='string' || !text.trim() || text.length>4000 || !agentIds.includes(voice_id)
       || !['auto','fish','murf','gemini'].includes(provider)) return res.status(400).json({error:'Invalid speech request'})
+  const prompt = provider==='auto' && voice_id==='gemini_male_1' && prompts.has(text)
+  const hit = prompt && promptAudio.get(text)
+  if (hit && hit.until>Date.now()) {
+    res.set({'Content-Type':'audio/pcm;rate=24000','X-Voice-Provider':'codeva',
+      'Access-Control-Expose-Headers':'X-Voice-Provider','X-Accel-Buffering':'no'})
+    return res.end(hit.pcm)
+  }
   const cancel = new AbortController()
   res.once('close',()=>cancel.abort())
   const engines = {murf:murfSpeech,fish:fishSpeech,gemini:geminiSpeech}
@@ -60,11 +74,13 @@ router.post('/stream', requireAuth, rateLimit({
     const signal = AbortSignal.any([cancel.signal,deadline.signal,AbortSignal.timeout(45000)])
     const timer = setTimeout(()=>deadline.abort(),source===geminiSpeech?5500:2250)
     let size = 0
+    const parts=[]
     try {
       for await (const chunk of source(text.trim(),voice_id,signal)) {
         if (!chunk.length) continue
         clearTimeout(timer)
         size += chunk.length
+        if (prompt && size<=512000) parts.push(Buffer.from(chunk))
         if (size>16*1024*1024) throw new Error('Response too large')
         if (!res.headersSent) {
           res.set({'Content-Type':'audio/pcm;rate=24000','X-Voice-Provider':provider==='auto'?'codeva':source===geminiSpeech?'gemini':source===fishSpeech?'fish':'murf',
@@ -73,6 +89,9 @@ router.post('/stream', requireAuth, rateLimit({
         if (!res.write(chunk)) await once(res,'drain',{signal})
       }
       if (!size || size%2) throw new Error('Incomplete audio')
+      if (prompt && size<=512000 && !signal.aborted) {
+        promptAudio.set(text,{pcm:Buffer.concat(parts),until:Date.now()+1800000})
+      }
       return res.end()
     } catch {
       if (cancel.signal.aborted) return

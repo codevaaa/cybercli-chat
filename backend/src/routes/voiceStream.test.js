@@ -183,3 +183,20 @@ test('Madhav retains a gentle male speaker when Murf fails and Fish has no match
   await post('stream').send({...body,provider:'auto',voice_id:'gemini_male_1'}).expect(200).expect('X-Voice-Provider','codeva')
   assert.deepEqual(hosts,['global.api.murf.ai','generativelanguage.googleapis.com'])
 })
+
+test('only complete preset Narad prompts can use the speech cache',async t=>{
+  process.env.MURF_API_KEY='sample'
+  let calls=0
+  t.mock.method(globalThis,'fetch',async()=>{calls++;return pcm()})
+  const greeting={voice_id:'gemini_male_1',text:'नमस्ते! मैं नारद हूँ। आज आप कैसे हैं?'}
+  for(let i=0;i<2;i++){
+    const response=await post('stream').send(greeting).expect(200).expect('X-Voice-Provider','codeva')
+    assert.deepEqual([...response.body],[1,2,3,4])
+  }
+  assert.equal(calls,1)
+  for(let i=0;i<2;i++)await post('stream').send({...greeting,text:'Private question'}).expect(200)
+  await post('stream').send({...greeting,voice_id:'gemini_female'}).expect(200)
+  await post('stream').send({...greeting,provider:'murf'}).expect(200)
+  assert.equal(calls,5)
+  delete process.env.MURF_API_KEY
+})

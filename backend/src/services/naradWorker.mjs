@@ -1,7 +1,8 @@
 // This worker runs inside a disposable VM. It accepts a small command vocabulary,
 // never source code, selectors, filesystem paths or a user-supplied browser endpoint.
 import { createInterface } from 'node:readline'
-import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export function publicAddress(raw) {
   if (typeof raw !== 'string' || raw.length > 4096) return false
@@ -79,15 +80,22 @@ export async function browserDriver(browser) {
 
 async function run(){
   const {chromium}=await import('playwright-core')
-  const {default:binary}=await import('@sparticuz/chromium')
-  const instance=await chromium.launch({args:binary.args.filter(a=>!a.startsWith('--disable-web-security')&&!a.startsWith('--allow-running-insecure-content')),
-    executablePath:await binary.executablePath(),headless:true})
-  const drive=await browserDriver(instance)
-  console.log('ready')
-  for await(const line of createInterface({input:process.stdin})){
-    try{console.log(JSON.stringify(await drive(JSON.parse(line))))}
-    catch{console.log('{"failed":true}')}
-  }
-  await instance.close()
+  // Minimal Debian/Ubuntu images can lack NSS and NSPR. The pinned package
+  // includes them, but its automatic extraction only runs on Amazon Linux.
+  const {default:binary,inflate}=await import('@sparticuz/chromium')
+  const archive=fileURLToPath(new URL('../bin/al2023.tar.br',import.meta.resolve('@sparticuz/chromium')))
+  const [executablePath,runtime]=await Promise.all([binary.executablePath(),inflate(archive)])
+  const instance=await chromium.launch({
+    executablePath,headless:true,args:['--disable-gpu'],
+    env:{...process.env,LD_LIBRARY_PATH:[join(runtime,'lib'),process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')},
+  })
+  try{
+    const drive=await browserDriver(instance)
+    console.log('ready')
+    for await(const line of createInterface({input:process.stdin})){
+      try{console.log(JSON.stringify(await drive(JSON.parse(line))))}
+      catch{console.log('{"failed":true}')}
+    }
+  }finally{await instance.close()}
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href)await run()

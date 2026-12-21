@@ -27,3 +27,16 @@ test('only fall back on explicit rejection before any speech',async()=>{
   const controller=new AbortController()
   assert.deepEqual(await run(async()=>{controller.abort();throw error},controller.signal),[])
 })
+
+test('a stalled first token yields to the fallback and cancels the slow stream',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  let cancelled=false
+  const result=run((_,{signal})=>new Promise((resolve,reject)=>{
+    signal.addEventListener('abort',()=>{cancelled=true;reject(signal.reason)})
+  }))
+  t.mock.timers.tick(1799)
+  assert.equal(cancelled,false)
+  t.mock.timers.tick(1)
+  assert.deepEqual(await result,[{type:'fallback'}])
+  assert.equal(cancelled,true)
+})
