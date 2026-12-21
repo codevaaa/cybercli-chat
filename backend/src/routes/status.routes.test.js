@@ -75,6 +75,16 @@ test('model traffic is observed locally and projected onto configured public mod
   assert.equal(response.body.models.length, 1)
   assert.equal(response.body.models[0].rpm, 1)
   assert.equal(response.body.models[0].id, 'codeva/abhimanyu')
+  process.env.CODEVA_ABHIMANYU_ROUTE = process.env.CODEVA_ARJUN_ROUTE = 'seek100/default'
+  try {
+    const shared = await request(app).get('/status/models').expect(200)
+    assert.equal(shared.body.models.length, 1)
+    assert.equal(shared.body.models[0].model, 'Abhimanyu / Arjun')
+    assert.equal(shared.body.totals.completed, response.body.totals.completed)
+  } finally {
+    delete process.env.CODEVA_ABHIMANYU_ROUTE
+    delete process.env.CODEVA_ARJUN_ROUTE
+  }
   assert.doesNotMatch(response.text,/deepseek|seek100/i)
   assert.equal(response.body.totals.completed, 1)
   assert.equal(response.body.routing.automatic, 'configured')

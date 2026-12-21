@@ -251,11 +251,18 @@ function publicStats(result) {
   const aliases = new Map()
   for (const item of publicModels) {
     const route = configuredAlias(item.id, routes)
-    if (route && !aliases.has(route)) aliases.set(route, item)
+    if (!route) continue
+    if (!aliases.has(route)) aliases.set(route, [])
+    aliases.get(route).push(item)
   }
   return { ...result, models: result.models.flatMap(row => {
-    const alias = aliases.get(row.id)
-    return alias ? [{ ...row, id: alias.id, model: alias.name, provider: 'Codeva' }] : []
+    const group = aliases.get(row.id)
+    if (!group) return []
+    // One physical stream is counted once even when several public names share it.
+    const alias = group[0]
+    const shared = group.filter(m => process.env['CODEVA_' + m.name.toUpperCase() + '_ROUTE'] === row.id)
+    return [{ ...row, id: alias.id, model: shared.length > 1 ? shared.map(m => m.name).join(' / ') : alias.name,
+      provider: 'Codeva' }]
   }) }
 }
 

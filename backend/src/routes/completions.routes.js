@@ -6,7 +6,6 @@ import { requestLifetime } from '../services/llm/requestLifetime.js'
 import { streamLifetime } from '../services/llm/streamLifetime.js'
 import { requireAuth, optionalAuth } from '../middleware/auth.js'
 import { responseLanguage } from '../lib/responseLanguage.js'
-import { hasKeys, getPoolStats } from '../services/llm/keyPool.js'
 import { llmGateway } from '../services/llm/gateway.js'
 import { getPersonaById } from '../services/agents/registry.js'
 import { getPlan } from '../config/plans.js'
@@ -194,7 +193,7 @@ After installation, they can run \`cybercli\` or \`cybercoder\` in their termina
         generator = runCouncilStream(history)
       } else {
         generator = llmGateway.complete({ messages: history,
-          model: voice && hasKeys('groq') && getPoolStats().groq?.available ? 'groq/llama-3.1-8b' : model || 'auto',
+          model: voice ? resolveModel('codeva/arjun') : model || 'auto',
           outputBudget: voice ? Math.min(256,res.locals.budget?.maxTokens ?? 256) : res.locals.budget?.maxTokens,
           wantMeta: true, temperature, effort, thinking, plan: req.user?.plan || 'free', signal: lifetime.signal })
       }
