@@ -29,7 +29,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'push' &&
-        github.event.head_commit.message == 'Resume the verified Codic 0.0.5 release'))
+        github.event.head_commit.message == 'Publish Codic 0.0.5 from its existing verified tag'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -71,14 +71,17 @@ jobs:
           trap 'echo "::error::Release failed at step script line $LINENO"' ERR
           version=$(jq -r .version received/codic-qa.json)
           tag="codic-preview-$version"
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$SOURCE_SHA"
-          fi
+          verify_tag() {
+            gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" |
+              jq -e '.object.type=="commit" and .object.sha==env.SOURCE_SHA'
+          }
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then verify_tag; fi
           endpoint="repos/$GITHUB_REPOSITORY/releases"
           gh api "$endpoint?per_page=100" | jq --arg tag "$tag" '[.[]|select(.tag_name==$tag)]' > candidates.json
           if jq -e 'length==0' candidates.json; then
             jq -n --arg tag "$tag" --arg title "Codic $version · Public Preview" --rawfile notes preview-notes.md \
-              '{tag_name:$tag,target_commitish:env.SOURCE_SHA,name:$title,body:$notes,draft:true,prerelease:true,make_latest:"false"}' > request.json
+              '{tag_name:$tag,target_commitish:env.SOURCE_SHA,name:$title,body:$notes,draft:true,prerelease:true,make_latest:"false"} |
+              if env.GITHUB_EVENT_NAME=="push" then del(.target_commitish) else . end' > request.json
             if ! gh api -X POST "$endpoint" --input request.json > draft.json 2> err; then
               echo "::error::Draft creation failed $(grep -Eo 'HTTP [0-9]+|Resource not accessible by integration|already_exists|Validation Failed|Not Found|insufficient permission' err | paste -sd ' ' -)"
               exit 1
@@ -86,14 +89,14 @@ jobs:
           else
             jq -e 'select(length==1) | .[0]' candidates.json > draft.json
           fi
-          id=$(jq -er --arg tag "$tag" 'select(.tag_name==$tag and .draft and .prerelease and .target_commitish==env.SOURCE_SHA) | .id' draft.json)
+          id=$(jq -er --arg tag "$tag" 'select(.tag_name==$tag and .draft and .prerelease and (.target_commitish==env.SOURCE_SHA or (env.GITHUB_EVENT_NAME=="push" and .target_commitish=="main"))) | .id' draft.json)
           for file in preview/*; do
             name=$(basename "$file")
             if jq -e --arg n "$name" 'any(.assets[]; .name==$n)' draft.json; then continue; fi
             gh api -X POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$name" -H 'Content-Type: application/octet-stream' --input "$file" --silent
           done
           gh api "$endpoint/$id" > uploaded.json
-          jq -e --arg tag "$tag" '.tag_name==$tag and .draft and .prerelease and .target_commitish==env.SOURCE_SHA' uploaded.json
+          jq -e --arg tag "$tag" '.tag_name==$tag and .draft and .prerelease and (.target_commitish==env.SOURCE_SHA or (env.GITHUB_EVENT_NAME=="push" and .target_commitish=="main"))' uploaded.json
           jq -e '(.assets|length == 6)' uploaded.json
           for file in preview/*; do
             digest=$(sha256sum "$file" | cut -d' ' -f1)
@@ -101,5 +104,6 @@ jobs:
               'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' uploaded.json
           done
           id=$(jq -r .id uploaded.json)
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then verify_tag; fi
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=true -f make_latest=false \
             --jq '.html_url'
