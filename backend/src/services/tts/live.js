@@ -13,7 +13,7 @@ const calls = new Set()
 export function issueTicket(req, res) {
   res.set('Cache-Control','no-store')
   if (req.user.viaApiKey || !req.headers.origin) return res.sendStatus(403)
-  if (!fishKeys(false).some(availableForInput)) return res.status(503).json({error:'Live input unavailable'})
+  if (!process.env.MURF_API_KEY?.trim() && !fishKeys(false).some(availableForInput)) return res.status(503).json({error:'Live input unavailable'})
   if (tickets.size >= 1000 || calls.has(req.user.id)) return res.sendStatus(429)
   const ticket = randomBytes(32).toString('base64url')
   const timer = setTimeout(() => tickets.delete(ticket), 30000)
@@ -27,19 +27,24 @@ const connectFish = key => new WebSocket('wss://api.fish.audio/v1/asr/realtime',
   handshakeTimeout:6000, maxPayload:1024*1024, perMessageDeflate:false,
 })
 
-export function installLiveVoice(server, connect = connectFish) {
+const connectFinch = () => new WebSocket('wss://in.api.murf.ai/v1/transcription/stream-input?model=finch_indic_1.0&language=auto',{
+  headers:{'api-key':process.env.MURF_API_KEY.trim()},handshakeTimeout:3500,maxPayload:512*1024,perMessageDeflate:false,
+})
+
+export function installLiveVoice(server, connect = connectFish, finch = connect===connectFish ? connectFinch : null) {
   const sockets = new WebSocketServer({noServer:true, maxPayload:4096, perMessageDeflate:false})
   server.on('upgrade', (req,socket,head) => {
     if (req.url !== '/api/v1/tts/live' || !req.headers.origin || sockets.clients.size >= 256) {
       socket.destroy()
       return
     }
-    sockets.handleUpgrade(req,socket,head,client => bridge(client,req.headers.origin,connect))
+    sockets.handleUpgrade(req,socket,head,client => bridge(client,req.headers.origin,connect,finch))
   })
   return sockets
 }
 
-function bridge(client,origin,connect) {
+function bridge(client,origin,connect,finch) {
+  let streaming=false, keepAlive=0
   let id, upstream, ready=false, closed=false, muted=false
   let bytes=0, frames=0, started=0, lastTurn=-1, openTurn=-1
   const timeout = setTimeout(()=>finish(1008,'Authentication timeout'),5000)
@@ -127,7 +132,48 @@ function bridge(client,origin,connect) {
           } catch { finish(1011,'Invalid transcript') }
         })
       }
-      try { start() } catch { finish(1011,'Live input unavailable') }
+      function begin() {
+        if (!finch || !process.env.MURF_API_KEY?.trim()) return start()
+        const ws = upstream = finch()
+        streaming=true
+        const disconnect = () => {
+          if (closed || upstream!==ws) return
+          if (ready) return finish(1011,'Live input disconnected')
+          upstream=null
+          ws.terminate()
+          streaming=false
+          try { start() } catch { finish(1011,'Live input unavailable') }
+        }
+        ws.on('error',disconnect)
+        ws.on('close',disconnect)
+        ws.on('message',frame=>{
+          if (closed || upstream!==ws) return
+          try {
+            const msg=JSON.parse(frame.toString())
+            if (msg.type==='Error') return disconnect()
+            if (!ready && msg.type==='SessionStarted') {
+              ws.send(JSON.stringify({type:'AudioConfig',codec:'pcm_s16le',sample_rate:16000,channels:1}))
+              ready=true
+              started=Date.now()
+              clearTimeout(startup)
+              refreshIdle()
+              return send({type:'ready'})
+            }
+            if (!ready || !['partial','final'].includes(msg.type)) return
+            const turn=msg.rawEvent?.turn_index
+            if (!Number.isSafeInteger(turn) || turn<=lastTurn) return
+            const text=String(msg.transcript || '').trim().slice(0,1600)
+            if (muted) { lastTurn=turn; return }
+            if (text && turn!==openTurn) {
+              openTurn=turn
+              send({type:'interrupt'})
+            }
+            if (msg.type==='final') lastTurn=turn
+            send({type:msg.type==='final'?'final':'draft',text})
+          } catch { finish(1011,'Invalid transcript') }
+        })
+      }
+      try { begin() } catch { finish(1011,'Live input unavailable') }
       return
     }
     if (!ready || upstream?.readyState!==WebSocket.OPEN) return finish(1008)
@@ -141,12 +187,21 @@ function bridge(client,origin,connect) {
         lastTurn=Math.max(lastTurn,openTurn)
       }
       else if (control==='unmute') muted=false
+      else if (streaming && (control==='speaking' || control==='quiet')) return
       else if (control==='speaking' || control==='quiet') upstream.send(encode({type:'agent_speaking',speaking:control==='speaking'}))
       else return finish(1008)
       return
     }
     if (data.length!==1280 || (bytes+=data.length)>64000+elapsed*32) return finish(1008,'Invalid audio')
     refreshIdle()
+    if (streaming) {
+      if (!muted) upstream.send(data)
+      else if (Date.now()-keepAlive>4000) {
+        upstream.send(JSON.stringify({type:'KeepAlive'}))
+        keepAlive=Date.now()
+      }
+      return
+    }
     upstream.send(encode({type:'audio',data:muted ? Buffer.alloc(1280) : data}))
   })
 }

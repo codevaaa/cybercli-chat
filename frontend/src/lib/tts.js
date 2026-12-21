@@ -2,6 +2,7 @@ import { API_BASE, getFreshToken } from './api.js'
 import { requestSpeech,playStream } from './streamSpeech.js'
 
 const TTS_PROVIDERS = {
+  auto: { name:'Codeva', description:'Automatic speech routing' },
   murf: { name:'Murf · Gemini backup', description:'Streaming Hindi and English speech' },
   fish: {
     name: 'Fish Audio · Gemini backup',
@@ -100,7 +101,7 @@ class TTSService {
   }
 
   getVoices(provider = this.currentProvider) {
-    if (provider === 'fish' || provider === 'murf') return TTS_PROVIDERS.fish.voices
+    if (provider === 'auto' || provider === 'fish' || provider === 'murf') return TTS_PROVIDERS.fish.voices
     if (provider === 'gemini') {
       return TTS_PROVIDERS.gemini.voices
     } else if (provider === 'browser') {

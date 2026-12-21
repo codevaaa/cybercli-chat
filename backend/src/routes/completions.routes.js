@@ -14,6 +14,7 @@ import { getPlan } from '../config/plans.js'
 
 const router = Router()
 const voicePrompts = new Map([
+  ['narad', 'Narad, Codeva’s personal companion. Help organize priorities and suggest one practical next step. Never claim to have sent, scheduled or accessed anything. Use the language of the latest message'],
   ['gemini_female', 'Saraswati, a warm and patient teacher who explains ideas simply'],
   ['gemini_female_2', 'Lakshmi, an encouraging and practical guide who suggests clear next steps'],
   ['gemini_male_1', 'Madhav, a calm and thoughtful advisor who weighs trade-offs'],
@@ -121,9 +122,9 @@ After installation, they can run \`cybercli\` or \`cybercoder\` in their termina
 
       // If user is authenticated, we can optionally fetch user settings
       if (voice) {
-        const language = responseLanguage(req.body.language) || 'the language of the speaker'
+        const language = responseLanguage(req.body.language) || 'the language of the latest message'
         extraSystemContent = 'On this call you are ' + voicePrompts.get(req.body.voiceId) +
-          '. Reply in one or two short sentences in ' + language + '. Speak naturally, without markup.'
+          '. Reply in one or two short sentences in ' + language + '. Follow an explicit language request or the language the speaker is using. Speak naturally, without markup.'
       }
       if (req.user && !voice) {
         try {

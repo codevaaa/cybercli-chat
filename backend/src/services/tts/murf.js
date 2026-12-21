@@ -22,3 +22,19 @@ export async function* murfSpeech(text, agent, signal) {
   }
   yield* response.body
 }
+
+export async function murfTranscript(audio, mime, signal) {
+  const body = new FormData()
+  body.set('model','finch_indic_1.0')
+  body.set('file',new Blob([audio],{type:mime}),'turn.'+mime.slice(6))
+  const response = await fetch('https://in.api.murf.ai/v1/transcription/speech-to-text',{
+    method:'POST', body, signal, redirect:'error', headers:{'api-key':process.env.MURF_API_KEY.trim()},
+  })
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new Error('Audio unavailable')
+  }
+  const result = await response.json()
+  if (typeof result.text!=='string') throw new Error('Invalid transcript')
+  return {text:result.text.trim().slice(0,1600),language:result.language_code || 'auto'}
+}

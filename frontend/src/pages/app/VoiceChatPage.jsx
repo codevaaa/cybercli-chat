@@ -1,13 +1,15 @@
 import { speechLocale } from '../../lib/languages.js'
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowLeft, Settings, Mic, MicOff, PhoneOff, Check, Download, AudioLines } from 'lucide-react'
+import Narad, {Lotus} from './Narad'
+import { Link, useLocation } from 'react-router-dom'
+import { ArrowLeft, Settings, Phone, Paperclip, ArrowUp, Mic, MicOff, PhoneOff, Check, Download, AudioLines } from 'lucide-react'
 import { useTTS } from '../../hooks/useTTS.js'
 import { API_BASE, getFreshToken } from '../../lib/api.js'
 import { openLiveVoice, supportsLive } from '../../lib/liveVoice.js'
 import { checkWhisper, recordingFormat, recordTurn, recordWhisperTurn, transcribeTurn } from '../../lib/voiceInput.js'
 import { motion, useReducedMotion } from 'framer-motion'
 import './voiceRoom.css'
+import './voiceStudio.css'
 
 import { VOICE_MODELS, savedVoiceIndex } from './voiceChoices'
 // Maximum conversation context to keep (last N exchanges to avoid token overflow)
@@ -87,7 +89,11 @@ function VoiceSphere({ isActive, orbColors }) {
 }
 
 export default function VoiceChatPage() {
+  const location=useLocation()
+  const [companion,setCompanion]=useState(()=>new URLSearchParams(location.search).get('mode')==='narad')
   const [step, setStep] = useState('select')
+  const micAllowed=localStorage.getItem('voice_mic_enabled')!=='false'
+  const [inCall,setInCall]=useState(false)
   const [voiceIndex, setVoiceIndex] = useState(savedVoiceIndex)
   const startAttempt = useRef(0)
   const expiryTimer = useRef()
@@ -102,7 +108,7 @@ export default function VoiceChatPage() {
   const sessionTimerRef = useRef(null)
   const sessionStartRef = useRef(null)
 
-  const { speak, stop, isPlaying, isLoading: ttsLoading, fallback, currentProvider, updateVoice, updateProvider, unlock, output } = useTTS()
+  const { speak, stop, isPlaying, isLoading: ttsLoading, fallback, currentProvider, updateVoice, updateProvider, unlock } = useTTS()
   const live = useRef(null)
   const liveController = useRef(null)
   const [liveMode,setLiveMode]=useState('connecting')
@@ -110,17 +116,16 @@ export default function VoiceChatPage() {
   const browserInput = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)
   const canRecord = Boolean(recordingFormat())
   const [input, setInput] = useState(() => {
-    const saved = localStorage.getItem('voice_input')
-    if (saved==='text') return 'text'
-    if (canLive && (!saved || saved==='live')) return 'live'
-    if (!canRecord || (browserInput && saved === 'browser')) return 'browser'
-    return saved === 'groq' ? 'groq' : 'gemini'
+    if (!micAllowed || companion) return 'text'
+    if (canLive) return 'live'
+    if (!canRecord) return browserInput?'browser':'text'
+    return 'gemini'
   })
   const [draft,setDraft] = useState('')
   const [latency,setLatency] = useState(null)
   const began = useRef(null)
   useEffect(() => {
-    if (!localStorage.getItem('tts_provider')) updateProvider('murf')
+    updateProvider('auto')
   },[updateProvider])
   useEffect(() => {
     if (isPlaying && !ttsLoading && began.current !== null) {
@@ -173,9 +178,9 @@ export default function VoiceChatPage() {
   useEffect(()=>{live.current?.speaking(isPlaying)},[isPlaying])
 
   // ── Core: send text to AI and stream back sentence-by-sentence ───────────
-  const sendToAI = useCallback(async (text) => {
+  const sendToAI = useCallback(async (text, typed=false) => {
     if (!text.trim() || isProcessingRef.current || stepRef.current!=='active') return
-    if (mutedRef.current) return
+    if (mutedRef.current && !typed) return
     began.current=performance.now()
     setLatency(null)
     const userText = text.trim()
@@ -192,7 +197,7 @@ export default function VoiceChatPage() {
       setIsListening(false)
     }
 
-    const voiceId = VOICE_MODELS[voiceIndexRef.current]?.id || 'gemini_female'
+    const voiceId = companion ? 'narad' : VOICE_MODELS[voiceIndexRef.current]?.id || 'gemini_female'
 
     // Add user turn to history
     messagesRef.current = [...messagesRef.current, { role: 'user', content: userText }]
@@ -295,6 +300,7 @@ export default function VoiceChatPage() {
     } catch (err) {
       if (controller.signal.aborted || err.name === 'AbortError') return
       controller.abort()
+      began.current=null
       setError('Connection error — please try again.')
       speak('I had a small hiccup. Please try again.')
     } finally {
@@ -304,9 +310,9 @@ export default function VoiceChatPage() {
         isProcessingRef.current = false
       }
     }
-  }, [speak]) // speak is stable from useTTS
+  }, [speak,companion])
 
-  async function record(clip) {
+  async function record(clip, mode=input) {
     if (recording.current || stepRef.current !== 'active') return
     const controller = new AbortController()
     recording.current = controller
@@ -325,7 +331,7 @@ export default function VoiceChatPage() {
           setIsListening(false)
         },
       }
-      const text = input === 'groq'
+      const text = mode === 'groq'
         ? await recordWhisperTurn({ ...captureOptions, onPartial: setTranscript })
         : await transcribeTurn(clip || await recordTurn(captureOptions), controller.signal)
       if (!controller.signal.aborted) sendToAI(text)
@@ -357,7 +363,7 @@ export default function VoiceChatPage() {
       setTranscript('')
     }
     setInput(provider)
-    localStorage.setItem('voice_input', provider)
+    // Input mode lasts for this conversation only.
     setError(null)
   }
 
@@ -516,6 +522,7 @@ export default function VoiceChatPage() {
   function interruptReply() {
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
+    began.current=null
     stop()
     isProcessingRef.current = false
     setIsProcessing(false)
@@ -552,7 +559,9 @@ export default function VoiceChatPage() {
     setTimeout(()=>URL.revokeObjectURL(link.href),1000)
   }
 
-  const handleStartSession = async () => {
+  const handleStartSession = async (mode) => {
+    if (mode!=='text' && !micAllowed) return
+    const input=mode
     if (starting) return
     setError(null)
     unlock()
@@ -595,7 +604,7 @@ export default function VoiceChatPage() {
       liveController.current?.abort()
       liveController.current=null
       setError(input==='live' && err.name!=='NotAllowedError' ? 'Could not start live input. Check your connection or choose another input.'
-        : input === 'groq' ? (err.name === 'Error' ? err.message : 'Could not check Groq Whisper. Try again or choose another input.')
+        : input === 'groq' ? (err.name === 'Error' ? err.message : 'Could not start recording. Try again or choose another input.')
         : 'Microphone access denied. Please allow mic access and try again.')
       return
     } finally {
@@ -604,13 +613,12 @@ export default function VoiceChatPage() {
     }
     mutedRef.current=false
     setMuted(false)
-    setTurns([])
-    messagesRef.current = []
+    if (!companion) {setTurns([]);messagesRef.current=[]}
     setTranscript('')
     finalTranscriptRef.current = ''
     stepRef.current='active'
     setStep('active')
-    if (recordedInput) record()
+    if (input==='gemini'||input==='groq') record(null,input)
 
     // Start 40-minute session countdown
     sessionStartRef.current = Date.now()
@@ -679,97 +687,105 @@ export default function VoiceChatPage() {
 
   const active=step==='active'
   const remaining=Math.max(0,sessionTimeLeft??0)
+  const elapsed=Math.max(0,SESSION_DURATION_MS/1000-remaining)
+  const duration=[Math.floor(elapsed/60),elapsed%60].map(n=>String(n).padStart(2,'0')).join(':')
   const clock=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')
   const animate=active && !reduced && (isListening || isPlaying || isProcessing)
+  const busy=isProcessing || ttsLoading || isPlaying
+  const callMode=canLive?'live':browserInput?'browser':'gemini'
+  function enterCompanion(){
+    handleEndSession()
+    messagesRef.current=[]
+    setTurns([])
+    setInput('text')
+    setCompanion(true)
+  }
+  if(companion) return <Narad inCall={inCall&&active} busy={busy} clock={duration} muted={muted}
+    status={statusLabel} transcript={transcript} scroll={scroll} turns={turns} error={error} starting={starting} micAllowed={micAllowed&&(canLive||browserInput)}
+    back={()=>{handleEndSession();setInCall(false);setCompanion(false);setInput(micAllowed?callMode:'text');setTurns([]);messagesRef.current=[];setError(null)}}
+    call={async()=>{interruptReply();handleEndSession();setInput(callMode);setInCall(true);await handleStartSession(callMode)}}
+    hangup={()=>{handleEndSession();setInCall(false);setInput('text')}}
+    mute={toggleMicrophone} interrupt={interruptReply}
+    send={async message=>{
+      if (!active) {setInput('text');await handleStartSession('text')}
+      void sendToAI(message,true)
+    }}/>
   return <main className="cv-room" style={{'--tint':selectedVoice.color}}>
     <header>
       <Link to="/chat" onClick={handleEndSession} aria-label="Return to chat"><ArrowLeft size={18}/> Chat</Link>
       <h1><AudioLines size={18}/> Voice chat</h1>
-      <Link to="/voice-settings" onClick={handleEndSession} aria-label="Voice settings"><Settings size={18}/><span>Voice settings</span></Link>
+      <Link to="/chat?settings=voice" onClick={handleEndSession} aria-label="Voice settings"><Settings size={18}/><span>Voice settings</span></Link>
     </header>
-    <div className="cv-room-grid">
+    {!active?<section className="vc-home">
+      <div className="vc-modes">
+        <button aria-pressed="true"><AudioLines size={16}/> Voice chat</button>
+        <button onClick={enterCompanion}><Lotus/> Narad <small>New</small></button>
+      </div>
+      <div className="vc-art"><VoiceSphere isActive={false} orbColors={selectedVoice.orbColors}/></div>
+      <h2>Talk with {selectedVoice.label}</h2>
+      <p>{selectedVoice.desc}</p>
+      <div className="vc-choices">{VOICE_MODELS.map((v,i)=><button key={v.id} aria-pressed={i===voiceIndex} disabled={starting} onClick={()=>{setVoiceIndex(i);localStorage.setItem('voice_page_index',String(i))}}>
+        <i style={{'--orb':v.color}}/>{v.label}{i===voiceIndex&&<Check size={14}/>}
+      </button>)}</div>
+      <div className="vc-actions">
+        <button className="cv-room-start" aria-label={'Start voice session with '+selectedVoice.label} disabled={starting||!micAllowed||(!canLive&&!browserInput&&!canRecord)}
+          onClick={()=>{setInput(callMode);void handleStartSession(callMode)}}><Phone size={17}/>{starting?'Connecting…':'Start conversation'}</button>
+        <button onClick={()=>{setInput('text');void handleStartSession('text')}} disabled={starting}>Send a message</button>
+      </div>
+      {micAllowed&&canRecord&&<div className="vc-notes"><button className="vc-soft" disabled={starting} onClick={()=>{setInput('gemini');void handleStartSession('gemini')}}>Record a voice note</button>
+        <button className="vc-soft" title="Transcribe in 10-second parts" disabled={starting} onClick={()=>{setInput('groq');void handleStartSession('groq')}}>Long voice note</button>
+      </div>}
+      {error&&<p role="alert">{error}</p>}
+      <small>{micAllowed?'Your microphone starts only after you choose to call or record.':'Microphone disabled in Chat Settings.'}</small>
+      <Link to="/voice">Preview voices</Link>
+    </section>:<div className="cv-room-grid">
       <section className="cv-room-stage">
-        <small>{active?clock+' remaining':'Microphone off'}</small>
+        <small>{input==='text'?'Microphone off':duration+' elapsed'} · {clock} remaining</small>
         <div className="cv-room-orbit" aria-hidden><VoiceSphere isActive={animate} orbColors={selectedVoice.orbColors}/></div>
         <h2>{selectedVoice.label}</h2>
-        <p role="status">{active?muted&&!isPlaying&&!isProcessing?'Microphone muted':statusLabel:selectedVoice.desc}</p>
+        <p role="status">{muted&&!busy?'Microphone muted':statusLabel}</p>
         <div aria-hidden><WaveformBars isActive={animate} color={selectedVoice.orbColors[2]}/></div>
-        {active && input==='text' && <form className="cv-room-note" onSubmit={event=>{
+        {input==='text' && <form className="cv-room-note" onSubmit={event=>{
           event.preventDefault()
-          if (!draft.trim() || isProcessing || capture!=='idle') return
-          interruptReply()
-          unlock()
-          void sendToAI(draft)
-          setDraft('')
+          if (!draft.trim() || capture!=='idle') return
+          interruptReply(); unlock(); void sendToAI(draft); setDraft('')
         }}>
-          <input aria-label="Type a message" placeholder="Type a message" maxLength={1600} value={draft} onChange={event=>setDraft(event.target.value)}/>
-          <button disabled={isProcessing || capture!=='idle' || !draft.trim()}>Send</button>
-          <label>Send a WAV voice note · up to 1 MB
-            <input type="file" accept=".wav,audio/wav" disabled={isProcessing || capture!=='idle'} onChange={event=>{
+          <label title="Attach a WAV voice note up to 1 MB"><Paperclip size={17}/>
+            <input type="file" aria-label="Send a WAV voice note" accept=".wav,audio/wav" disabled={busy||capture!=='idle'} onChange={event=>{
               const file=event.target.files?.[0]
               event.target.value=''
               if (!file) return
               if (file.size>1000000 || !file.name.toLowerCase().endsWith('.wav')) return setError('Choose a WAV file up to 1 MB.')
-              interruptReply()
-              unlock()
-              void record(file.slice(0,file.size,'audio/wav'))
+              interruptReply(); unlock(); void record(file.slice(0,file.size,'audio/wav'))
             }}/>
           </label>
+          <input aria-label="Type a message" placeholder="Type a message" maxLength={1600} value={draft} onChange={event=>setDraft(event.target.value)}/>
+          <button aria-label="Send" disabled={capture!=='idle'||!draft.trim()}><ArrowUp size={18}/></button>
         </form>}
-        {active && latency!==null && <p>Text to playback · {(latency/1000).toFixed(2)} s · {fallback?'Device voice':output}</p>}
-        {active?<div className="cv-room-controls">
-          {(isProcessing || ttsLoading || isPlaying) && <button onClick={interruptReply}>Interrupt reply</button>}
-          {input==='text' ? null : recordedInput ? <>
-            <button disabled={capture !== 'recording' && (isPlaying || ttsLoading || isProcessing || capture !== 'idle')}
-              onClick={() => capture === 'recording' ? finishRecording.current?.() : record()}>
-              <Mic size={18}/>{capture === 'recording' ? 'Send recording' : 'Record turn'}
-            </button>
-            {capture !== 'idle' && <button onClick={cancelRecording}>Cancel turn</button>}
-          </> : <button aria-pressed={muted} onClick={toggleMicrophone}>{muted?<MicOff size={18}/>:<Mic size={18}/>}{muted?'Unmute':'Mute'}</button>}
+        <div className="cv-room-controls">
+          {busy && <button onClick={interruptReply}>Interrupt reply</button>}
+          {input==='text'?null:recordedInput?<><button disabled={capture!=='recording'&&(busy||capture!=='idle')} onClick={()=>capture==='recording'?finishRecording.current?.():record()}>
+            <Mic size={18}/>{capture==='recording'?'Send recording':'Record turn'}</button>
+            {capture!=='idle'&&<button onClick={cancelRecording}>Cancel turn</button>}</>:
+            <button aria-pressed={muted} onClick={toggleMicrophone}>{muted?<MicOff size={18}/>:<Mic size={18}/>}{muted?'Unmute':'Mute'}</button>}
           <button className="cv-room-end" onClick={handleEndSession}><PhoneOff size={18}/> End session</button>
-        </div>:<button className="cv-room-start" aria-label={'Start voice session with '+selectedVoice.label} disabled={starting} onClick={handleStartSession}><Mic size={18}/>{starting?'Connecting…':'Start conversation'}</button>}
+        </div>
         {error&&<p role="alert">{error}</p>}
         {active && (recordedInput || input==='live') && browserInput && error && capture === 'idle' &&
           <button onClick={() => chooseInput('browser')}>Switch to hands-free browser input</button>}
         {active && fallback && <p>Using browser speech where supported.</p>}
-        {active && !fallback && isPlaying && !ttsLoading && <p>Audio · {output==='murf'?'Murf':output==='fish'?'Fish Audio':output==='browser'?'Browser':'Google Gemini'}</p>}
+        {latency!==null && <small>Text to playback · {(latency/1000).toFixed(2)} s</small>}
       </section>
       <aside>
-        {active?<><h2>Live transcript</h2>
-          <p>{input==='text' ? 'Microphone off. Type or send a voice note.' : input==='live' ? (liveMode==='fish'?'Fish Audio live · Speak anytime to interrupt.':liveMode==='gemini'?'Gemini hands-free · Fish live input unavailable. Pause to send each turn.':'Connecting to Fish Audio…')
-            : input === 'groq' ? 'Groq Whisper transcribes every 10 seconds. Tap Send recording to ask, or wait up to 45 seconds.'
-            : recordedInput ? 'Tap Send recording to transcribe with Gemini. Turns send automatically at 45 seconds.' : 'Hands-free browser input'}</p>
+        <h2>Live transcript</h2>
+        <p>{input==='text'?'Microphone off. Type or attach a WAV file.':input==='live'?(liveMode==='fish'?'Live call · Speak to interrupt.':liveMode==='gemini'?'Hands-free · Pause to send each turn.':'Connecting…'):recordedInput?'Send when ready. Each recording ends at 45 seconds.':'Hands-free recognition'}</p>
           <div className="cv-room-log" ref={scroll} role="log">
-            {!turns.length&&!transcript&&<p>Speak when you’re ready. Your words will appear here.</p>}
+            {!turns.length&&!transcript&&<p>{input==='text'?'Send a message to hear a reply.':'Speak when you’re ready. Your words will appear here.'}</p>}
             {turns.map((turn,i)=><div key={i}><b>{turn.role==='user'?'You':selectedVoice.label}</b><p>{turn.content}</p></div>)}
             {transcript && (isListening || capture === 'sending') && <div><b>You · live</b><p>{transcript}</p></div>}
           </div>
           <button disabled={!turns.length} onClick={saveTranscript}><Download size={16}/> Save visible turns</button>
-        </>:<>
-          <h2>Conversation input</h2>
-          <div className="cv-room-source">
-            <button disabled={starting} aria-pressed={input==='text'} onClick={()=>chooseInput('text')}>Text or WAV</button>
-            <button disabled={starting || !canLive} aria-pressed={input==='live'} onClick={()=>chooseInput('live')}>Live call</button>
-            <button disabled={starting || !canRecord} aria-pressed={input === 'gemini'} onClick={() => chooseInput('gemini')}>Gemini</button>
-            <button disabled={starting || !canRecord} aria-pressed={input === 'groq'} onClick={() => chooseInput('groq')}>Groq Whisper</button>
-            <button disabled={starting || !browserInput} aria-pressed={input === 'browser'} onClick={() => chooseInput('browser')}>Browser</button>
-          </div>
-          <p>{input==='text' ? 'Hear spoken replies without opening the microphone. WAV files go to Gemini for transcription when selected.' : input==='live' ? 'Streams microphone audio to Fish Audio. If unavailable, Gemini receives each spoken turn after a pause. You can interrupt replies or mute anytime.'
-            : input === 'groq' ? 'Starting sends audio to Groq every 10 seconds and when you finish. Cancel stops future uploads. Each turn ends after 45 seconds.'
-            : recordedInput ? 'Start to record. Audio goes to Google Gemini when you tap Send or after 45 seconds.' : 'Hands-free speech recognition. Your browser may send audio to its speech service.'}</p>
-          <h2>Choose a voice</h2>
-          <div className="cv-room-source">
-            {['gemini','fish','murf','browser'].map((provider,i)=><button key={provider} disabled={starting} aria-pressed={currentProvider===provider} onClick={()=>updateProvider(provider)}>{['Gemini audio','Fish Audio','Murf','Device voice'][i]}</button>)}
-          </div>
-          <p>{currentProvider==='murf'?'Murf reads Hindi and English replies with Gemini as backup.':currentProvider==='fish'?'Fish Audio reads replies with Gemini as backup.':currentProvider === 'browser' ? 'Your browser voice reads replies in the selected style.' : 'Google Gemini reads replies, with browser speech as a backup.'}</p>
-          {VOICE_MODELS.map((v,i)=><button className="cv-room-choice" key={v.id} aria-pressed={i===voiceIndex} disabled={starting} onClick={()=>{setVoiceIndex(i);localStorage.setItem('voice_page_index',String(i))}}>
-            <i style={{background:'radial-gradient(circle at 30% 25%, white, '+v.color+' 55%, #1a142a)'}}/>
-            <span>{v.label}<small>{v.desc}</small></span>{i===voiceIndex&&<Check size={16}/>}
-          </button>)}
-          <p>Sessions last up to 40 minutes. Starting a session asks your browser for microphone access.</p>
-          <Link to="/voice"><AudioLines size={17}/> Preview voices in the studio</Link>
-        </>}
       </aside>
-    </div>
+    </div>}
   </main>
 }

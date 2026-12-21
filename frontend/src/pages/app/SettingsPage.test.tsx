@@ -162,14 +162,12 @@ it('maps profile, speech and display choices to individual account updates', asy
   await changeField('Custom instructions', 'Be concise')
   await changeField('Language', 'FR')
   await changeField('Chat font', 'Instrument Serif')
-  await changeField('Voice', 'Vayu (Mistral Large)')
-  await act(async () => button('Fast').click())
+  expect(host.querySelector('a[href="/chat?settings=voice"]')).toBeTruthy()
   await act(async () => button('Response completions').click())
   await act(async () => button('Dispatch messages').click())
   expect(api.patch.mock.calls.map(([, patch]) => patch)).toEqual([
     { display_name: 'Alex' }, { nickname: 'Al' }, { custom_instructions: 'Be concise' },
-    { language: 'fr' }, { chat_font: 'serif' }, { voice: 'mistral_large' },
-    { voice_speed: 'fast' }, { notifications_responses: false }, { notifications_dispatch: true },
+    { language: 'fr' }, { chat_font: 'serif' }, { notifications_responses: false }, { notifications_dispatch: true },
   ])
 })
 

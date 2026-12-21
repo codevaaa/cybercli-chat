@@ -312,16 +312,8 @@ function GeneralTab({ settings, onUpdate }) {
         />
       </FieldRow>
 
-      <FieldRow label="Voice" hint="Default text-to-speech voice">
-        <SelectInput
-          value={settings.voice}
-          onChange={v => onUpdate('voice', v)}
-          options={VOICES}
-        />
-      </FieldRow>
-
-      <FieldRow label="Voice speed">
-        <SpeedPills value={settings.voice_speed} onChange={v => onUpdate('voice_speed', v)} />
+      <FieldRow label="Voice" hint="Voice, playback speed and call preferences">
+        <a href="/chat?settings=voice" className="text-accent">Open chat settings</a>
       </FieldRow>
 
       <SectionHeading>Notifications</SectionHeading>

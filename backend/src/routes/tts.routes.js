@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { once } from 'node:events'
 import { agentIds, fishSpeech } from '../services/tts/fish.js'
-import { murfSpeech } from '../services/tts/murf.js'
+import { murfSpeech, murfTranscript } from '../services/tts/murf.js'
 import { issueTicket } from '../services/tts/live.js'
 import { rateLimit } from 'express-rate-limit'
 import { requireAuth } from '../middleware/auth.js'
@@ -46,17 +46,17 @@ router.post('/live-ticket', requireAuth, rateLimit({
 router.post('/stream', requireAuth, rateLimit({
   windowMs:60000, limit:60, keyGenerator:req=>String(req.user.id),
 }), async (req,res)=>{
-  const {text,voice_id,provider} = req.body ?? {}
+  const {text,voice_id,provider='auto'} = req.body ?? {}
   res.set('Cache-Control','private, no-store, no-transform')
   if (typeof text!=='string' || !text.trim() || text.length>4000 || !agentIds.includes(voice_id)
-      || !['fish','murf','gemini'].includes(provider)) return res.status(400).json({error:'Invalid speech request'})
+      || !['auto','fish','murf','gemini'].includes(provider)) return res.status(400).json({error:'Invalid speech request'})
   const cancel = new AbortController()
   res.once('close',()=>cancel.abort())
-  const sources = provider==='fish' ? [fishSpeech,geminiSpeech] : provider==='murf' ? [murfSpeech,geminiSpeech] : [geminiSpeech]
+  const sources = provider==='auto' ? [murfSpeech,fishSpeech,geminiSpeech] : provider==='fish' ? [fishSpeech,geminiSpeech] : provider==='murf' ? [murfSpeech,geminiSpeech] : [geminiSpeech]
   for (const source of sources) {
     const deadline = new AbortController()
     const signal = AbortSignal.any([cancel.signal,deadline.signal,AbortSignal.timeout(45000)])
-    const timer = setTimeout(()=>deadline.abort(),source===geminiSpeech?15000:5500)
+    const timer = setTimeout(()=>deadline.abort(),source===geminiSpeech?8000:3000)
     let size = 0
     try {
       for await (const chunk of source(text.trim(),voice_id,signal)) {
@@ -65,7 +65,7 @@ router.post('/stream', requireAuth, rateLimit({
         size += chunk.length
         if (size>16*1024*1024) throw new Error('Response too large')
         if (!res.headersSent) {
-          res.set({'Content-Type':'audio/pcm;rate=24000','X-Voice-Provider':source===geminiSpeech?'gemini':provider,
+          res.set({'Content-Type':'audio/pcm;rate=24000','X-Voice-Provider':provider==='auto'?'codeva':source===geminiSpeech?'gemini':provider,
             'Access-Control-Expose-Headers':'X-Voice-Provider','X-Accel-Buffering':'no'})
         }
         if (!res.write(chunk)) await once(res,'drain',{signal})
@@ -184,6 +184,17 @@ router.post('/stt', requireAuth, whisperLimit, async (req, res) => {
       return res.status(400).json({ error: 'Invalid recording.' })
     }
     if (provider === 'groq') return await whisper(res, audio, mime_type)
+    if (req.body.provider == null && process.env.MURF_API_KEY?.trim()) {
+      const cancel = new AbortController()
+      const stop = () => cancel.abort()
+      res.once('close',stop)
+      try {
+        const result = await murfTranscript(audio,mime_type,AbortSignal.any([cancel.signal,AbortSignal.timeout(6000)]))
+        if (!res.destroyed) return res.json(result)
+      } catch {
+        if (res.destroyed) return
+      } finally { res.off('close',stop) }
+    }
     const apiKey = voiceKey()
     if (!apiKey) {
       return unavailable(res, { status: 503 }, 'transcription')

@@ -106,11 +106,11 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
     node.port.onmessage=({data})=>{
       if (signal.aborted) return
       if (mode==='fish') {
-        if (socket.readyState!==1 || socket.bufferedAmount>32000) return fallback()
+        if (socket.readyState!==1 || socket.bufferedAmount>60000) return fallback()
         socket.send(muted ? new ArrayBuffer(1280) : data)
       } else if (!muted && mode==='connecting') {
         leadIn.push(data)
-        if (leadIn.length>75) leadIn.shift()
+        if (leadIn.length>44) leadIn.shift()
       } else if (mode==='gemini' && !muted) detector.push(data)
     }
     ctx.createMediaStreamSource(mic).connect(node).connect(ctx.destination)
@@ -128,7 +128,7 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
       const url=new URL(API_BASE+'/tts/live',window.location.href)
       url.protocol=url.protocol==='https:'?'wss:':'ws:'
       socket=new WebSocket(url)
-      timer=setTimeout(fallback,2200)
+      timer=setTimeout(fallback,4000)
       socket.onopen=()=>{if (!signal.aborted && mode==='connecting') socket.send(ticket)}
       socket.onclose=fallback
       socket.onmessage=({data})=>{

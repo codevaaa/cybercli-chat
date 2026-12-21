@@ -1,4 +1,6 @@
 import './chatWorkspace.css'
+import './chatPreferences.css'
+import {VOICE_MODELS, savedVoiceIndex} from './voiceChoices'
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import {
@@ -1314,6 +1316,7 @@ function ThreadItem({ thread, isActive, onSelect, onDelete, onPin }) {
 
 const SETTINGS_TABS = [
   { id: 'general',      label: 'General' },
+  { id: 'voice',        label: 'Voice' },
   { id: 'account',      label: 'Account' },
   { id: 'privacy',      label: 'Privacy' },
   { id: 'billing',      label: 'Billing' },
@@ -1321,8 +1324,19 @@ const SETTINGS_TABS = [
   { id: 'api_keys',     label: 'API Keys' },
 ]
 
+const preferenceIcons = {general:Sliders,voice:Radio,account:Users,privacy:Ghost,billing:Briefcase,capabilities:Zap,api_keys:Key}
+function ReactPrefIcon(id) { const Icon=preferenceIcons[id] || Settings; return <Icon size={16}/> }
 function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'general' }) {
   const [activeTab, setActiveTab] = useState(initialTab)
+  const [saveError, setSaveError] = useState('')
+  const [filter, setFilter] = useState('')
+  useEffect(()=>{
+    if (!isOpen) return
+    const previous=document.activeElement
+    setFilter('')
+    const id=requestAnimationFrame(()=>document.querySelector('.cv-pref input[type=search]')?.focus())
+    return ()=>{ cancelAnimationFrame(id); previous?.focus() }
+  },[isOpen])
 
   useEffect(() => {
     if (isOpen) {
@@ -1373,6 +1387,8 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
   }, [isOpen])
 
   const patchSetting = async (key, value) => {
+    const previous = settings[key]
+    setSaveError('')
     setSettings(prev => ({ ...prev, [key]: value }))
     setSaving(true)
     try {
@@ -1395,7 +1411,8 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
         useSettingsStore.getState().setLanguage(langCode, langName, false)
       }
     } catch (e) {
-      console.error(e)
+      setSettings(prev=>prev[key]===value ? {...prev,[key]:previous} : prev)
+      setSaveError('Could not save this change. Check your connection and try again.')
     } finally {
       setSaving(false)
     }
@@ -1409,7 +1426,7 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
         onSettingChange(key, value)
       }
     } catch (e) {
-      console.error(e)
+      setSaveError('Could not save this change. Check your connection and try again.')
     } finally {
       setSaving(false)
     }
@@ -1546,6 +1563,21 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
   )
 
   const tabContent = {
+    voice: <div className="cv-pref-voice">
+      <h4>Conversation voice</h4>
+      <p>Choose the voice you hear in calls and when reading messages aloud.</p>
+      {VOICE_MODELS.map((v,i)=>{
+        const chosen=VOICE_MODELS.some(a=>a.id===settings.voice) ? settings.voice===v.id : i===savedVoiceIndex()
+        return <button type="button" disabled={saving} key={v.id} aria-pressed={chosen}
+          onClick={()=>patchSetting('voice',v.id)}>
+          <i style={{background:'radial-gradient(circle at 30% 20%,white,'+v.color+' 60%,#161529)'}}/>
+          <span>{v.label}<small>{v.desc}</small></span>{chosen&&<Check size={17}/>}
+        </button>
+      })}
+      <Row label="Playback speed"><Pills options={['Slow','Normal','Fast'].map(label=>({label,value:label.toLowerCase()}))} value={settings.voice_speed || 'normal'} onChange={v=>patchSetting('voice_speed',v)}/></Row>
+      <Row label="Voice input" desc="Allow microphone controls in voice chat."><Toggle value={settings.voice_input!==false} onChange={v=>patchSetting('voice_input',v)}/></Row>
+      <Row label="Voice studio" desc="Listen to a sample or talk with Narad."><Link className="cv-pref-action" to="/voice">Open <ArrowRight size={14}/></Link></Row>
+    </div>,
     general: (
       <div className="space-y-4">
         <div>
@@ -1646,21 +1678,8 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
               {LANGUAGES.map(({code,name})=><option key={code} value={code.toLowerCase()}>{name}</option>)}
             </select>
           </Row>
-          <Row label="Voice">
-            <select
-              value={settings.voice || 'ava'}
-              onChange={e => patchSetting('voice', e.target.value)}
-              className="bg-background-tertiary text-sm text-foreground-primary border border-border-subtle rounded-xl px-3 py-2 focus:outline-none focus:border-accent"
-            >
-              {['Ava','Nova','Luna','Orion','Echo'].map(v => <option key={v} value={v.toLowerCase()}>{v}</option>)}
-            </select>
-          </Row>
-          <Row label="Voice Speed">
-            <Pills
-              options={[{label:'Slow',value:'slow'},{label:'Normal',value:'normal'},{label:'Fast',value:'fast'}]}
-              value={settings.voice_speed || 'normal'}
-              onChange={v => patchSetting('voice_speed', v)}
-            />
+          <Row label="Voice" desc="Speaker, pace and microphone">
+            <button className="cv-pref-action" onClick={()=>setActiveTab('voice')}>Manage voice <ChevronRight size={15}/></button>
           </Row>
         </div>
         <div>
@@ -1921,7 +1940,7 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
             className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
           >
             <div
-              className="w-full max-w-2xl max-h-[80vh] rounded-2xl border border-border-subtle shadow-2xl pointer-events-auto flex overflow-hidden"
+              role="dialog" aria-modal="true" aria-label="Settings" className="cv-pref w-full max-w-2xl max-h-[80vh] rounded-2xl border border-border-subtle shadow-2xl pointer-events-auto flex overflow-hidden"
               style={{ background: 'var(--bg-elevated)' }}
               onClick={e => e.stopPropagation()}
             >
@@ -1931,18 +1950,19 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
                   <h2 className="text-sm font-semibold text-foreground-primary">Settings</h2>
                   {saving && <div className="w-3 h-3 rounded-full border-2 border-accent border-t-transparent animate-spin" />}
                 </div>
+                <input type="search" aria-label="Search settings" placeholder="Search settings" value={filter} onChange={e=>setFilter(e.target.value)}/>
                 <nav className="flex-1 px-2 pb-4 space-y-0.5 overflow-y-auto">
-                  {SETTINGS_TABS.map(tab => (
+                  {SETTINGS_TABS.filter(tab=>(tab.label+' '+(tab.id==='general'?'profile appearance language notifications':tab.id==='voice'?'audio mic speaker narad speed':'')).toLowerCase().includes(filter.trim().toLowerCase())).map(tab => (
                     <button
                       key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
+                      aria-pressed={activeTab===tab.id} onClick={() => {setActiveTab(tab.id);setFilter('')}}
                       className={`w-full text-left px-3 py-2 rounded-xl text-sm transition-all ${
                         activeTab === tab.id
                           ? 'bg-accent/15 text-foreground-primary font-medium'
                           : 'text-foreground-muted hover:text-foreground-primary hover:bg-background-tertiary'
                       }`}
                     >
-                      {tab.label}
+                      {ReactPrefIcon(tab.id)} {tab.label}
                     </button>
                   ))}
                 </nav>
@@ -1966,6 +1986,7 @@ function SettingsDialog({ isOpen, onClose, onSettingChange, initialTab = 'genera
                       exit={{ opacity: 0, x: -8 }}
                       transition={{ duration: 0.15 }}
                     >
+                      {saveError && <p role="alert">{saveError}</p>}
                       {tabContent[activeTab]}
                     </motion.div>
                   </AnimatePresence>
@@ -3438,6 +3459,14 @@ export default function ChatPage() {
   const [streamingIndex, setStreamingIndex] = useState(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState('general')
+  useEffect(()=>{
+    const params = new URLSearchParams(location.search)
+    if (params.get('settings')!=='voice') return
+    setSettingsTab('voice')
+    setSettingsOpen(true)
+    params.delete('settings')
+    navigate({pathname:location.pathname,search:params.toString()},{replace:true,state:location.state})
+  },[location,navigate])
   const [showInviteModal, setShowInviteModal] = useState(false)
   const [isWarmingUp, setIsWarmingUp] = useState(false)
   const [backendReady, setBackendReady] = useState(true)
@@ -3557,6 +3586,7 @@ export default function ChatPage() {
         e.preventDefault()
         setSidebarOpen(prev => !prev)
       }
+      if ((e.ctrlKey || e.metaKey) && e.key===',') { e.preventDefault(); openSettings() }
       // Escape to close modals
       if (e.key === 'Escape') {
         setShowShortcutsModal(false)
@@ -3570,6 +3600,8 @@ export default function ChatPage() {
 
   const openSettings = (tab = 'general') => {
     setSettingsTab(tab)
+    setShowProfilePopover(false)
+    setHoveredSubmenu(null)
     setSettingsOpen(true)
   }
   const [error, setError] = useState(null)
@@ -3595,7 +3627,8 @@ export default function ChatPage() {
   const [showArtifacts, setShowArtifacts] = useState(false)
 
   const handleParentSettingChange = (key, value) => {
-    if (key === 'web_search_enabled') setWebSearchEnabled(value)
+    if (key === 'voice_input') localStorage.setItem('voice_mic_enabled',String(value))
+    else if (key === 'web_search_enabled') setWebSearchEnabled(value)
     else if (key === 'code_execution_enabled') setCodeExecutionEnabled(value)
     else if (key === 'image_generation_enabled') setImageGenerationEnabled(value)
     else if (key === 'memory_enabled') setMemoryEnabled(value)
@@ -3607,6 +3640,8 @@ export default function ChatPage() {
       localStorage.setItem('user_name', value)
     }
     else if (key === 'voice') {
+      const index=VOICE_MODELS.findIndex(v=>v.id===value)
+      if (index>=0) localStorage.setItem('voice_page_index',String(index))
       updateVoice(value.toLowerCase())
     } else if (key === 'voice_speed') {
       const speedMap = { slow: 0.85, normal: 1.0, fast: 1.25 }
@@ -4947,7 +4982,7 @@ export default function ChatPage() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 10, scale: 0.96 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute bottom-full left-3 right-3 mb-2 rounded-2xl border border-border-subtle shadow-2xl p-2 z-50 flex flex-col gap-0.5"
+                    className="cv-account-menu absolute bottom-full left-3 right-3 mb-2 rounded-2xl border border-border-subtle shadow-2xl p-2 z-50 flex flex-col gap-0.5"
                     style={{ 
                       background: 'var(--bg-elevated)', 
                       backdropFilter: 'blur(12px)',
@@ -4963,7 +4998,7 @@ export default function ChatPage() {
                         <Settings className="w-4 h-4 text-foreground-muted group-hover:text-[#D97757] transition-colors" />
                         <span>Settings</span>
                       </div>
-                      <span className="text-[9px] text-foreground-muted tracking-tight font-bold uppercase">⚙ ↑Ctrl,</span>
+                      <span className="text-[9px] text-foreground-muted tracking-tight font-bold uppercase">Ctrl + ,</span>
                     </button>
 
                     <button 
@@ -5053,7 +5088,7 @@ export default function ChatPage() {
                     transition={{ duration: 0.15 }}
                     onMouseEnter={() => handleUserBarMouseEnter('language')}
                     onMouseLeave={handleUserBarMouseLeave}
-                    className="fixed bottom-5 left-3 sm:bottom-[120px] sm:left-[278px] w-[min(275px,90vw)] max-h-[75dvh] rounded-2xl border border-border-subtle shadow-2xl p-2 z-[60] flex flex-col gap-0.5"
+                    className="cv-account-flyout fixed bottom-5 left-3 sm:bottom-[120px] sm:left-[278px] w-[min(275px,90vw)] max-h-[75dvh] rounded-2xl border border-border-subtle shadow-2xl p-2 z-[60] flex flex-col gap-0.5"
                     style={{ 
                       background: 'var(--bg-elevated)', 
                       backdropFilter: 'blur(12px)',

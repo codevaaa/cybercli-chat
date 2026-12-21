@@ -116,15 +116,22 @@ const useSettingsStore = create(
             const fontMap = { inter: 'Inter', serif: 'Instrument Serif', mono: 'JetBrains Mono' }
             updates.chatFont = fontMap[data.chat_font] || 'Inter'
           }
+          if (typeof data.voice_input==='boolean') localStorage.setItem('voice_mic_enabled',String(data.voice_input))
+          const voiceIndex=['gemini_female','gemini_female_2','gemini_male_1'].indexOf(data.voice)
+          if (voiceIndex>=0) {
+            localStorage.setItem('voice_page_index',String(voiceIndex))
+            localStorage.setItem('tts_voice',data.voice)
+          }
           if (data.voice) {
             const voiceRevMap = {
               'gemini_flash': 'Sahadeva (Gemini Flash)',
               'gemini_pro': 'Sahadeva Pro (Gemini Pro)',
               'mistral_large': 'Vayu (Mistral Large)',
             }
-            updates.voice = voiceRevMap[data.voice] || 'Sahadeva (Gemini Flash)'
+            updates.voice = voiceIndex>=0 ? data.voice : voiceRevMap[data.voice] || 'Sahadeva (Gemini Flash)'
           }
           if (data.voice_speed) {
+            localStorage.setItem('tts_speed',String(({slow:.85,normal:1,fast:1.25})[data.voice_speed] || 1))
             updates.voiceSpeed = data.voice_speed.charAt(0).toUpperCase() + data.voice_speed.slice(1)
           }
           updates._hydrated = true

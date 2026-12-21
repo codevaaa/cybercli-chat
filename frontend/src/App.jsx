@@ -78,7 +78,6 @@ const LibraryPage = lazy(() => import('@pages/app/LibraryPage'))
 const AgentsPage = lazy(() => import('@pages/app/AgentsPage'))
 const VoicePage = lazy(() => import('@pages/app/VoicePage'))
 const VoiceChatPage = lazy(() => import('@pages/app/VoiceChatPage'))
-const VoiceSettingsPage = lazy(() => import('@pages/app/VoiceSettingsPage'))
 const ProjectsPage = lazy(() => import('@pages/app/ProjectsPage'))
 const DossierStudio = lazy(() => import('@pages/app/DossierStudio'))
 const UsagePage = lazy(() => import('@pages/app/UsagePage'))
@@ -277,7 +276,7 @@ function App() {
           <Route path="/agents" element={<ProtectedRoute><AgentsPage /></ProtectedRoute>} />
           <Route path="/voice" element={<ProtectedRoute><VoicePage /></ProtectedRoute>} />
           <Route path="/voice-chat" element={<ProtectedRoute><VoiceChatPage /></ProtectedRoute>} />
-          <Route path="/voice-settings" element={<ProtectedRoute><VoiceSettingsPage /></ProtectedRoute>} />
+          <Route path="/voice-settings" element={<Navigate to="/chat?settings=voice" replace />} />
           <Route path="/projects" element={<ProtectedRoute><ProjectsPage /></ProtectedRoute>} />
           <Route path="/projects/studio/:projectId" element={<ProtectedRoute><DossierStudio /></ProtectedRoute>} />
           <Route path="/usage" element={<ProtectedRoute><UsagePage /></ProtectedRoute>} />

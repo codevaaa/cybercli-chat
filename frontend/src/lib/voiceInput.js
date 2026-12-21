@@ -50,7 +50,7 @@ export async function checkWhisper(signal) {
   })
   if (response.status === 401) throw new Error('Sign in again to use transcription.')
   if (!response.ok || (await response.json()).configured !== true) {
-    throw new Error('Groq Whisper unavailable. Select Gemini or browser input.')
+    throw new Error('Long notes are unavailable. Try a short recording.')
   }
 }
 

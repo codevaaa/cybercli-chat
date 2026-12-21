@@ -21,9 +21,9 @@ const people = [
     project:['Read the API reference','/api-reference'],
   },
   {
-    id:'manish-kumar-singh', name:'Manish Kumar Singh', role:'Cloud, DevOps & frontend',
+    id:'manish-kumar-singh', name:'Manish Kumar Singh', role:'Co-founder · Cloud, DevOps & frontend',
     photo:'/manish.jpeg', tone:'#91d5bf', focus:'Infrastructure & interfaces',
-    text:'Manish works on both the cloud infrastructure behind Codeva and the frontend people use every day. His work connects the release process to the experience of opening the app.',
+    text:'Manish co-founded Codeva and works on both the cloud infrastructure behind Codeva and the frontend people use every day. His work connects the release process to the experience of opening the app.',
     background:'That work brings together deployment, service availability and the details of how the interface behaves across screen sizes.',
     project:['View service status','/status'],
   },

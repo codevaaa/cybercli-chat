@@ -156,4 +156,27 @@
 .cv-room-note { display:flex; flex-wrap:wrap; gap:8px; width:min(100%,380px); margin:12px auto; }
 .cv-room-note input { min-width:0; max-width:100%; color:inherit; font:inherit; }
 .cv-room-note input:not([type=file]) { flex:1; border:1px solid #8888; border-radius:14px; padding:10px; background:transparent; }
-.cv-room-note label { width:100%; display:grid; gap:6px; font-size:13px; text-align:left; }
+
+.cv-room:has(.vc-home){background:radial-gradient(ellipse at 50% 40%,var(--wash),transparent 55%),#101112}
+.vc-home{margin:auto;display:flex;flex-direction:column;align-items:center;text-align:center;padding:32px 14px;width:min(100%,760px)}
+.vc-home h2{font-size:clamp(30px,4vw,48px);letter-spacing:-.05em;font-weight:550;line-height:1.25}
+.vc-home p{font-size:16px;opacity:.76;margin:6px 0 20px}
+.vc-home>small{color:var(--body);margin-top:12px}
+.vc-modes,.vc-choices,.vc-actions,.vc-notes{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.vc-home button{border-radius:40px;padding:10px 16px;transition:background .18s,transform .18s;min-height:42px;border:1px solid var(--edge);background:#ffffff05}
+.vc-home button:hover{background:#ffffff12}
+.vc-modes{background:#080a0b;border:1px solid var(--edge);border-radius:32px;padding:5px;gap:2px}
+.vc-modes button,.vc-home .vc-soft{background:transparent;border-color:transparent}
+.vc-modes button[aria-pressed=true]{background:#282c2d}
+.vc-modes .nr-lotus{height:24px;width:24px}
+.vc-modes small{color:#abf2c7;font-size:10px}
+.vc-art{margin:18px auto;pointer-events:none}
+.vc-choices button[aria-pressed=true]{border-color:var(--light-tint);background:var(--wash)}
+.vc-choices i{width:20px}
+.vc-actions{margin:28px 0 8px}
+.vc-actions button{padding:13px 24px;font-weight:600}
+.vc-actions .cv-room-start,.vc-actions .cv-room-start:hover{background:var(--light-tint);color:#101112;margin:0}
+.vc-home .vc-soft,.vc-home>a{font-size:13px;color:var(--body);padding:8px}
+.cv-room-note{align-items:center;flex-wrap:nowrap}
+.cv-room-stage>small:last-child{position:static;margin-top:18px}
+@media(max-width:530px){.vc-choices button{font-size:12px;gap:4px;padding:9px}.vc-choices i{width:14px}.vc-actions button{padding:12px}.vc-modes button{padding:8px 11px}.vc-home{padding-top:15px}}

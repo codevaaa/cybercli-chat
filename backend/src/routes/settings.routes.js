@@ -29,6 +29,12 @@ router.patch('/', requireAuth, async (req, res) => {
       if (['user_id','_id','__v','createdAt','updatedAt','two_factor'].includes(key)) return true
       const type = UserSettings.schema.paths[key]?.instance
       const value = patch[key]
+      if (key === 'narad_name') return typeof value !== 'string' || !value.trim() || value.length > 32
+      if (key === 'narad_reminders') return !Array.isArray(value) || value.length > 12 || value.some(row=>{
+        if (typeof row !== 'string' || row.length>190) return true
+        const [at,...rest]=row.split('|')
+        return !/^\d{13}$/.test(at) || !rest.join('|').trim() || rest.join('|').length>160
+      })
       if (key === 'language') return !responseLanguage(value)
       if (key === 'memories') return !Array.isArray(value) || value.length > 200 || value.some(item => typeof item !== 'string' || item.length > 2048)
       if (type === 'String') return typeof value !== 'string'

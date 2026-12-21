@@ -13,7 +13,7 @@ const answers=[
   ['Developers','How do I check a request?','Try the smallest example in the playground. Check your chosen model, the response and request duration before adding more context.','/playground'],
   ['Chat & voice','What happens when I reach a limit?','Review usage for the feature you were using. Wait for the reset shown there before retrying. Repeating requests may consume more of your allowance.','/usage-limit-best-practices'],
   ['Chat & voice','Where is voice mode?','Select the waveform next to the chat composer. Pick a voice, start the conversation and grant microphone access. The microphone icon in chat is for dictation.','/voice-chat'],
-  ['Chat & voice','Why is my microphone silent?','Check the input device and site permission in your browser. Close other apps using the microphone, then start a fresh voice session.','/voice-settings'],
+  ['Chat & voice','Why is my microphone silent?','Check the input device and site permission in your browser. Close other apps using the microphone, then start a fresh voice session.','/chat?settings=voice'],
 ]
 export default function HelpPage(){
   const [query,search]=useState('')

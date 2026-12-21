@@ -515,11 +515,29 @@ export function UsagePage() {
   useEffect(() => {
     let active = true
     setLoading(true); setError('')
-    Promise.all([window.codic.account.getUsage(days), window.codic.account.getSummary()])
-      .then(([u, a]) => { if (active) { setReport(u); setAccount(a) } })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : 'Usage could not be loaded.') })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
+    let pending = false
+    const read = async (background = false) => {
+      if (pending || (background && document.hidden)) return
+      pending = true
+      try {
+        const [usage, summary] = await Promise.all([window.codic.account.getUsage(days), window.codic.account.getSummary()])
+        if (active) { setReport(usage); setAccount(summary); setError('') }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : 'Usage could not be loaded.')
+      } finally {
+        pending = false
+        if (active) setLoading(false)
+      }
+    }
+    void read()
+    const resume = () => { void read(true) }
+    const interval = window.setInterval(resume, 30_000)
+    window.addEventListener('focus', resume)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+      window.removeEventListener('focus', resume)
+    }
   }, [days,refresh])
   if (loading) return <p className="cx-muted">Loading usage...</p>
   if (error || !report) return <div className="cx-empty"><Unavailable error={error || 'Usage is not available.'} /><a href="#/login">Sign in</a> <button className="cx-button" onClick={() => setRefresh(r=>r+1)}>Retry</button></div>
@@ -552,6 +570,13 @@ export function UsagePage() {
       {!limits && <div className="cx-segments">{[1,7,30,90].map(n => <button key={n} aria-pressed={n === days} onClick={()=>setDays(n)}>{n===1?'Today':n+' days'}</button>)}</div>}
       <button className="cx-link" aria-label="Refresh usage" onClick={()=>setRefresh(r=>r+1)}>↻</button>
     </div>
+    {monthly && <div className="cx-usage-body" role="status" aria-label="Monthly token balance">
+      <strong>{monthly.remaining === null ? 'Unlimited monthly tokens' : fmtNumber(monthly.remaining) + ' tokens left this month'}</strong>
+      {monthly.limit !== null && monthly.limit > 0 && <div className="cx-token-bar" aria-hidden="true">
+        <div style={{width:Math.min(100,100*monthly.used/monthly.limit)+'%'}}/>
+      </div>}
+      <small>{fmtNumber(monthly.used)} used{monthly.limit!==null ? ' of '+fmtNumber(monthly.limit) : ''} · Free and paid Codeva models share this allowance.</small>
+    </div>}
     {limits ? <Section title="Credits">
         <Row label="Plan"><span>{account?.user.plan ?? '\u2014'}</span></Row>
         {credits && <Row label={credits.label} desc={credits.total === null ? 'No cap on this plan.' : `${fmtNumber(credits.used)} of ${fmtNumber(credits.total)} used`}><span>{credits.remaining === null ? 'Unlimited' : `${fmtNumber(credits.remaining)} left`}</span></Row>}

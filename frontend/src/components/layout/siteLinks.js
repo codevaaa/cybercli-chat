@@ -8,5 +8,5 @@ export const groups = {
 }
 export const directory=Array.from(new Map([
   ...FOOTER_SECTIONS.flatMap(g=>g.links.map(l=>[l.label,l.href])),
-  ...Object.values(groups).flat(),['Pricing','/pricing'],['Affiliate program','/affiliate'],['Organization','/app/org'],['Voice settings','/voice-settings'],['GDPR','/gdpr'],['Responsible disclosure','/responsible-disclosure-policy']
+  ...Object.values(groups).flat(),['Pricing','/pricing'],['Affiliate program','/affiliate'],['Organization','/app/org'],['Voice settings','/chat?settings=voice'],['GDPR','/gdpr'],['Responsible disclosure','/responsible-disclosure-policy']
 ].map(([name,url])=>[url,name])))

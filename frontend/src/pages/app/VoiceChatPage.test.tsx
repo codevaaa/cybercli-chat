@@ -68,15 +68,14 @@ async function startWhisper() {
     result = 'data:audio/webm;base64,dGVzdA=='
     readAsDataURL() { this.onload() }
   })
-  await click('Groq Whisper')
-  await click('Start conversation')
+  await click('Long voice note')
   expect(api.mock.calls[0][0]).toBe('/api/v1/tts/stt/groq')
 }
 
 it('checks Groq before asking for microphone access', async () => {
   api.mockResolvedValueOnce(Response.json({ configured: false }))
   await startWhisper()
-  expect(host.textContent).toContain('Groq Whisper unavailable')
+  expect(host.textContent).toContain('Long notes are unavailable')
   expect(devices.getUserMedia).not.toHaveBeenCalled()
 })
 
@@ -145,7 +144,7 @@ it('sends only after confirmation and routes a spoken turn to chat and Gemini pl
     .mockResolvedValueOnce(new Response('data: {"type":"token","content":"Hello!"}\n\ndata: [DONE]\n\n'))
     .mockResolvedValueOnce(new Response('speech'))
   const play = vi.spyOn(tts, 'playAudio').mockResolvedValueOnce(true)
-  await click('Start conversation')
+  await click('Record a voice note')
   expect(api).not.toHaveBeenCalled()
   await click('Send recording')
   await act(async () => { await vi.waitFor(() => expect(play).toHaveBeenCalledOnce()) })
@@ -160,7 +159,7 @@ it('sends only after confirmation and routes a spoken turn to chat and Gemini pl
 })
 
 it('discards cancelled turns and releases the microphone on exit', async () => {
-  await click('Start conversation')
+  await click('Record a voice note')
   await click('Cancel turn')
   await click('Record turn')
   await click('End session')
@@ -197,7 +196,7 @@ it('backs off temporarily after quota errors while preserving the chosen provide
   expect(await tts.fetchGeminiAudio('hello')).toBeNull()
   expect(await tts.fetchGeminiAudio('hello')).toBeNull()
   expect(api).toHaveBeenCalledOnce()
-  expect(tts.currentProvider).toBe('gemini')
+  expect(tts.currentProvider).toBe('auto')
   vi.advanceTimersByTime(10001)
   expect((await tts.fetchGeminiAudio('hello')).size).toBe(5)
 })
@@ -205,7 +204,7 @@ it('backs off temporarily after quota errors while preserving the chosen provide
 it('discards a pending session before microphone permission arrives', async () => {
   let allow
   devices.getUserMedia.mockReturnValueOnce(new Promise(resolve => { allow = resolve }))
-  await click('Start conversation')
+  await click('Record a voice note')
   await click('Cancel turn')
   await act(async () => allow(mic))
   expect(stopTrack).toHaveBeenCalledOnce()
@@ -215,7 +214,7 @@ it('discards a pending session before microphone permission arrives', async () =
 
 it('switches to browser recognition after a quota error, then mutes and resumes', async () => {
   api.mockResolvedValueOnce(Response.json({}, { status:429 }))
-  await click('Start conversation')
+  await click('Record a voice note')
   await click('Send recording')
   await act(async () => { await vi.waitFor(() => expect(api).toHaveBeenCalledOnce()) })
   const stop = vi.fn()
@@ -242,6 +241,7 @@ it('switches to browser recognition after a quota error, then mutes and resumes'
 })
 
 it('uses browser synthesis on failure, then retries Gemini and applies speed locally', async () => {
+  tts.setProvider('gemini')
   const browserSpeak = vi.fn(utterance => utterance.onend())
   vi.stubGlobal('speechSynthesis', { speak:browserSpeak, cancel:vi.fn(), getVoices:() => [{name:'Jenny',lang:'en'}] })
   vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text:string) {} })
@@ -267,11 +267,10 @@ it('uses browser synthesis on failure, then retries Gemini and applies speed loc
   tts.setSpeed(1.15)
 })
 
-it('supports a microphone-free conversation and respects saved speech output',async()=>{
-  await click('Text or WAV')
-  await click('Start conversation')
+it('supports a microphone-free conversation and uses automatic speech routing',async()=>{
+  await click('Send a message')
   expect(devices.getUserMedia).not.toHaveBeenCalled()
-  expect(tts.currentProvider).toBe('gemini')
+  expect(tts.currentProvider).toBe('auto')
   expect(host.querySelector('input[aria-label="Type a message"]')).toBeTruthy()
   await click('End session')
 })
