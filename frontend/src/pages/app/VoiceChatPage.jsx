@@ -126,6 +126,30 @@ export default function VoiceChatPage() {
 
   const { speak, stop, isPlaying, isLoading: ttsLoading, fallback, currentProvider, updateVoice, updateProvider, unlock } = useTTS()
   const callActivity=useRef(null)
+  const [timings,setTimings]=useState({})
+  const testCall=new URLSearchParams(location.search).get('callTest')==='1'
+  function micActivity(){
+    heardSpeech()
+    if(callActivity.current)callActivity.current.lastFrame=performance.now()
+  }
+  useEffect(()=>{
+    if(!companion)return
+    function playback(at,output){
+      const activity=callActivity.current
+      const pending=activity?.pending
+      if(!pending)return
+      activity.pending=null
+      if(pending.greeting){
+        setTimings(old=>({...old,greeting:Math.round(at-activity.start),output}))
+      }else{
+        const audio=Math.round(at-pending.final)
+        const reply=pending.lastFrame?Math.round(at-pending.lastFrame):null
+        setTimings(old=>({...old,output,audio,reply,recognition:reply==null?null:reply-audio}))
+      }
+    }
+    tts.onPlayback=playback
+    return ()=>{if(tts.onPlayback===playback)tts.onPlayback=null}
+  },[companion])
   function heardSpeech(){
     const activity=callActivity.current
     if(activity) activity.last=Date.now()
@@ -209,7 +233,12 @@ export default function VoiceChatPage() {
     if (!text.trim() || isProcessingRef.current || stepRef.current!=='active') return
     if (mutedRef.current && !typed) return
     heardSpeech()
-    if(callActivity.current) callActivity.current.prompted=false
+    if(callActivity.current){
+      const activity=callActivity.current
+      activity.prompted=false
+      activity.pending=typed?null:{final:performance.now(),lastFrame:activity.lastFrame}
+      activity.lastFrame=null
+    }
     began.current=performance.now()
     setLatency(null)
     const userText = text.trim().slice(0,1600)
@@ -607,11 +636,18 @@ export default function VoiceChatPage() {
   }, [])
 
   // ── Handlers ─────────────────────────────────────────────────────────────
-  function interruptReply() {
+  function interruptReply(speechStart) {
+    const activity=callActivity.current
+    const measured=activity && typeof speechStart==='number' && tts.isPlaying && !tts.buffering
+    if(activity)activity.pending=null
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
     began.current=null
     stop()
+    if(measured){
+      const elapsed=Math.round(performance.now()-speechStart)
+      setTimings(old=>({...old,interruption:elapsed}))
+    }
     isProcessingRef.current = false
     setIsProcessing(false)
   }
@@ -667,7 +703,8 @@ export default function VoiceChatPage() {
         const connection=await openLiveVoice({
           signal:controller.signal,
           onMode:mode=>{setLiveMode(mode);setIsListening(!mutedRef.current)},
-          onActivity:heardSpeech,
+          onActivity:micActivity,
+          onMic:()=>{if(callActivity.current)setTimings(old=>({...old,mic:true}))},
           onDraft:value=>{if(value)heardSpeech();setTranscript(value)},
           onInterrupt:interruptReply,
           onSending:value=>setCapture(value?'sending':'idle'),
@@ -799,6 +836,13 @@ export default function VoiceChatPage() {
   const busy=isProcessing || ttsLoading || isPlaying
   const connected=companion && inCall && active
   useEffect(()=>{
+    if(!testCall || !connected)return
+    const timer=setTimeout(()=>{handleEndSession();setInput('text')},40000)
+    const hide=()=>{if(document.hidden){handleEndSession();setInput('text')}}
+    document.addEventListener('visibilitychange',hide)
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',hide)}
+  },[testCall,connected,handleEndSession])
+  useEffect(()=>{
     const activity=callActivity.current
     if(!activity || !connected || muted || busy || capture!=='idle' || transcript || error) return
     const prompt=greeting=>{
@@ -807,6 +851,7 @@ export default function VoiceChatPage() {
       const content=greeting
         ? (hindi?'नमस्ते! मैं नारद हूँ। आज आप कैसे हैं?':'Hi, it’s Narad. How are you today?')
         : (hindi?'मैं सुन रहा हूँ। आप आराम से बोलिए।':'I’m here. Take your time.')
+      activity.pending=greeting?{greeting:true}:null
       setTurns(old=>[...old.slice(-199),{role:'assistant',content}])
       speak(content)
     }
@@ -833,11 +878,11 @@ export default function VoiceChatPage() {
     setInput('text')
     setCompanion(true)
   }
-  if(companion) return <Narad bridge={bridge} inCall={inCall&&active} busy={busy} clock={duration} muted={muted}
+  if(companion) return <Narad timings={timings} testCall={testCall} bridge={bridge} inCall={inCall&&active} busy={busy} clock={duration} muted={muted}
     webResult={webResult} manual={manual} takeControl={takeControl} clearBrowser={clearBrowser} reset={()=>{handleEndSession();clearBrowser();setTurns([]);messagesRef.current=[];setError(null);setInput('text')}}
     status={statusLabel} transcript={transcript} scroll={scroll} turns={turns} error={error} starting={starting} micAllowed={micAllowed&&(canLive||browserInput)}
     back={()=>{clearBrowser();handleEndSession();if(location.pathname==='/narad'||location.search)navigate('/voice-chat',{replace:true});setInCall(false);setCompanion(false);setInput(micAllowed?callMode:'text');setTurns([]);messagesRef.current=[];setError(null)}}
-    call={async()=>{interruptReply();handleEndSession();callActivity.current={last:0,greeted:false,prompted:false};setInput(callMode);await handleStartSession(callMode);setInCall(stepRef.current==='active')}}
+    call={async()=>{interruptReply();handleEndSession();setTimings({});callActivity.current={start:performance.now(),last:0,greeted:false,prompted:false};setInput(callMode);await handleStartSession(callMode);setInCall(stepRef.current==='active')}}
     hangup={()=>{handleEndSession();setInCall(false);setInput('text')}}
     mute={toggleMicrophone} interrupt={interruptReply}
     send={async message=>{

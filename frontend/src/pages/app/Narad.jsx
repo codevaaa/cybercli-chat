@@ -43,7 +43,14 @@ function chime(){
   }catch{/* Optional audio. */}
 }
 
-export default function Narad({bridge,webResult,manual,takeControl,clearBrowser,reset,inCall,busy,muted,clock,turns,transcript,scroll,call,hangup,mute,interrupt,send,back,status,error,starting,micAllowed}){
+function CallTimings({data}){
+  const items=[['Greeting',data.greeting],['Speech to text',data.recognition],['Text to audio',data.audio],['Reply',data.reply],['Stop',data.interruption]]
+  return <div className="nr-timing" aria-label="Call timings">
+    <small>{data.mic?'Mic connected':'Waiting for mic'}{data.output?' · '+data.output:''}</small>
+    {items.map(([label,value])=>Number.isFinite(value)?<small key={label}>{label} {value} ms</small>:null)}
+  </div>
+}
+export default function Narad({timings,testCall,bridge,webResult,manual,takeControl,clearBrowser,reset,inCall,busy,muted,clock,turns,transcript,scroll,call,hangup,mute,interrupt,send,back,status,error,starting,micAllowed}){
   const [stage,setStage]=useState('loading')
   const [account,setAccount]=useState({name:'Narad',reminders:[]})
   const [name,setName]=useState('Narad')
@@ -63,13 +70,14 @@ export default function Narad({bridge,webResult,manual,takeControl,clearBrowser,
     if(inCall){
       callStart.current??={start:Date.now(),offset:turns.length}
       callStart.current.clock=clock
+      callStart.current.timings=timings
     }else if(callStart.current){
       const {start,offset,clock:elapsed}=callStart.current
-      const entry={start,clock:elapsed,turns:turns.slice(offset)}
+      const entry={start,clock:elapsed,turns:turns.slice(offset),timings:callStart.current.timings}
       setCalls(old=>[...old.slice(-9),entry])
       callStart.current=null
     }
-  },[inCall,clock,turns])
+  },[inCall,clock,turns,timings])
   useEffect(()=>{if(webResult)setBrowser(true)},[webResult])
   useEffect(()=>{
     const escape=e=>{if(e.key==='Escape'){setMenu(false);setConfirm(false);setTools(false)}}
@@ -178,6 +186,7 @@ export default function Narad({bridge,webResult,manual,takeControl,clearBrowser,
           {!!due.length&&<aside role="status">{due.map(r=><p key={r}>Due now · {r.slice(14)}</p>)}</aside>}
           {calls.map(entry=><details key={entry.start} className="nr-history">
             <summary><PhoneOff size={14}/> {entry.clock} · Call ended · {new Date(entry.start).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</summary>
+            {entry.timings&&<CallTimings data={entry.timings}/>}
             {entry.turns.length?entry.turns.map((row,i)=><p key={i}><b>{row.role==='user'?'You':account.name}</b> {row.content}</p>):<p>No messages in this call.</p>}
           </details>)}
           {turns.map((turn,i)=><div key={i} className={turn.role==='user'?'nr-user':''}>{turn.content}</div>)}
@@ -195,6 +204,7 @@ export default function Narad({bridge,webResult,manual,takeControl,clearBrowser,
       </section>
       {browser&&<NaradBrowser bridge={bridge} lotus={<Lotus busy/>} search={webResult} manual={manual} takeControl={takeControl} close={()=>{clearBrowser();setBrowser(false)}} attach={item=>{setContext(item);setDraft(value=>value.slice(0,500));if(innerWidth<850){clearBrowser();setBrowser(false)}}}/>}
       {inCall&&<aside className="nr-call"><strong><Lotus busy={busy}/>{account.name}</strong><span>{clock} · {muted?'Muted':status}{!muted&&<i aria-hidden="true" className="nr-meter"><b/><b/><b/><b/><b/></i>}</span>
+        {testCall&&<div className="nr-test"><small>Mic test · ends after 40 seconds</small><CallTimings data={timings}/></div>}
         <button onClick={mute} aria-label={muted?'Unmute':'Mute'}>{muted?<MicOff/>:<Mic/>}</button>
         <button onClick={hangup} aria-label="End call"><PhoneOff/></button>
       </aside>}

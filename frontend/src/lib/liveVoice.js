@@ -52,10 +52,10 @@ export function detectTurns(onSpeech,onTurn) {
   return {push,reset}
 }
 
-export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,onError,onSending,onActivity=()=>{}}) {
+export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,onError,onSending,onActivity=()=>{},onMic=()=>{}}) {
   const ctx = new AudioContext({sampleRate:16000})
   const leadIn=[]
-  let loudFrames=0,earlySpeech=false
+  let loudFrames=0,onset=null,earlySpeech=false,micReady=false
   // Local speech onset cuts off playback before the server can return partial text.
   // Do not discard these frames. STT still needs the first syllable.
   function monitor(frame){
@@ -64,11 +64,13 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
     for(const s of samples)sum+=s*s
     const threshold=speaking?0.032:0.018
     loudFrames=sum>samples.length*(32768*threshold)**2 ? loudFrames+1 : 0
+    if(loudFrames===1)onset=performance.now()-40
+    if(!loudFrames)onset=null
     if(loudFrames>=3){
       onActivity()
       if(mode==='connecting')earlySpeech=true
     }
-    if(loudFrames===3 && mode!=='gemini')onInterrupt()
+    if(loudFrames===3 && mode!=='gemini')onInterrupt(onset)
   }
   let mic, node, socket, timer, muted=false, mode='connecting', pending, speaking=false
   const close=()=>{
@@ -83,7 +85,7 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
   signal.addEventListener('abort',close,{once:true})
   const detector=detectTurns(()=>{
     pending?.abort()
-    onInterrupt()
+    onInterrupt(onset)
   }, async clip=>{
     pending?.abort()
     const request=pending=new AbortController()
@@ -129,7 +131,10 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
     node=new AudioWorkletNode(ctx,'codeva-microphone')
     node.port.onmessage=({data})=>{
       if (signal.aborted) return
-      if (!muted) monitor(data)
+      if (!muted) {
+        if(!micReady){micReady=true;onMic()}
+        monitor(data)
+      }
       if (mode==='fish') {
         if (socket.readyState!==1 || socket.bufferedAmount>60000) return fallback()
         socket.send(muted ? new ArrayBuffer(1280) : data)

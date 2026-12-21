@@ -208,6 +208,8 @@ class TTSService {
       const duration = Math.max(6000, text.length * 120)
       const safetyTimeout = setTimeout(() => resolve(), duration)
 
+      const generation=this.generation
+      utterance.onstart=()=>{if(generation===this.generation)this.onPlayback?.(performance.now(),'Device')}
       utterance.onend = () => { clearTimeout(safetyTimeout); resolve() }
       utterance.onerror = () => { clearTimeout(safetyTimeout); resolve() }
 
@@ -229,6 +231,7 @@ class TTSService {
         URL.revokeObjectURL(audioUrl)
         if (this.activeAudio === audio) { this.activeAudio = null; this.activeAudioUrl = null }
       }
+      audio.onplaying=()=>{if(this.activeAudio===audio)this.onPlayback?.(performance.now(),'WAV')}
       audio.onended = () => { cleanup(); resolve(true) }
       audio.onerror = () => { cleanup(); resolve(false) }
       audio.play().catch(() => { cleanup(); resolve(false) })
@@ -314,8 +317,9 @@ class TTSService {
       this._prefetchNext()
       let started=false
       try {
-        await playStream(this.ctx,item.stream,this.currentSpeed,item.cancel.signal,()=>{
+        await playStream(this.ctx,item.stream,this.currentSpeed,item.cancel.signal,delayMs=>{
           started=true
+          this.onPlayback?.(performance.now()+delayMs,'Stream')
           this.buffering=false
           this._notifyState()
         })

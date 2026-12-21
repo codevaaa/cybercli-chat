@@ -10,6 +10,8 @@
 .nr header [aria-pressed=true],.nr header [aria-expanded=true]{background:#193527}
 .nr-chat .nr-history{color:#b0f4ff;background:#073644;text-align:left;font-size:13px;border-radius:20px;padding:10px 16px;margin:8px 0 8px auto;max-width:90%;width:fit-content}
 .nr-history summary{display:flex;gap:9px;align-items:center;cursor:pointer}
+.nr-test{grid-column:1/-1;font-size:13px;color:var(--soft)}
+.nr-timing{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--mint)}
 .nr-history p{padding:8px 0;overflow-wrap:anywhere}
 .nr-call strong{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere;min-width:0}
 .nr-call .nr-lotus{width:36px;height:36px}

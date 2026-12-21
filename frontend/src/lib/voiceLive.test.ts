@@ -98,3 +98,16 @@ it('keeps brief pauses in a sentence and dispatches a full turn after 320ms sile
   push(1,0)
   expect(finish).toHaveBeenCalledOnce()
 })
+
+it('cuts bounded digital silence before the first spoken PCM chunk',async()=>{
+  const ctx=context()
+  const start=vi.fn()
+  const data=new Int16Array(5000)
+  data[3000]=1600
+  const source=ctx.createBufferSource()
+  const capture=vi.spyOn(source,'start')
+  ctx.createBufferSource=()=>source
+  await playStream(ctx,new Response(data.buffer),1,new AbortController().signal,start)
+  expect(capture).toHaveBeenCalledWith(.015,(3000-192)/24000)
+  expect(start).toHaveBeenCalledWith(15)
+})

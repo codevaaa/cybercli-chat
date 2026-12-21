@@ -21,7 +21,7 @@ export async function requestSpeech(text,voice_id,provider,signal) {
 export async function playStream(ctx,response,speed,signal,onStart) {
   const reader=response.body.getReader()
   const sources=new Set()
-  let next=0, carry=null, playing=false, last
+  let next=0, carry=null, playing=false, last, skipped=0
   const stop=()=>{
     void reader.cancel().catch(()=>{})
     for (const source of sources) source.stop()
@@ -43,16 +43,28 @@ export async function playStream(ctx,response,speed,signal,onStart) {
       for (;j<length;j++,i+=2) data[j]=(value[i] | value[i+1]<<8)<<16>>16
       for (let k=0;k<length;k++) data[k]/=32768
       carry=i<value.length ? value[i] : null
+      // Some synthesizers pad the beginning with digital silence. Cut only
+      // near-zero samples, bounded to 200 ms, leaving 8 ms before speech.
+      let offset=0
+      if(!playing && length>192){
+        const bound=Math.min(length,4800-skipped)
+        while(offset<bound && Math.abs(data[offset])<0.0005)offset++
+        if(offset===length && skipped+length<4800){skipped+=length;continue}
+        offset=Math.max(0,offset-192)
+      }
       const source=ctx.createBufferSource()
       source.buffer=buffer
       source.playbackRate.value=speed
       source.connect(ctx.destination)
       sources.add(source)
       last=new Promise(resolve=>{source.onended=()=>{sources.delete(source);resolve()}})
-      next=Math.max(next,ctx.currentTime+0.025)
-      source.start(next)
-      next+=buffer.duration/speed
-      if (!playing) {playing=true;onStart()}
+      next=Math.max(next,ctx.currentTime+0.015)
+      source.start(next,offset/24000)
+      if (!playing) {
+        playing=true
+        onStart(1000*(Math.max(0,next-ctx.currentTime)+(ctx.outputLatency||0)))
+      }
+      next+=(buffer.duration-offset/24000)/speed
     }
     if (carry!==null || !playing) throw new Error('Incomplete speech')
     await last
