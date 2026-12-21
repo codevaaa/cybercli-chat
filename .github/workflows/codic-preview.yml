@@ -1,11 +1,9 @@
 name: Publish Codic public preview
 
 on:
-  # Publish only the requested 0.0.5 preview after all seven checks pass.
-  workflow_run:
-    workflows: [Codic Desktop]
+  push:
     branches: [main]
-    types: [completed]
+    paths: ['.github/workflows/codic-preview.yml']
   workflow_dispatch:
     inputs:
       run_id:
@@ -30,20 +28,18 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.id == 50840404810 &&
-        github.event.workflow_run.run_attempt == 1 &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.head_sha == 'df5466e83bc2876e0623dc2fd4bf1f7a33af7964'))
+       (github.event_name == 'push' &&
+        github.event.head_commit.message == 'Publish the verified Codic 0.0.5 tag'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
-      SOURCE_SHA: ${{ inputs.commit || github.event.workflow_run.head_sha }}
+      RUN_ID: ${{ inputs.run_id || '50840404810' }}
+      SOURCE_SHA: ${{ inputs.commit || 'df5466e83bc2876e0623dc2fd4bf1f7a33af7964' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ env.SOURCE_SHA }}
       - name: Require the seven native and inventory checks from a trusted push
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,8 +68,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          trap 'echo "::error::Release failed at step script line $LINENO"' ERR
           version=$(jq -r .version received/codic-qa.json)
           tag="codic-preview-$version"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$SOURCE_SHA"
+          fi
           gh release create "$tag" --draft --prerelease --latest=false --target "$SOURCE_SHA" \
             --title "Codic $version · Public Preview" --notes-file preview-notes.md preview/*
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -e --arg tag "$tag" \
