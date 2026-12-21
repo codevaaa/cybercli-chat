@@ -152,3 +152,8 @@
 @media (prefers-reduced-motion: reduce) {
   .cv-room button { transition: none; }
 }
+
+.cv-room-note { display:flex; flex-wrap:wrap; gap:8px; width:min(100%,380px); margin:12px auto; }
+.cv-room-note input { min-width:0; max-width:100%; color:inherit; font:inherit; }
+.cv-room-note input:not([type=file]) { flex:1; border:1px solid #8888; border-radius:14px; padding:10px; background:transparent; }
+.cv-room-note label { width:100%; display:grid; gap:6px; font-size:13px; text-align:left; }

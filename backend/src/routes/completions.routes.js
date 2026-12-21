@@ -6,6 +6,8 @@ import { requestLifetime } from '../services/llm/requestLifetime.js'
 import { streamLifetime } from '../services/llm/streamLifetime.js'
 import { requireAuth, optionalAuth } from '../middleware/auth.js'
 import { responseLanguage } from '../lib/responseLanguage.js'
+import { voiceReply } from '../services/tts/voiceReply.js'
+import * as gateway from '../services/llm/gateway.js'
 import { llmGateway } from '../services/llm/gateway.js'
 import { getPersonaById } from '../services/agents/registry.js'
 import { getPlan } from '../config/plans.js'
@@ -88,7 +90,8 @@ router.post('/', optionalAuth, async (req, res) => {
   const voice = req.body.purpose === 'voice' && stream && model === 'auto' && !!req.user &&
     !webSearchEnabled && !deepResearchEnabled && !memoryEnabled && !persona
   if (req.body.purpose === 'voice' && !req.user) return res.status(401).json({error:'Sign in to use voice.'})
-  if (req.body.purpose === 'voice' && (!voice || !voicePrompts.has(req.body.voiceId) ||
+  if (req.body.purpose === 'voice' && (!voice || !voicePrompts.has(req.body.voiceId) || codeExecutionEnabled || imageGenerationEnabled ||
+      messages.at(-1)?.role !== 'user' || messages.at(-1).content?.length > 1600 ||
       messages.some(m => !['user','assistant'].includes(m.role) || typeof m.content !== 'string'))) {
     return res.status(400).json({error:'Invalid voice session.'})
   }
@@ -192,10 +195,12 @@ After installation, they can run \`cybercli\` or \`cybercoder\` in their termina
         const { runCouncilStream } = await import('../services/llm/councilEngine.js')
         generator = runCouncilStream(history)
       } else {
-        generator = llmGateway.complete({ messages: history,
+        const options = { messages: history,
           model: voice ? resolveModel('codeva/arjun') : model || 'auto',
           outputBudget: voice ? Math.min(256,res.locals.budget?.maxTokens ?? 256) : res.locals.budget?.maxTokens,
-          wantMeta: true, temperature, effort, thinking, plan: req.user?.plan || 'free', signal: lifetime.signal })
+          wantMeta: true, temperature, effort, thinking, plan: req.user?.plan || 'free', signal: lifetime.signal }
+        generator = voice ? voiceReply(options, gateway.getProviderClient, opts => llmGateway.complete(opts))
+          : llmGateway.complete(options)
       }
 
       for await (const chunk of generator) {

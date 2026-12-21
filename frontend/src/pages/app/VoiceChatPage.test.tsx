@@ -32,6 +32,7 @@ class Recorder {
 
 beforeEach(async () => {
   localStorage.clear()
+  localStorage.setItem('tts_provider','gemini')
   vi.clearAllMocks()
   tts.retryAt = 0
   devices.getUserMedia.mockResolvedValue(mic)
@@ -264,4 +265,13 @@ it('uses browser synthesis on failure, then retries Gemini and applies speed loc
   expect(revoke).toHaveBeenCalledWith('blob:test')
   expect(tts.fallback).toBe(false)
   tts.setSpeed(1.15)
+})
+
+it('supports a microphone-free conversation and respects saved speech output',async()=>{
+  await click('Text or WAV')
+  await click('Start conversation')
+  expect(devices.getUserMedia).not.toHaveBeenCalled()
+  expect(tts.currentProvider).toBe('gemini')
+  expect(host.querySelector('input[aria-label="Type a message"]')).toBeTruthy()
+  await click('End session')
 })

@@ -83,3 +83,18 @@ it('interrupt cancels an open audio stream',async()=>{
   await expect(pending).rejects.toMatchObject({name:'AbortError'})
   expect(cancel).toHaveBeenCalledOnce()
 })
+
+it('keeps brief pauses in a sentence and dispatches a full turn after 320ms silence',()=>{
+  const finish=vi.fn()
+  const detector=detectTurns(vi.fn(),finish)
+  const push=(n:number,value:number)=>{
+    for(let i=0;i<n;i++) detector.push(new Int16Array(640).fill(value).buffer)
+  }
+  push(30,2500)
+  push(7,0)
+  push(4,2500)
+  push(7,0)
+  expect(finish).not.toHaveBeenCalled()
+  push(1,0)
+  expect(finish).toHaveBeenCalledOnce()
+})

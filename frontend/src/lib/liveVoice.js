@@ -43,7 +43,7 @@ export function detectTurns(onSpeech,onTurn) {
       onSpeech()
     }
     quiet=voiced ? 0 : quiet+1
-    if (quiet>=10 || frames.length>=1125) {
+    if (quiet>=(frames.length >= 24 ? 8 : 10) || frames.length>=1125) {
       const clip=wav(frames)
       reset()
       onTurn(clip)
@@ -54,6 +54,7 @@ export function detectTurns(onSpeech,onTurn) {
 
 export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,onError,onSending}) {
   const ctx = new AudioContext({sampleRate:16000})
+  const leadIn=[]
   let mic, node, socket, timer, muted=false, mode='connecting', pending, speaking=false
   const close=()=>{
     clearTimeout(timer)
@@ -88,6 +89,8 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
     if (signal.aborted || mode==='gemini') return
     clearTimeout(timer)
     mode='gemini'
+    if (!muted) for (const frame of leadIn) detector.push(frame)
+    leadIn.length=0
     socket?.close()
     onDraft('')
     onMode(mode)
@@ -105,6 +108,9 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
       if (mode==='fish') {
         if (socket.readyState!==1 || socket.bufferedAmount>32000) return fallback()
         socket.send(muted ? new ArrayBuffer(1280) : data)
+      } else if (!muted && mode==='connecting') {
+        leadIn.push(data)
+        if (leadIn.length>75) leadIn.shift()
       } else if (mode==='gemini' && !muted) detector.push(data)
     }
     ctx.createMediaStreamSource(mic).connect(node).connect(ctx.destination)
@@ -122,7 +128,7 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
       const url=new URL(API_BASE+'/tts/live',window.location.href)
       url.protocol=url.protocol==='https:'?'wss:':'ws:'
       socket=new WebSocket(url)
-      timer=setTimeout(fallback,12000)
+      timer=setTimeout(fallback,2200)
       socket.onopen=()=>{if (!signal.aborted && mode==='connecting') socket.send(ticket)}
       socket.onclose=fallback
       socket.onmessage=({data})=>{
@@ -131,6 +137,8 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
         if (msg.type==='ready') {
           clearTimeout(timer)
           mode='fish'
+          if (!muted) for (const frame of leadIn) socket.send(frame)
+          leadIn.length=0
           if (muted) control('mute')
           if (speaking) control('speaking')
           onMode(mode)
@@ -144,6 +152,7 @@ export async function openLiveVoice({signal,onMode,onDraft,onTurn,onInterrupt,on
     return {
       mute(value) {
         muted=value
+        leadIn.length=0
         mic.getTracks().forEach(track=>{track.enabled=!value})
         detector.reset()
         pending?.abort()

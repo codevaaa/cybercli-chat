@@ -1,0 +1,47 @@
+// Only the authenticated, text-only voice route may select this small, fixed model.
+// The route owns the persona, rate limit and shared token budget.
+export async function* voiceReply(options, open, fallback) {
+  const { messages, signal, outputBudget } = options
+  const route = open?.('cantrustai')
+  if (!route) return yield* fallback(options)
+  const context = messages.slice(-9,-1).map(({role,content})=>({role,content:content.slice(-1600)}))
+  const prompt = messages.at(-1).content
+  const controller = new AbortController()
+  const deadline = setTimeout(()=>controller.abort(), 3500)
+  let started = false
+  try {
+    const stream = await route.client.chat.completions.create({
+      model:'anthropic/claude-haiku-5.5',
+      messages:[{role:'system',content:prompt}, ...context],
+      temperature:0.5, max_tokens:Math.min(outputBudget,120), stream:true,
+      stream_options:{include_usage:true},
+    }, {signal:AbortSignal.any([signal,controller.signal]), maxRetries:0, timeout:10000})
+    for await (const chunk of stream) {
+      if (signal.aborted) return
+      if (chunk.error) throw new Error('Voice unavailable')
+      const content = chunk.choices?.[0]?.delta?.content
+      if (typeof content === 'string' && content) {
+        clearTimeout(deadline)
+        started = true
+        yield {type:'token',content}
+      }
+      const {prompt_tokens:inputTokens, completion_tokens:outputTokens} = chunk.usage || {}
+      if (started && [inputTokens,outputTokens].every(n=>Number.isSafeInteger(n) && n>0)) {
+        yield {type:'usage',usage:{inputTokens,outputTokens}}
+      }
+    }
+    if (!started) throw new Error('No voice reply')
+    route.reportSuccess()
+    yield {type:'done'}
+    return
+  } catch (error) {
+    if (signal.aborted) return
+    route.reportFailure(error.status || 503)
+    // Never start a second completion after speech began.
+    if (started || ![400,401,402,403,404,429,503].includes(error.status)) throw error
+  } finally {
+    clearTimeout(deadline)
+    controller.abort()
+  }
+  yield* fallback(options)
+}
