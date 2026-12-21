@@ -71,3 +71,7 @@
 @keyframes nr-bloom{from{transform:rotate(0deg)}to{transform:rotate(var(--angle))}}
 @keyframes nr-pulse{50%{transform:scale(1.55);opacity:.55}}
 @keyframes nr-arrive{from{transform:translateY(7px);opacity:0}to{transform:none;opacity:1}}
+.nb-control{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--edge);padding:9px 16px;color:var(--soft);font-size:12px;order:4}
+.nb-control button{background:#b8fcd1;color:#0a1911;padding:7px 13px;flex:none}
+.nb-control button:hover{background:#deffeb}
+.nb-control button[aria-pressed=true]{background:#213b2c;color:#b8fcd1}

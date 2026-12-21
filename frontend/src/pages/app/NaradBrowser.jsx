@@ -44,7 +44,7 @@ function Tab({visible,attach,initial}){
   useEffect(()=>{
     setAddress(page.value);setError('');setResults([]);setLoading(false)
     if(!page.value||page.url)return
-    if(page.results){setResults(page.results);return}
+    if(page.results&&!refresh){setResults(page.results);return}
     const controller=new AbortController()
     setLoading(true)
     searchNarad(page.value,controller.signal).then(rows=>{
@@ -82,7 +82,8 @@ function Tab({visible,attach,initial}){
     </div>:page.url?<><div className="nb-notice">Some sites block previews. <a target="_blank" rel="noopener noreferrer" href={page.url}>Open in a new tab <ArrowUpRight/></a></div>
       <iframe key={page.url+refresh} title="Website preview" referrerPolicy="no-referrer" sandbox="allow-scripts" allow="microphone 'none'; camera 'none'; geolocation 'none'" src={page.url}/></>:<div className="nb-results">
       {loading?<p role="status">Searching…</p>:!results.length&&!error?<p>No results. Try a different search.</p>:null}
-      {results.map((r,i)=><article key={i}><small>{new URL(r.url).hostname}</small>
+      {page.results?.length>0&&<p>Say “Open result one” or “रिजल्ट एक खोलो” for your latest voice or chat search.</p>}
+      {results.map((r,i)=><article key={i}><small>{i+1} · {new URL(r.url).hostname}</small>
         <button onClick={()=>navigate(r.url)}>{r.title||r.url}</button><p>{r.snippet}</p>
         <button onClick={()=>attach({name:r.title||r.url,text:(r.title+'\n'+r.url+'\n'+r.snippet).slice(0,1000)})}>Attach to chat</button>
         <a href={r.url} target="_blank" rel="noopener noreferrer">Open site <ArrowUpRight/></a></article>)}
@@ -90,7 +91,7 @@ function Tab({visible,attach,initial}){
   </div>
 }
 
-export default function NaradBrowser({close,attach,search}){
+export default function NaradBrowser({close,attach,search,manual,takeControl}){
   const [tabs,setTabs]=useState([{id:0,name:'New tab'}])
   const [active,setActive]=useState(0)
   const [full,setFull]=useState(false)
@@ -111,6 +112,9 @@ export default function NaradBrowser({close,attach,search}){
       <button aria-label="New browser tab" disabled={tabs.length>=6} onClick={()=>add()}><Plus/></button>
       <button aria-label={full?'Restore split view':'Expand browser'} onClick={()=>setFull(!full)}>{full?<Minimize2/>:<Maximize2/>}</button>
       <button aria-label="Close browser" onClick={close}><X/></button></nav>
+    <div className="nb-control"><span>{manual?'You control this browser':'Narad follows search and open commands'}</span>
+      <button aria-pressed={manual} onClick={()=>takeControl(!manual)}>{manual?'Let Narad browse':'Take over'}</button>
+    </div>
     <div className="nb-tabs">{tabs.map(t=><div key={t.id} data-active={active===t.id}>
       <button aria-pressed={active===t.id} onClick={()=>setActive(t.id)}>{t.name}</button>
       <button aria-label={'Close '+t.name} onClick={()=>{

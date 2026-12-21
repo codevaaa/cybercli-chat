@@ -43,7 +43,7 @@ function chime(){
   }catch{/* Optional audio. */}
 }
 
-export default function Narad({webResult,reset,inCall,busy,muted,clock,turns,transcript,scroll,call,hangup,mute,interrupt,send,back,status,error,starting,micAllowed}){
+export default function Narad({webResult,manual,takeControl,clearBrowser,reset,inCall,busy,muted,clock,turns,transcript,scroll,call,hangup,mute,interrupt,send,back,status,error,starting,micAllowed}){
   const [stage,setStage]=useState('loading')
   const [account,setAccount]=useState({name:'Narad',reminders:[]})
   const [name,setName]=useState('Narad')
@@ -131,7 +131,7 @@ export default function Narad({webResult,reset,inCall,busy,muted,clock,turns,tra
       <div><Link aria-label="Voice settings" to="/chat?settings=voice"><SlidersHorizontal size={18}/></Link>
         {stage==='chat'&&<>
         <button aria-label="Narad menu" aria-expanded={menu} onClick={()=>{setMenu(!menu);setAdvanced(false);setTools(false)}}><Ellipsis size={18}/></button>
-        <button aria-label="Open Narad browser" aria-pressed={browser} onClick={()=>{setBrowser(!browser);setMenu(false)}}><PanelRight size={18}/></button>
+        <button aria-label="Open Narad browser" aria-pressed={browser} onClick={()=>{if(browser)clearBrowser();setBrowser(!browser);setMenu(false)}}><PanelRight size={18}/></button>
         <button aria-label="Reminders and preferences" aria-expanded={tools} onClick={()=>{setMenu(false);setTools(!tools)}}><Bell size={17}/>{reminders.length||''}</button>
         {!inCall&&micAllowed&&!paused&&<button className="nr-accent" disabled={starting} onClick={()=>{chime();call()}}><Phone size={16}/>{starting?'Connecting…':'Start call'}</button>}</>}
       </div></header>
@@ -193,7 +193,7 @@ export default function Narad({webResult,reset,inCall,busy,muted,clock,turns,tra
           <button className="nr-accent" aria-label="Send message" disabled={paused||!draft.trim()||starting}><ArrowUp size={19}/></button>
         </form>
       </section>
-      {browser&&<NaradBrowser search={webResult} close={()=>setBrowser(false)} attach={item=>{setContext(item);setDraft(value=>value.slice(0,500));if(innerWidth<850)setBrowser(false)}}/>}
+      {browser&&<NaradBrowser search={webResult} manual={manual} takeControl={takeControl} close={()=>{clearBrowser();setBrowser(false)}} attach={item=>{setContext(item);setDraft(value=>value.slice(0,500));if(innerWidth<850){clearBrowser();setBrowser(false)}}}/>}
       {inCall&&<aside className="nr-call"><strong><Lotus busy={busy}/>{account.name}</strong><span>{clock} · {muted?'Muted':status}</span>
         <button onClick={mute} aria-label={muted?'Unmute':'Mute'}>{muted?<MicOff/>:<Mic/>}</button>
         <button onClick={hangup} aria-label="End call"><PhoneOff/></button>

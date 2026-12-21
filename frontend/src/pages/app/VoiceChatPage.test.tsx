@@ -274,3 +274,12 @@ it('supports a microphone-free conversation and uses automatic speech routing',a
   expect(host.querySelector('input[aria-label="Type a message"]')).toBeTruthy()
   await click('End session')
 })
+
+it('keeps Madhav on a male device voice even if a female voice is listed first',()=>{
+  tts.setVoice('gemini_male_1')
+  const voices=[{name:'Google UK English Female',lang:'en-GB'},{name:'Google UK English Male',lang:'en-GB'},{name:'Microsoft Madhur',lang:'hi-IN'}]
+  expect(tts.pickBrowserVoice(voices,'नमस्ते')).toEqual(voices[2])
+  expect(tts.pickBrowserVoice(voices,'Hello')).toEqual(voices[1])
+  tts.setVoice('gemini_female')
+  expect(tts.pickBrowserVoice(voices,'Hello')).toEqual(voices[0])
+})
