@@ -33,3 +33,13 @@ test('rejects draft, stale, missing, misdirected and corrupted uploads',()=>{
   }
   assert.throws(()=>previewCatalog({...manifest,signed:true},release))
 })
+
+test('a release targeting main requires a verified tag pointing to the tested commit',()=>{
+  const existing={...release,target_commitish:'main'}
+  const tag={ref:'refs/tags/'+tag_name,object:{type:'commit',sha:commit}}
+  assert.equal(previewCatalog(manifest,existing,tag).commit,commit)
+  assert.throws(()=>previewCatalog(manifest,existing))
+  assert.throws(()=>previewCatalog(manifest,existing,{...tag,ref:'refs/tags/other'}))
+  assert.throws(()=>previewCatalog(manifest,existing,{...tag,object:{type:'commit',sha:'b'.repeat(40)}}))
+  assert.throws(()=>previewCatalog(manifest,existing,{...tag,object:{type:'tree',sha:commit}}))
+})

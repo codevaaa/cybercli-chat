@@ -1,30 +1,30 @@
 {
-  "version": "0.0.3",
+  "version": "0.0.5",
   "files": {
     "windows-x64-exe": {
-      "name": "Codic-Setup-0.0.3.exe",
-      "size": 130509111,
-      "sha256": "c7ce101274ed359c1b7b6f989ccdee56f3b9e5948eb7d481281d3bb42f638ffe"
+      "name": "Codic-Setup-0.0.5.exe",
+      "size": 130510164,
+      "sha256": "2874bdb9f180232b61ba1de171ca37ae58ea2a94b781c4090260d44a08ca4d25"
     },
     "macos-arm64-dmg": {
-      "name": "Codic-0.0.3-arm64.dmg",
-      "size": 131303112,
-      "sha256": "a2b30ea4a03d581eb9ba9995ed5311bfc1e5b6d464d007fe39d2d24a87a65c03"
+      "name": "Codic-0.0.5-arm64.dmg",
+      "size": 131308391,
+      "sha256": "76978f08a8a3ff26d50e59525388337ca63d85217a91b1b90e92bc18ad7c3b25"
     },
     "macos-x64-dmg": {
-      "name": "Codic-0.0.3-x64.dmg",
-      "size": 135297813,
-      "sha256": "fdd150c399a1c90760315e5fd76a18368132f58e1abbf92eb3c4b8fddf2e9d9d"
+      "name": "Codic-0.0.5-x64.dmg",
+      "size": 135288883,
+      "sha256": "81bbaf3c28d6ab8d16fb2a4fd5ce1bc0682658b940439be8c171a4204dbe2027"
     },
     "linux-x64-AppImage": {
-      "name": "Codic-0.0.3.AppImage",
-      "size": 136798219,
-      "sha256": "39e47c88e40df3710d9f8674a2078649a8b6a0b34f28cfe07abff937e7e17804"
+      "name": "Codic-0.0.5.AppImage",
+      "size": 136798168,
+      "sha256": "e3416727e4bc61dde170d934696776e9240d79dd30beec016fb7bff58ba1c64b"
     },
     "linux-x64-deb": {
-      "name": "codic-desktop_0.0.3_amd64.deb",
-      "size": 108168912,
-      "sha256": "d08908bc5a876e9b735865794ea8c51255b0c155ed9899c50c1a78928bbe0fa9"
+      "name": "codic-desktop_0.0.5_amd64.deb",
+      "size": 107974552,
+      "sha256": "359b33ad9be5cb644532afcf546a06c0c8fcff519aede08cc76907b6b97e4e83"
     }
   }
 }

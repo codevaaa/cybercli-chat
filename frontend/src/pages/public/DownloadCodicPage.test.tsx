@@ -290,6 +290,8 @@ it('separates five manual preview assets from the signed feed and honors a pause
   await render()
   const box = host.querySelector('#codic-preview')!
   expect(box.textContent).toContain('unsigned')
+  expect(box.textContent).toContain('Naarad')
+  expect(box.textContent).toContain('Connect browser')
   const choose = async (os:string) => {
     await act(async()=>[...box.querySelectorAll('button')].find(button=>button.textContent===os)!.click())
     return [...box.querySelectorAll<HTMLAnchorElement>('.cp-installer')].map(link=>link.href)

@@ -36,9 +36,9 @@ export default function PublicPreview({platform, paused = false}) {
       <p>For trying Codic in a test workspace. These installers are unsigned. Mac images are also unnotarized. If your system blocks installation, keep its protections enabled and wait for a signed build.</p>
       <details className="cp-digests">
         <summary>What’s new in {version}</summary>
-        <p>Compare visible text from up to four tabs in Browser Guide. Review the excerpts before you send them and check quoted sources alongside the answer.</p>
-        <p>In Settings → Plugins, connect an HTTPS MCP server, inspect its tools and approve each request. External tools can change data.</p>
-        <p>Find related project files, combine read-only reviews and draft a follow-up after an interruption. Optional local diagnostics track memory and graphics process exits.</p>
+        <p>Select Naarad below New chat to talk or type. Sign in when prompted. Your microphone stays off until you start a call and grant access.</p>
+        <p>Ask Naarad to open a public site in Hindi, Hinglish or English. Choose Connect browser to start a private session, or open the link yourself.</p>
+        <p>Calls filter steady background sounds and try to reconnect after brief network drops. The sidebar also puts Space, Code Review and Plugins within reach.</p>
       </details>
     </header>
     <div className="cp-options">
