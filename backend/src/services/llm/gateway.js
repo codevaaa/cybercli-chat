@@ -463,6 +463,10 @@ export function resolveModelForPlan(requestedId, planName, lastUserText = '', { 
     (preferApinex || item.provider !== 'apinex') && allowed(item.id) &&
     (!requireTools || TOOL_CAPABLE_PROVIDERS.has(item.provider) || item.supportsTools)).map(item => item.id)
   if (!requestedId || requestedId === 'auto') {
+    if (!candidates.length && requireTools && preferApinex) {
+      const quick = configuredAlias('codeva/arjun', routes)
+      if (quick === 'groq/llama-3.1-8b' && allowed(quick)) return quick
+    }
     return candidates[0] || 'codeva/unavailable'
   }
   if (Object.hasOwn(MODEL_MAP, requestedId) && allowed(requestedId)) {
@@ -507,7 +511,7 @@ function getClient(provider) {
   }
 
   if (provider === 'apinex' || provider === 'openrouter' || provider === 'gemini' || provider === 'groq' || provider === 'mistral' || provider === 'opencode' || provider === 'apifreellm' || provider === 'cerebras' || provider === 'llm7') {
-    return { client: new OpenAI({ apiKey: key, baseURL: BASE_URLS[provider], ...(provider === 'apinex' ? { maxRetries: 0, timeout: 60000 } : {}) }), key }
+    return { client: new OpenAI({ apiKey: key, baseURL: BASE_URLS[provider], ...(['apinex','groq'].includes(provider) ? { maxRetries: 0, timeout: 60000, fetchOptions: {redirect:'error'} } : {}) }), key }
   }
 
   if (provider === 'nvidia') {

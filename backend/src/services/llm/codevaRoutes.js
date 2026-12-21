@@ -1,4 +1,5 @@
 import { browserProviders } from './browserProviders.js'
+import * as keys from './keyPool.js'
 import { automaticWithheld } from './providerCanary.js'
 
 export const modelAliases = {
@@ -23,7 +24,22 @@ export function configuredAlias(id, routes = browserProviders()) {
   if (!name) return null
   const explicit = process.env['CODEVA_' + name.toUpperCase() + '_ROUTE']?.trim()
   const available = routes.filter(item => item.configured)
-  if (explicit) return available.find(item => item.id === explicit)?.id || 'codeva/unavailable'
+  if (explicit) {
+    const route = available.find(item => item.id === explicit)
+    if (!route) return 'codeva/unavailable'
+    // Replace slow free Crow chat routes at selection time. Choose only one
+    // upstream per turn, never retry a billable request or override paid aliases.
+    if (route.provider === 'crowllm' && route.tier === 'free' &&
+        (name === 'arjun' || name === 'abhimanyu') && process.env.CODEVA_FAST_FREE !== 'false') {
+      if (name === 'abhimanyu' && available.some(r => r.id === 'seek100/default' && r.automatic)) {
+        return 'seek100/default'
+      }
+      if (keys.hasKeys('groq') && keys.getPoolStats().groq?.available) {
+        return name === 'arjun' ? 'groq/llama-3.1-8b' : 'groq/llama-3.3-70b'
+      }
+    }
+    return route.id
+  }
   const preferred = available.find(item => item.id === modelAliases[name])
   if (preferred?.automatic) return preferred.id
   const fallback = available.find(item => item.automatic)
